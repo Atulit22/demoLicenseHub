@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { Suspense } from "react";
-import { Globe, KeyRound, User } from "lucide-react";
+import { KeyRound, User } from "lucide-react";
 import { BasketButton } from "@/components/basket/BasketButton";
 import { mainNav, notYetAvailable, site } from "@/lib/site";
 import { HeaderSearch } from "./HeaderSearch";
@@ -11,15 +11,14 @@ import { NavLinks } from "./NavLinks";
 
 // Display classes stay out of the shared string so responsive `hidden` utilities always win.
 const util = "h-10 items-center gap-1.5 rounded-store-sm px-2.5 text-sm text-fg-subtle cursor-not-allowed";
-const divider = "mx-1.5 hidden h-5 w-px bg-line xl:block";
 
-// Language, currency and account are inert placeholders until their phases. Search and basket are live.
+// Account is an inert placeholder until its phase (language and currency were removed from the bar to give search room). Search and basket are live.
 export function SiteHeader() {
   return (
     <header className="relative z-30 border-b border-line bg-surface shadow-header lg:sticky lg:top-0">
       <div className="brand-gradient-bg h-0.5" aria-hidden />
       <div className="store-container">
-        <div className="flex h-14 items-center gap-3 lg:h-[4.5rem] lg:gap-4 xl:gap-7">
+        <div className="flex h-14 items-center gap-3 lg:h-[4.5rem] lg:gap-3 xl:gap-7">
           <Suspense fallback={<span className="size-10 lg:hidden" aria-hidden />}>
             <MobileMenu />
           </Suspense>
@@ -36,17 +35,10 @@ export function SiteHeader() {
           <Suspense fallback={<StaticNav />}>
             <NavLinks />
           </Suspense>
-          <div className="hidden min-w-0 flex-1 lg:block lg:max-w-xl">
+          <div className="hidden min-w-0 flex-1 lg:block lg:min-w-48 xl:min-w-64 lg:max-w-xl">
             <HeaderSearch id="search-desktop" />
           </div>
           <div className="ml-auto flex items-center lg:ml-0">
-            <button type="button" disabled title={notYetAvailable} aria-label="Language: English (not available yet)" className={`${util} hidden xl:inline-flex`}>
-              <Globe className="size-4" aria-hidden /> EN
-            </button>
-            <button type="button" disabled title={notYetAvailable} aria-label="Currency: EUR (not available yet)" className={`${util} hidden xl:inline-flex`}>
-              EUR
-            </button>
-            <span className={divider} aria-hidden />
             <button type="button" disabled title={notYetAvailable} aria-label="Account (not available yet)" className={`${util} hidden xl:inline-flex`}>
               <User className="size-4" aria-hidden /> Account
             </button>

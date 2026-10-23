@@ -10,7 +10,6 @@ export function WishlistLink({ className }: { className?: string }) {
   return (
     <Link href="/wishlist" aria-label={`Saved products, ${count} ${count === 1 ? "item" : "items"}`} className={className}>
       <Heart className="size-4" aria-hidden />
-      <span className="hidden 2xl:inline">Saved</span>
       <span className="font-mono text-xs">({count})</span>
     </Link>
   );

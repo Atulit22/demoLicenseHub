@@ -10,7 +10,6 @@ export function CompareLink({ className }: { className?: string }) {
   return (
     <Link href="/compare" aria-label={`Compare, ${count} ${count === 1 ? "product" : "products"} selected`} className={className}>
       <ArrowLeftRight className="size-4" aria-hidden />
-      <span className="hidden 2xl:inline">Compare</span>
       <span className="font-mono text-xs">({count})</span>
     </Link>
   );

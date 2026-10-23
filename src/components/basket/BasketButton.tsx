@@ -16,7 +16,7 @@ export function BasketButton({ className }: { className?: string }) {
       className={className}
     >
       <ShoppingBasket className="size-4" aria-hidden />
-      <span className="hidden sm:inline">Basket</span>
+      <span className="hidden sm:inline lg:hidden">Basket</span>
       <span className="font-mono text-xs">({itemCount})</span>
     </button>
   );

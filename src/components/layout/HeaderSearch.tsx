@@ -26,7 +26,7 @@ export function HeaderSearch({ id }: { id: string }) {
       />
       <button
         type="submit"
-        className="m-1 h-9 rounded-store-sm bg-primary px-4 text-sm font-medium text-on-primary transition-colors hover:bg-primary-hover active:translate-y-px"
+        className="m-1 h-9 rounded-store-sm bg-primary px-4 text-sm lg:px-3 xl:px-4 font-medium text-on-primary transition-colors hover:bg-primary-hover active:translate-y-px"
       >
         Search
       </button>
