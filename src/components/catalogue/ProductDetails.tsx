@@ -71,7 +71,7 @@ export function ProductDetails({ product }: { product: ProductDetail }) {
               <div>
                 <p className="text-xs text-fg-subtle">{site.priceLabel}</p>
                 <p className="tabular-nums">
-                  <span className="text-3xl font-semibold tracking-tight">{formatPrice(product.priceCents)}</span>{" "}
+                  <span className="text-3xl font-semibold tracking-tight text-action-ink">{formatPrice(product.priceCents)}</span>{" "}
                   <span className="text-sm text-fg-subtle">excl. VAT</span>
                 </p>
               </div>

@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { ArrowLeftRight, X } from "lucide-react";
+import { useHydrated } from "@/lib/useHydrated";
 import { useCompare } from "./CompareProvider";
 
 /** Header entry for the comparison. The count comes from the shared comparison state. */
@@ -10,6 +11,7 @@ export function CompareLink({ className }: { className?: string }) {
   return (
     <Link href="/compare" aria-label={`Compare, ${count} ${count === 1 ? "product" : "products"} selected`} className={className}>
       <ArrowLeftRight className="size-4" aria-hidden />
+      <span className="hidden xl:inline">Compare</span>
       <span className="font-mono text-xs">({count})</span>
     </Link>
   );
@@ -18,7 +20,8 @@ export function CompareLink({ className }: { className?: string }) {
 /** Inline count for the mobile menu. */
 export function CompareMenuCount() {
   const { count } = useCompare();
-  return <span className="font-mono text-sm text-fg-subtle">({count})</span>;
+  const hydrated = useHydrated();
+  return <span className="font-mono text-sm text-fg-subtle">({hydrated ? count : 0})</span>;
 }
 
 /** Unobtrusive, dismissible message (the 3-product limit). Announced politely; no modal. */

@@ -19,6 +19,8 @@ const STOCK_TONE = { "in-stock": "text-success", low: "text-warning", out: "text
 export function ProductCard({ product, variant = "default" }: { product: ProductView; variant?: "default" | "feature" }) {
   const level = stockLevel(product.stock);
   const feature = variant === "feature";
+  const listPrice = product.listPriceCents;
+  const discountPercent = listPrice && listPrice > product.priceCents ? Math.round((1 - product.priceCents / listPrice) * 100) : 0;
   return (
     <article
       className={cx(
@@ -76,9 +78,15 @@ export function ProductCard({ product, variant = "default" }: { product: Product
             <div>
               <p className="text-xs text-fg-subtle">{site.priceLabel}</p>
               <p className="font-mono tabular-nums">
-                <span className={cx("font-medium tracking-tight", feature ? "text-2xl" : "text-xl")}>{formatPrice(product.priceCents)}</span>{" "}
+                <span className={cx("font-semibold tracking-tight text-action-ink", feature ? "text-2xl" : "text-xl")}>{formatPrice(product.priceCents)}</span>{" "}
                 <span className="text-xs text-fg-subtle">excl. VAT</span>
               </p>
+              {listPrice && discountPercent > 0 && (
+                <p className="mt-0.5 flex items-center gap-1.5 text-xs">
+                  <s className="font-mono text-fg-subtle" aria-label={`Previous price ${formatPrice(listPrice)}`}>{formatPrice(listPrice)}</s>
+                  <span className="rounded-store-sm bg-action-soft px-1.5 py-0.5 font-semibold text-action-ink">−{discountPercent}%</span>
+                </p>
+              )}
             </div>
             <p className="text-right text-xs">
               <span className="block text-fg-subtle">{site.availabilityNote}</span>
@@ -93,7 +101,7 @@ export function ProductCard({ product, variant = "default" }: { product: Product
             <Link
               href={`/products/${product.slug}`}
               aria-label={`View details: ${product.name}`}
-              className="flex items-center gap-1 text-sm font-medium text-fg-muted transition-colors duration-200 after:absolute after:inset-0 group-hover/card:text-primary focus-visible:outline-none"
+              className="flex items-center gap-1 text-sm font-medium text-primary transition-colors duration-200 after:absolute after:inset-0 group-hover/card:text-primary-hover focus-visible:outline-none"
             >
               View details
               <ArrowRight className="size-4 transition-transform duration-200 group-hover/card:translate-x-1 motion-reduce:transform-none" aria-hidden />

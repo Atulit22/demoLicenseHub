@@ -30,6 +30,7 @@ export interface Product {
   devices: number | "unlimited";
   users: number;
   priceCents: number; // EUR, excluding VAT, sample value
+  listPriceCents?: number; // reference price before a discount; cards only show it when it is higher than priceCents
   stock: number; // sample value
   featured?: boolean;
 }

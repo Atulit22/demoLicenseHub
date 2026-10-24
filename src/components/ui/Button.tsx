@@ -8,8 +8,8 @@ type Size = "md" | "lg";
 const base =
   "inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-store-sm font-medium transition-[background-color,color,border-color,transform] duration-150 active:translate-y-px disabled:cursor-not-allowed";
 const variants: Record<Variant, string> = {
-  primary: "bg-primary text-on-primary hover:bg-primary-hover disabled:bg-surface-muted disabled:text-fg-subtle disabled:hover:bg-surface-muted",
-  light: "bg-white text-[#0e1a38] hover:bg-white/90",
+  primary: "bg-action text-on-action hover:bg-action-hover disabled:bg-surface-muted disabled:text-fg-subtle disabled:hover:bg-surface-muted",
+  light: "bg-white text-fg hover:bg-white/90",
   outline: "border border-line-strong bg-surface text-fg hover:bg-surface-muted disabled:text-fg-subtle disabled:hover:bg-surface",
 };
 const sizes: Record<Size, string> = { md: "h-10 px-4 text-sm", lg: "h-11 px-5 text-sm" };

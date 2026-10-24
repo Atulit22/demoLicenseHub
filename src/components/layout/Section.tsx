@@ -5,10 +5,10 @@ type Tone = "page" | "surface" | "grid" | "hero" | "navy";
 
 const tones: Record<Tone, string> = {
   page: "bg-bg",
-  surface: "bg-surface border-y border-line",
+  surface: "bg-surface-muted border-y border-line",
   grid: "bg-surface bg-grid border-b border-line",
   hero: "hero-bg border-b border-line",
-  navy: "relative overflow-hidden bg-fg text-bg",
+  navy: "relative overflow-hidden bg-dark text-bg",
 };
 
 /** Full-bleed band with a centred container. Alternating tones give the page structure. */

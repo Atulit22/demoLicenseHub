@@ -8,24 +8,47 @@
  */
 
 :root {
-  /* surfaces and text */
-  --store-background: #f3f6fb;
+  /* neutral commerce foundation */
+  --store-background: #ffffff;
   --store-surface: #ffffff;
-  --store-surface-muted: #e9eef7;
-  --store-border: #dbe2ef;
-  --store-border-strong: #c0cbe0;
-  --store-text: #0e1a38;
-  --store-text-muted: #435170;
-  --store-text-subtle: #5b6886;
+  --store-surface-muted: #f7f8fa;
+  --store-border: #e2e8f0;
+  --store-border-strong: #cbd5e1;
+  --store-text: #111827;
+  --store-text-muted: #64748b;
+  --store-text-subtle: #6b7280;
 
-  /* brand */
-  --brand-orange: #f26b21;
-  --brand-magenta: #d6246e;
-  --brand-blue: #2b3a9e;
-  --brand-trust-blue: #1d4ed8;
-  --brand-trust-blue-hover: #1a43bd;
+  /* dark surfaces: trust strip, product showcase, closing bands, footer */
+  --dark-surface: #202126;
+  --dark-strip: #1f2024;
+  --dark-raised: #2c2e36;
+  --dark-footer: #17181c;
+  --on-dark-muted: #cbd5e1;
+
+  /*
+   * TresBizz brand spectrum, one continuous run: orange → ember → magenta → deep channel → blue.
+   * Orange is the commerce/action colour, blue the link/trust colour; the rest are supporting accents.
+   */
+  --tb-orange: #f29400;
+  --tb-ember: #c05c42;
+  --tb-magenta: #8a2992;
+  --tb-channel: #3d5184;
+  --tb-blue: #0078c6;
+  --tb-spectrum: linear-gradient(90deg, var(--tb-orange) 0%, var(--tb-ember) 25%, var(--tb-magenta) 50%, var(--tb-channel) 75%, var(--tb-blue) 100%);
+
+  /* action (orange): buttons and sale prices. Text on orange is dark; on light surfaces price text uses the darker "ink" shade for contrast. */
+  --action: var(--tb-orange);
+  --action-hover: #dd8600;
+  --on-action: #111827;
+  --action-ink: #a85f00;
+  /* link / trust (blue) */
+  --brand-trust-blue: var(--tb-blue);
+  --brand-trust-blue-hover: #0068ad;
   --store-on-primary: #ffffff;
-  --brand-gradient: linear-gradient(105deg, var(--brand-orange) 0%, var(--brand-magenta) 50%, var(--brand-blue) 100%);
+  --brand-orange: var(--tb-orange);
+  --brand-magenta: var(--tb-magenta);
+  --brand-blue: var(--tb-blue);
+  --brand-gradient: var(--tb-spectrum);
 
   /* category accents; tints are derived with color-mix so they work in both themes */
   --cat-productivity: #0f766e;
@@ -38,15 +61,15 @@
   --cat-education: #c2410c;
   --accent: var(--brand-trust-blue);
 
-  /* semantic */
+  /* semantic: status colours are never replaced by brand colours */
   --success: #15803d;
   --success-soft: #e3f4e8;
   --warning: #a35a00;
   --warning-soft: #fdf0d9;
   --danger: #b91c1c;
   --danger-soft: #fbe4e4;
-  --info: #1d4ed8;
-  --info-soft: #e5ecfd;
+  --info: #0068ad;
+  --info-soft: #e1f0fa;
 
   /* shape, depth, layout */
   --store-radius: 0.375rem;
@@ -69,9 +92,10 @@
   --store-text-muted: #aab6d6;
   --store-text-subtle: #8b98bc;
 
-  --brand-trust-blue: #6b8cff;
-  --brand-trust-blue-hover: #839dff;
+  --brand-trust-blue: #4db3f0;
+  --brand-trust-blue-hover: #7ac6f4;
   --store-on-primary: #0a1124;
+  --action-ink: #f29400;
 
   --success: #5fd088;
   --success-soft: #12301f;
@@ -102,6 +126,21 @@
   --color-fg-muted: var(--store-text-muted);
   --color-fg-subtle: var(--store-text-subtle);
 
+  --color-tb-orange: var(--tb-orange);
+  --color-tb-ember: var(--tb-ember);
+  --color-tb-magenta: var(--tb-magenta);
+  --color-tb-channel: var(--tb-channel);
+  --color-tb-blue: var(--tb-blue);
+  --color-action: var(--action);
+  --color-action-hover: var(--action-hover);
+  --color-on-action: var(--on-action);
+  --color-action-ink: var(--action-ink);
+  --color-action-soft: color-mix(in srgb, var(--action) 16%, var(--store-surface));
+  --color-dark: var(--dark-surface);
+  --color-dark-strip: var(--dark-strip);
+  --color-dark-raised: var(--dark-raised);
+  --color-dark-footer: var(--dark-footer);
+  --color-on-dark-muted: var(--on-dark-muted);
   --color-brand-orange: var(--brand-orange);
   --color-brand-magenta: var(--brand-magenta);
   --color-brand-blue: var(--brand-blue);
@@ -211,9 +250,16 @@
     background-size: 20px 20px;
   }
 
-  /* The brand gradient is an accent only (the header rule). */
-  .brand-gradient-bg {
-    background: var(--brand-gradient);
+  /* The TresBizz spectrum is a brand accent only: thin rules, the wordmark, small markers. */
+  .brand-gradient-bg,
+  .header-gradient-bg {
+    background: var(--tb-spectrum);
+  }
+  .header-gradient-text {
+    background: var(--tb-spectrum);
+    -webkit-background-clip: text;
+    background-clip: text;
+    color: transparent;
   }
 }
 

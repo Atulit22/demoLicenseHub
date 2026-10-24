@@ -3,13 +3,14 @@ import { CategoryGrid } from "@/components/catalogue/CategoryGrid";
 import { CategoryPills } from "@/components/catalogue/CategoryPills";
 import { LicenceFinder } from "@/components/catalogue/LicenceFinder";
 import { FeaturedGrid } from "@/components/catalogue/ProductGrid";
-import { HeroVisual } from "@/components/catalogue/HeroVisual";
+import { HomeShowcase } from "@/components/home/HomeShowcase";
+import { HeroSlider } from "@/components/catalogue/HeroSlider";
 import { LicenceComparison } from "@/components/catalogue/LicenceComparison";
 import { PublisherEditorial } from "@/components/catalogue/PublisherEditorial";
 import { ButtonLink } from "@/components/ui/Button";
 import { Section } from "@/components/layout/Section";
 import { SectionHeader } from "@/components/layout/SectionHeader";
-import { getCategoryEntries, getFeaturedProducts, getLicenceTypeCounts, getPublisherEntries, queryProducts } from "@/lib/catalogue";
+import { getAllProducts, getCategoryEntries, getFeaturedProducts, getLicenceTypeCounts, getPublisherEntries, queryProducts } from "@/lib/catalogue";
 
 const FACTS: Array<[LucideIcon, string, string]> = [
   [Library, "Sample catalogue", "Products and publishers are illustrative"],
@@ -33,44 +34,26 @@ export default function Home() {
 
   return (
     <>
-      {/* 1. Hero: light, mostly flat, with a layered catalogue composition */}
-      <Section tone="hero" tight>
-        <div className="grid items-center gap-8 lg:grid-cols-[1.1fr_1fr] lg:gap-10">
-          <div>
-            <p className="flex flex-wrap items-center gap-x-3 gap-y-2 font-mono text-xs tracking-[0.08em] text-primary">
-              SOFTWARE LICENCES · DEMO CATALOGUE
-              <span className="border border-line-strong bg-surface px-1.5 py-0.5 text-fg-muted">DEMO · SAMPLE DATA</span>
-            </p>
-            <h1 className="mt-5 text-balance text-[2.5rem] font-bold leading-[1.05] tracking-tight sm:text-5xl lg:text-5xl xl:text-[3.25rem]">
-              Digital software licences.
-              <span className="block text-primary">Ready when you are.</span>
-            </h1>
-            <p className="mt-5 max-w-md text-lg text-fg-muted">Browse sample licences by publisher, category, licence type and region.</p>
-            <div className="mt-8 flex flex-wrap gap-3">
-              <ButtonLink href="/products" size="lg">Browse software</ButtonLink>
-              <ButtonLink href="/categories" variant="outline" size="lg">Explore categories</ButtonLink>
-            </div>
-            <p className="mt-6 font-mono text-xs text-fg-subtle">
-              {total} products · {categories.length} categories · {publishers.length} publishers · demo data
-            </p>
-          </div>
-          <HeroVisual />
-        </div>
-      </Section>
+      {/* 1. Hero: local demo campaign banners. The h1 is the page's main heading for assistive tech and search. */}
+      <h1 className="sr-only">Digital software licences. Demo catalogue with {total} sample products.</h1>
+      <HeroSlider />
 
-      <div className="border-b border-line bg-surface">
-        <ul className="store-container grid sm:grid-cols-2 lg:grid-cols-4 lg:divide-x lg:divide-line">
+      <div className="border-b border-white/10 bg-dark-strip text-white">
+        <ul className="store-container grid sm:grid-cols-2 lg:grid-cols-4 lg:divide-x lg:divide-white/10">
           {FACTS.map(([Icon, title, detail]) => (
             <li key={title} className="flex items-start gap-3 py-4 lg:px-5 lg:first:pl-0">
-              <Icon className="mt-0.5 size-5 shrink-0 text-primary" aria-hidden />
+              <Icon className="mt-0.5 size-5 shrink-0 text-tb-orange" aria-hidden />
               <div>
                 <p className="text-sm font-semibold">{title}</p>
-                <p className="text-xs text-fg-muted">{detail}</p>
+                <p className="text-xs text-on-dark-muted">{detail}</p>
               </div>
             </li>
           ))}
         </ul>
       </div>
+
+      {/* Dark showcase: statement, category tabs, stationary product row */}
+      <HomeShowcase products={getAllProducts()} categories={categories.map(({ slug, name }) => ({ slug, name }))} />
 
       {/* 2. Catalogue discovery: quick filters, then featured software with one lead product */}
       <Section>

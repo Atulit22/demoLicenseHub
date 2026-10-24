@@ -36,7 +36,7 @@ export function AddToBasketButton({ productId, name, inStock, variant = "full", 
         className={cx(
           // z-10 keeps the button above the card's stretched "View details" link
           "relative z-10 inline-flex h-8 items-center gap-1 rounded-store-sm border px-2.5 text-sm font-medium transition-colors duration-150 active:translate-y-px disabled:cursor-not-allowed disabled:opacity-50",
-          justAdded ? "border-success bg-success-soft text-success" : "border-line-strong bg-surface text-fg hover:bg-surface-muted",
+          justAdded ? "border-success bg-success-soft text-success" : "border-transparent bg-action text-on-action hover:bg-action-hover",
           className,
         )}
       >
