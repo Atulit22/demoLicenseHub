@@ -33,7 +33,7 @@ export function Pagination({ query, page, pageCount, basePath = "/products" }: {
             href={href(p)}
             aria-label={`Page ${p}`}
             aria-current={p === page ? "page" : undefined}
-            className={cx(item, p === page ? "border-primary bg-primary font-semibold text-white" : "border-line-strong bg-surface text-fg hover:bg-surface-muted")}
+            className={cx(item, p === page ? "border-fg bg-fg font-semibold text-bg" : "border-line-strong bg-surface text-fg hover:bg-surface-muted")}
           >
             {p}
           </Link>

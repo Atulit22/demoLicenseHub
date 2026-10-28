@@ -11,7 +11,7 @@ export function CategoryTiles({ entries }: { entries: DirectoryEntry[] }) {
           <Link
             href={`/products?category=${c.slug}`}
             data-cat={c.slug}
-            className="group/tile flex h-full items-center gap-3 rounded-store border border-line bg-surface p-3 transition-[border-color,box-shadow] duration-200 hover:border-accent hover:shadow-raised"
+            className="group/tile flex h-full items-center gap-3 rounded-store border border-line bg-surface p-3 transition-[border-color,box-shadow] duration-200 hover:border-accent"
           >
             <span className="grid size-10 shrink-0 place-items-center rounded-store-sm bg-accent-soft text-accent transition-colors duration-200 group-hover/tile:bg-accent group-hover/tile:text-white">
               <CategoryIcon slug={c.slug} className="size-5" />

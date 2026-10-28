@@ -36,7 +36,7 @@ function Pill({ href, label, count, current }: { href: string; label: string; co
         aria-current={current ? "page" : undefined}
         className={cx(
           "inline-flex min-h-9 items-center gap-1.5 rounded-store-sm border px-3 text-[13px] font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary",
-          current ? "border-primary bg-primary text-on-primary" : "border-line-strong bg-surface text-fg-muted hover:border-primary hover:text-primary",
+          current ? "border-fg bg-fg text-bg" : "border-line-strong bg-surface text-fg-muted hover:border-fg hover:text-fg",
         )}
       >
         {label}

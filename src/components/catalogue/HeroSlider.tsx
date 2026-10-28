@@ -30,11 +30,14 @@ interface Theme {
 type Banner = BannerContent & Theme;
 
 // Visual themes, applied to the banners in order. They carry no claims and link nowhere.
+const GLOW = (rgb: string) => `radial-gradient(52rem 26rem at 88% -10%, rgb(${rgb} / 0.20), transparent 70%), radial-gradient(34rem 18rem at 0% 110%, rgb(${rgb} / 0.08), transparent 70%), var(--dark-ink)`;
+const DARK = { text: "text-white", muted: "text-on-dark-muted", ctaClass: "bg-action text-on-action hover:bg-action-hover" } as const;
 const THEMES: Theme[] = [
-  { background: "linear-gradient(105deg, #26335a 0%, #3d5184 62%, #4a64a0 100%)", text: "text-white", muted: "text-white/75", ctaClass: "bg-action text-on-action hover:bg-action-hover", art: <SoftwareWeekArt /> },
-  { background: "linear-gradient(105deg, #ffffff 0%, #eaf3fb 55%, #d3e8f8 100%)", text: "text-fg", muted: "text-tb-channel", ctaClass: "bg-action text-on-action hover:bg-action-hover", art: <ProductivityArt /> },
-  { background: "linear-gradient(105deg, #4a1658 0%, #8a2992 100%)", text: "text-white", muted: "text-white/80", ctaClass: "bg-action text-on-action hover:bg-action-hover", art: <CreativeArt /> },
-  { background: "linear-gradient(105deg, #fff6e8 0%, #ffe5bf 58%, #f9c985 100%)", text: "text-fg", muted: "text-[#4d3a2c]", ctaClass: "bg-tb-channel text-white hover:bg-[#33446f]", art: <BusinessArt /> },
+  // One dark foundation; only a faint light source changes, walking the spectrum: orange (discovery), magenta (exchange), blue (trust).
+  { background: GLOW("242 148 0"), ...DARK, art: <SoftwareWeekArt /> },
+  { background: GLOW("192 92 66"), ...DARK, art: <ProductivityArt /> },
+  { background: GLOW("138 41 146"), ...DARK, art: <CreativeArt /> },
+  { background: GLOW("0 120 198"), ...DARK, art: <BusinessArt /> },
 ];
 
 const subscribeReducedMotion = (cb: () => void) => {
@@ -90,7 +93,7 @@ export function HeroSlider({ content }: { content: BannerContent[] }) {
   const active = index % n;
 
   return (
-    <section aria-roledescription="carousel" aria-label="Featured campaigns" className="relative overflow-hidden border-b border-line">
+    <section aria-roledescription="carousel" aria-label="Featured campaigns" className="relative overflow-hidden">
       <div
         className="flex ease-out"
         style={{
@@ -118,7 +121,7 @@ export function HeroSlider({ content }: { content: BannerContent[] }) {
                     <span className="header-gradient-bg h-[3px] w-6" aria-hidden />
                     {b.eyebrow}
                   </p>
-                  <h2 className="mt-3 text-balance text-[1.875rem] font-bold leading-[1.05] tracking-tight sm:text-4xl lg:text-5xl">{b.headline}</h2>
+                  <h2 className="mt-3 text-balance font-serif text-[2rem] font-medium leading-[1.05] tracking-tight sm:text-5xl lg:text-[3.5rem]">{b.headline}</h2>
                   <p className={cx("mt-3 text-base sm:text-lg", b.muted)}>{b.copy}</p>
                   <Link
                     href={b.cta.href}
@@ -152,6 +155,8 @@ export function HeroSlider({ content }: { content: BannerContent[] }) {
           </button>
         </div>
       </div>
+      {/* Hand-off from the dark hero to the light page: the brand spectrum as a hairline. */}
+      <div className="header-gradient-bg pointer-events-none absolute inset-x-0 bottom-0 h-0.5" aria-hidden />
     </section>
   );
 }

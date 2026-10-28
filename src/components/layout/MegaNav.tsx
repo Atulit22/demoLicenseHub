@@ -11,7 +11,7 @@ import { MenuPromo } from "./MenuPromo";
 const CLOSE_DELAY_MS = 140;
 
 const triggerBase = "group/nav relative flex items-center gap-1 whitespace-nowrap px-3 py-3.5 xl:px-2 text-sm font-semibold transition-colors focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary";
-const underline = "absolute inset-x-3 bottom-0 xl:inset-x-2 h-[3px] origin-left bg-tb-orange transition-transform duration-200 motion-reduce:transition-none";
+const underline = "absolute inset-x-3 bottom-0 xl:inset-x-2 h-[3px] origin-left header-gradient-bg transition-transform duration-200 motion-reduce:transition-none";
 const shell = "order-last hidden w-full border-t border-line lg:block xl:order-none xl:w-auto xl:min-w-0 xl:flex-1 xl:border-t-0";
 
 /**

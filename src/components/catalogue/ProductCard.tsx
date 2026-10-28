@@ -28,7 +28,7 @@ export function ProductCard({ product, variant = "default" }: { product: Product
   return (
     <article
       className={cx(
-        "group/card relative flex h-full overflow-hidden rounded-store border border-line bg-surface transition-[border-color,box-shadow] duration-200 hover:border-line-strong hover:shadow-raised",
+        "group/card relative flex h-full overflow-hidden rounded-store border border-line bg-surface transition-[border-color,box-shadow] duration-200 hover:border-line-strong",
         feature ? "flex-col sm:flex-row" : "flex-col",
       )}
     >
@@ -43,7 +43,7 @@ export function ProductCard({ product, variant = "default" }: { product: Product
 
       <div className={cx("flex min-w-0 flex-1 flex-col gap-2", feature ? "p-5" : "p-4")}>
         <div>
-          <p className="truncate text-xs font-medium text-fg-muted">{product.publisher.name}</p>
+          <p className="truncate font-mono text-[11px] uppercase tracking-[0.08em] text-fg-subtle">{product.publisher.name}</p>
           <h3 className={cx("mt-0.5 line-clamp-2 font-semibold leading-snug tracking-tight", feature ? "text-lg" : "text-[15px]")}>
             {/* The one link in the card. Its ::after stretches over the whole card, so the card is clickable. */}
             <Link

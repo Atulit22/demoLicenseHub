@@ -9,21 +9,23 @@
 
 :root {
   /* neutral commerce foundation */
-  --store-background: #ffffff;
+  --store-background: #f7f5f0;
   --store-surface: #ffffff;
-  --store-surface-muted: #f7f8fa;
-  --store-border: #e2e8f0;
-  --store-border-strong: #cbd5e1;
-  --store-text: #111827;
-  --store-text-muted: #64748b;
-  --store-text-subtle: #6b7280;
+  --store-surface-muted: #f1efe9;
+  --store-border: #e1ded5;
+  --store-border-strong: #cfcbc0;
+  --store-text: #111114;
+  --store-text-muted: #5b5b60;
+  --store-text-subtle: #6d6e73;
 
   /* dark surfaces: trust strip, product showcase, closing bands, footer */
-  --dark-surface: #202126;
-  --dark-strip: #1f2024;
-  --dark-raised: #2c2e36;
-  --dark-footer: #17181c;
-  --on-dark-muted: #cbd5e1;
+  --dark-ink: #0a0a0d; /* hero, deepest dark */
+  --dark-surface: #111217;
+  --dark-strip: #0a0a0d;
+  --dark-card: #17191f;
+  --dark-raised: #1d2027;
+  --dark-footer: #0a0a0d;
+  --on-dark-muted: #a6a7ad;
 
   /*
    * LicenseHub brand spectrum, one continuous run: orange → ember → magenta → deep channel → blue.
@@ -39,13 +41,16 @@
   /* action (orange): buttons and sale prices. Text on orange is dark; on light surfaces price text uses the darker "ink" shade for contrast. */
   --action: var(--tb-orange);
   --action-hover: #dd8600;
-  --on-action: #111827;
+  --on-action: #111114;
   --action-ink: #a85f00;
   /* "Add" pill on the home shelf: cream fill, dark-orange text (>= 4.5:1), the same in both themes. */
   --add-bg: #f9ebd0;
   --add-bg-hover: #f4dcae;
   --add-ink: #8f5000;
   /* link / trust (blue) */
+  /* trust (blue): verification, secure payment, delivery and completed-transaction states. Semantic colours (danger, warning) stay semantic. */
+  --trust: var(--tb-blue);
+  --trust-soft: #e3f0f9;
   --brand-trust-blue: var(--tb-blue);
   --brand-trust-blue-hover: #0068ad;
   --store-on-primary: #ffffff;
@@ -79,8 +84,8 @@
   --info-soft: #e1f0fa;
 
   /* shape, depth, layout */
-  --store-radius: 0.375rem;
-  --store-radius-sm: 0.25rem;
+  --store-radius: 0.1875rem;
+  --store-radius-sm: 0.125rem;
   --store-shadow-card: none;
   --store-shadow-raised: 0 14px 28px -16px rgb(14 26 56 / 0.35), 0 2px 4px rgb(14 26 56 / 0.06);
   --store-shadow-header: 0 8px 20px -18px rgb(14 26 56 / 0.5);
@@ -90,18 +95,20 @@
 
 /* Dark mode is supported by tokens; opt in with <html data-theme="dark">. No toggle yet. */
 :root[data-theme="dark"] {
-  --store-background: #0a1124;
-  --store-surface: #111a33;
-  --store-surface-muted: #19234a;
-  --store-border: #25305a;
-  --store-border-strong: #38477f;
-  --store-text: #eaf0ff;
-  --store-text-muted: #aab6d6;
-  --store-text-subtle: #8b98bc;
+  --store-background: #0a0a0d;
+  --store-surface: #17191f;
+  --store-surface-muted: #111217;
+  --store-border: #262932;
+  --store-border-strong: #383b46;
+  --store-text: #f5f5f3;
+  --store-text-muted: #a6a7ad;
+  --store-text-subtle: #8d8e95;
 
   --brand-trust-blue: #4db3f0;
   --brand-trust-blue-hover: #7ac6f4;
-  --store-on-primary: #0a1124;
+  --store-on-primary: #0a0a0d;
+  --trust: #4db3f0;
+  --trust-soft: #0f2433;
   --action-ink: #f29400;
 
   --success: #5fd088;
@@ -123,6 +130,7 @@
 @theme inline {
   --font-sans: var(--font-plex-sans), ui-sans-serif, system-ui, sans-serif;
   --font-mono: var(--font-plex-mono), ui-monospace, monospace;
+  --font-serif: var(--font-plex-serif), ui-serif, Georgia, serif;
 
   --color-bg: var(--store-background);
   --color-surface: var(--store-surface);
@@ -146,6 +154,10 @@
   --color-add-hover: var(--add-bg-hover);
   --color-add-ink: var(--add-ink);
   --color-action-soft: color-mix(in srgb, var(--action) 16%, var(--store-surface));
+  --color-dark-ink: var(--dark-ink);
+  --color-dark-card: var(--dark-card);
+  --color-trust: var(--trust);
+  --color-trust-soft: var(--trust-soft);
   --color-dark: var(--dark-surface);
   --color-dark-strip: var(--dark-strip);
   --color-dark-raised: var(--dark-raised);

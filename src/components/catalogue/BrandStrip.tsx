@@ -52,7 +52,7 @@ export function BrandStrip({ publishers }: { publishers: PublisherEntry[] }) {
               <span className="h-px w-6 bg-action" aria-hidden />
               PUBLISHERS
             </p>
-            <h2 id="brand-strip-title" className="mt-3 text-2xl font-semibold tracking-tight text-white sm:text-3xl">Shop by publisher</h2>
+            <h2 id="brand-strip-title" className="mt-3 font-serif text-2xl font-medium tracking-tight text-white sm:text-[2rem] sm:leading-tight">Shop by publisher</h2>
             <p className="mt-1.5 max-w-xl text-sm text-on-dark-muted">Trusted software from leading publishers.</p>
           </div>
           {!(edges.start && edges.end) && (

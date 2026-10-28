@@ -77,8 +77,8 @@ export function CatalogueShelf({ tabs }: { tabs: ShelfTab[] }) {
 
   return (
     <div>
-      <div className={cx("mx-auto w-fit max-w-full overflow-x-auto rounded-full bg-dark p-1.5", HIDE_SCROLLBAR)}>
-        <div role="tablist" aria-label="Product categories" onKeyDown={onKeyDown} className="flex gap-1">
+      <div className={cx("overflow-x-auto border-b border-line-strong", HIDE_SCROLLBAR)}>
+        <div role="tablist" aria-label="Product categories" onKeyDown={onKeyDown} className="flex gap-1 sm:gap-2">
           {tabs.map((t) => {
             const active = t.id === tab.id;
             return (
@@ -96,18 +96,19 @@ export function CatalogueShelf({ tabs }: { tabs: ShelfTab[] }) {
                 tabIndex={active ? 0 : -1}
                 onClick={() => select(t.id)}
                 className={cx(
-                  "h-11 shrink-0 whitespace-nowrap rounded-full px-5 text-sm transition-colors focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-white",
-                  active ? "bg-action font-semibold text-on-action" : "font-medium text-white/85 hover:bg-dark-raised hover:text-white",
+                  "relative h-12 shrink-0 whitespace-nowrap px-3.5 text-sm transition-colors focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary sm:px-4",
+                  active ? "font-semibold text-fg" : "font-medium text-fg-muted hover:text-fg",
                 )}
               >
                 {t.label}
+                <span className={cx("header-gradient-bg absolute inset-x-3 -bottom-px h-[3px] origin-left transition-transform duration-200 motion-reduce:transition-none sm:inset-x-4", active ? "scale-x-100" : "scale-x-0")} aria-hidden />
               </button>
             );
           })}
         </div>
       </div>
 
-      <div id="shelf-panel" role="tabpanel" aria-labelledby={`shelf-tab-${tab.id}`} className="relative mt-8">
+      <div id="shelf-panel" role="tabpanel" aria-labelledby={`shelf-tab-${tab.id}`} className="relative mt-10">
         {tab.products.length === 0 ? (
           <div key={tab.id} className="shelf-in flex min-h-80 flex-col items-center justify-center gap-3 rounded-store border border-dashed border-line-strong px-6 py-10 text-center">
             <PackageSearch className="size-8 text-fg-subtle" aria-hidden />
@@ -173,7 +174,7 @@ export function CatalogueShelf({ tabs }: { tabs: ShelfTab[] }) {
 export function CatalogueShelfSkeleton() {
   return (
     <div aria-hidden>
-      <div className="mx-auto h-14 w-full max-w-4xl animate-pulse rounded-full bg-dark/90" />
+      <div className="h-12 w-full border-b border-line-strong" />
       <ul className="mt-8 flex gap-5 overflow-hidden [--cols:1.6] sm:[--cols:3.2] lg:[--cols:4] xl:[--cols:5]">
         {Array.from({ length: 5 }, (_, i) => (
           <li key={i} className="flex w-[calc((100%-(var(--cols)-1)*1.25rem)/var(--cols))] shrink-0 flex-col items-center">

@@ -49,7 +49,7 @@ export function AccountPanel() {
           <dt className="mt-2 text-fg-muted">Verification</dt>
           <dd>
             {customer.emailVerified ? (
-              <span className="font-medium text-success">Verified</span>
+              <span className="font-medium text-trust">Verified</span>
             ) : (
               <span>
                 <span className="font-medium text-warning">Not verified.</span>{" "}

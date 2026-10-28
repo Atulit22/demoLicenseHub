@@ -14,7 +14,7 @@ export function CategoryItem({ entry, wide = false }: { entry: DirectoryEntry; w
     <Link
       href={`/products?category=${entry.slug}`}
       data-cat={entry.slug}
-      className="group/card relative flex h-full overflow-hidden rounded-store border border-line bg-surface transition-[border-color,box-shadow] duration-200 hover:border-accent hover:shadow-raised"
+      className="group/card relative flex h-full overflow-hidden rounded-store border border-line bg-surface transition-[border-color,box-shadow] duration-200 hover:border-accent"
     >
       <span className={cx("flex min-w-0 flex-1 flex-col gap-4 p-5", wide && "sm:max-w-[58%]")}>
         <span className="grid size-11 place-items-center rounded-store-sm bg-accent-soft text-accent transition-colors duration-200 group-hover/card:bg-accent group-hover/card:text-white">

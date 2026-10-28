@@ -1,23 +1,15 @@
 import { Suspense } from "react";
-import { Building2, GitCompareArrows, Heart, ListFilter, type LucideIcon } from "lucide-react";
 import { HomeCatalogueShelf, HomeCatalogueShelfFallback } from "./_home/HomeCatalogueShelf";
 import { BrandStrip } from "@/components/catalogue/BrandStrip";
 import { CategoryTiles } from "@/components/catalogue/CategoryTiles";
 import { FeaturedGrid, ProductGrid } from "@/components/catalogue/ProductGrid";
 import { HeroSlider, type BannerContent } from "@/components/catalogue/HeroSlider";
 import { PublisherEditorial } from "@/components/catalogue/PublisherEditorial";
-import { ButtonLink } from "@/components/ui/Button";
+import { BrandStatement, HomeTrust } from "@/components/home/HomeTrust";
 import { Section } from "@/components/layout/Section";
 import { SectionHeader } from "@/components/layout/SectionHeader";
 import { site } from "@/lib/site";
 import { getCategoryEntries, getDeals, getFeaturedProducts, getPublisherEntries, getTopProductsByCategory, getTotalCount } from "@/lib/catalogue";
-
-const FACTS: Array<[LucideIcon, string, string]> = [
-  [ListFilter, "Clear licence details", "Type, term, region and devices on every listing"],
-  [GitCompareArrows, "Compare side by side", "Up to three products at a time"],
-  [Heart, "Save for later", "A basket and saved list kept on this device"],
-  [Building2, "Browse by publisher", "Filter the catalogue by publisher and category"],
-];
 
 // Category shelves on the home page: this many categories, this many products each (one row on large screens).
 const SHELVES = 4;
@@ -100,23 +92,9 @@ async function HomeContent() {
         <PublisherEditorial entries={publishers} />
       </Section>
 
-      {/* 7. Trust and support: statements the storefront really backs */}
-      <section className="bg-dark text-white">
-        <div className="store-container flex flex-col gap-5 py-6 lg:flex-row lg:items-center lg:justify-between">
-          <ul className="grid flex-1 gap-4 sm:grid-cols-2 lg:grid-cols-4 lg:gap-6">
-            {FACTS.map(([Icon, title, detail]) => (
-              <li key={title} className="flex items-start gap-3">
-                <Icon className="mt-0.5 size-5 shrink-0 text-tb-orange" aria-hidden />
-                <div>
-                  <p className="text-sm font-semibold">{title}</p>
-                  <p className="text-xs text-on-dark-muted">{detail}</p>
-                </div>
-              </li>
-            ))}
-          </ul>
-          <ButtonLink href="/help" variant="light" className="shrink-0 self-start lg:self-center">Help centre</ButtonLink>
-        </div>
-      </section>
+      {/* 7. Why LicenseHub (light), then the closing brand statement (dark) */}
+      <HomeTrust />
+      <BrandStatement />
     </>
   );
 }

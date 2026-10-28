@@ -6,7 +6,7 @@ export function SectionHeader({ title, description, href, linkLabel, eyebrow }: 
     <div className="mb-6 flex items-end justify-between gap-4">
       <div>
         {eyebrow && <p className="mb-2 font-mono text-xs tracking-[0.08em] text-fg-subtle">{eyebrow}</p>}
-        <h2 className="text-2xl font-semibold tracking-tight sm:text-3xl">{title}</h2>
+        <h2 className="font-serif text-2xl font-medium tracking-tight sm:text-[2rem] sm:leading-tight">{title}</h2>
         {description && <p className="mt-1 max-w-2xl text-sm text-fg-muted">{description}</p>}
       </div>
       {href && (

@@ -78,7 +78,7 @@ export function BasketDrawer() {
                 <div className="min-w-0 flex-1">
                   <div className="flex items-start justify-between gap-3">
                     <div className="min-w-0">
-                      <p className="text-xs text-fg-muted">{product.publisher}</p>
+                      <p className="font-mono text-[11px] uppercase tracking-[0.08em] text-fg-subtle">{product.publisher}</p>
                       <Link href={`/products/${product.slug}`} onClick={closeDrawer} className="line-clamp-2 break-words text-sm font-semibold leading-snug hover:text-primary hover:underline">
                         {product.name}
                       </Link>

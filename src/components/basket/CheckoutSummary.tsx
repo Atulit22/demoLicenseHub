@@ -41,7 +41,7 @@ export function CheckoutSummary() {
           <li key={product.id} className="flex items-center gap-4 py-4">
             <ProductVisual category={product.category} className="size-14 shrink-0 rounded-store-sm border border-line" />
             <div className="min-w-0 flex-1">
-              <p className="text-xs text-fg-muted">{product.publisher}</p>
+              <p className="font-mono text-[11px] uppercase tracking-[0.08em] text-fg-subtle">{product.publisher}</p>
               <Link href={`/products/${product.slug}`} className="block break-words text-sm font-semibold hover:text-primary hover:underline">
                 {product.name}
               </Link>

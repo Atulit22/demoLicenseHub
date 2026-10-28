@@ -6,7 +6,7 @@ import { site } from "@/lib/site";
 import type { NavPromo } from "@/lib/navigation";
 
 const frame =
-  "group/promo flex h-full flex-col overflow-hidden rounded-store border border-line bg-surface transition-[border-color,box-shadow] duration-200 hover:border-line-strong hover:shadow-raised focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary";
+  "group/promo flex h-full flex-col overflow-hidden rounded-store border border-line bg-surface transition-[border-color,box-shadow] duration-200 hover:border-line-strong focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary";
 const arrow = "size-4 transition-transform duration-200 group-hover/promo:translate-x-1 motion-reduce:transform-none";
 
 /**

@@ -8,7 +8,7 @@ import { SORTS, type CatalogueQuery, type FilterFacets } from "@/types/catalogue
 type Option = { slug: string; name: string };
 
 const select =
-  "h-10 w-full rounded-store-sm border border-line-strong bg-surface px-3 text-sm text-fg";
+  "h-10 w-full rounded-store-sm border border-line-strong bg-surface px-3 text-sm text-fg transition-colors hover:border-fg-subtle focus-visible:border-fg";
 
 /**
  * Plain GET form: the URL is the single source of truth, and it works without JavaScript.
@@ -39,7 +39,7 @@ export function FilterBar({ query, publishers, categories, facets }: { query: Ca
           }
         }
         setTimeout(() => skipped.forEach((el) => (el.disabled = false)), 0);
-      }} className="grid grid-cols-2 gap-2 md:grid-cols-3 xl:grid-cols-4" aria-label="Filter and sort products">
+      }} className="grid grid-cols-2 items-end gap-x-3 gap-y-4 rounded-store border border-line bg-surface p-4 md:grid-cols-3 xl:grid-cols-4" aria-label="Filter and sort products">
       {query.q && <input type="hidden" name="q" value={query.q} />}
       <Select name="publisher" label="Publisher" value={query.publisher} empty="All publishers" options={publishers.map((o) => [o.slug, o.name])} />
       <Select name="category" label="Category" value={query.category} empty="All categories" options={categories.map((o) => [o.slug, o.name])} />
@@ -70,7 +70,7 @@ export function FilterBar({ query, publishers, categories, facets }: { query: Ca
 function Select({ name, label, value, empty, options }: { name: string; label: string; value?: string; empty?: string; options: Array<[string, string]> }) {
   return (
     <div>
-      <label htmlFor={`f-${name}`} className="sr-only">{label}</label>
+      <label htmlFor={`f-${name}`} className="mb-1.5 block font-mono text-[11px] uppercase tracking-[0.08em] text-fg-subtle">{label}</label>
       <select id={`f-${name}`} name={name} defaultValue={value ?? ""} className={select}>
         {empty && <option value="">{empty}</option>}
         {options.map(([v, text]) => (
