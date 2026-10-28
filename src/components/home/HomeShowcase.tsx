@@ -35,7 +35,7 @@ export function HomeShowcase({ products, categories }: { products: ProductView[]
           <h2 id="showcase-title" className="text-2xl font-semibold tracking-tight sm:text-3xl">
             Software, <span className="header-gradient-text">simplified.</span>
           </h2>
-          <p className="mx-auto mt-2 max-w-xl text-sm text-on-dark-muted sm:text-base">Every licence states its type, term and region up front. Demo catalogue, sample prices.</p>
+          <p className="mx-auto mt-2 max-w-xl text-sm text-on-dark-muted sm:text-base">Every licence states its type, term and region up front.</p>
         </div>
 
         <div className="mt-6 flex justify-center">

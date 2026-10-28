@@ -6,7 +6,7 @@ import { PublisherWordmark } from "./PublisherWordmark";
 /** Row in the publishers directory. */
 export function PublisherItem({ entry }: { entry: PublisherEntry }) {
   return (
-    <Link href={`/products?publisher=${entry.slug}`} className="group flex items-center gap-4 p-4 transition-colors hover:bg-surface-muted">
+    <Link href={`/publishers/${entry.slug}`} className="group flex items-center gap-4 p-4 transition-colors hover:bg-surface-muted">
       <span className="min-w-0 flex-1">
         <PublisherWordmark name={entry.name} className="block text-lg" />
         <span className="block truncate text-sm text-fg-muted">{entry.description}</span>
@@ -21,7 +21,7 @@ export function PublisherItem({ entry }: { entry: PublisherEntry }) {
 /** Compact tile for the home page. */
 export function PublisherTile({ entry }: { entry: PublisherEntry }) {
   return (
-    <Link href={`/products?publisher=${entry.slug}`} className="group flex h-full flex-col justify-between gap-6 bg-surface p-5 transition-colors hover:bg-surface-muted">
+    <Link href={`/publishers/${entry.slug}`} className="group flex h-full flex-col justify-between gap-6 bg-surface p-5 transition-colors hover:bg-surface-muted">
       <PublisherWordmark name={entry.name} className="text-xl" />
       <span className="flex items-center justify-between text-sm text-fg-muted">
         <span className="tabular-nums">

@@ -1,0 +1,84 @@
+{
+  "_notice": "TEST FIXTURE DATA. Fictional products used only to exercise the catalogue importer. Not MrKeyShop data, not a real catalogue. Never import into the storefront.",
+  "products": [
+    {
+      "id": "fx-001",
+      "title": "Test Fixture Office Suite 2030 (1 PC)",
+      "link": "https://example.test/products/fixture-office-suite-1pc",
+      "brand": "Test Fixture Publisher",
+      "category": "Fixture Office > Fixture Word Processing",
+      "price": "€24,99",
+      "original_price": "49.99",
+      "discount": "50%",
+      "currency": "EUR",
+      "short_description": "TEST FIXTURE short description.",
+      "description": "<p>TEST FIXTURE long description.</p><p>Second paragraph.</p>",
+      "features": "Fixture feature one | Fixture feature two | Fixture feature three",
+      "specifications": { "Fixture RAM": "4 GB", "Fixture disk": "3 GB" },
+      "licence_type": "Perpetual",
+      "duration": "Lifetime",
+      "devices": "1 PC",
+      "users": 1,
+      "platform": "Fixture OS 11 | Fixture OS 12",
+      "region": "Worldwide",
+      "availability": "In stock",
+      "delivery": "TEST FIXTURE instant digital delivery",
+      "image": "https://example.test/img/fixture-office.png",
+      "gallery": ["https://example.test/img/fixture-office-2.png", "https://example.test/img/fixture-office-3.png"],
+      "badges": "Sale"
+    },
+    {
+      "id": "fx-002",
+      "title": "Test Fixture Office Suite 2030 (3 PCs)",
+      "link": "https://example.test/products/fixture-office-suite-3pc",
+      "brand": "Test Fixture Publisher",
+      "category": "Fixture Office > Fixture Word Processing",
+      "price": 59.9,
+      "currency": "EUR",
+      "short_description": "Same software as fx-001 with 3 devices: a distinct purchasable product, not a duplicate.",
+      "licence_type": "Perpetual",
+      "duration": "Lifetime",
+      "devices": "3 PCs",
+      "users": 1,
+      "platform": "Fixture OS 11 | Fixture OS 12",
+      "region": "Worldwide",
+      "availability": "Out of stock",
+      "image": "https://example.test/img/fixture-office-3pc.png"
+    },
+    {
+      "id": "fx-001-again",
+      "title": "Test Fixture Office Suite 2030 (1 PC)",
+      "link": "https://example.test/products/fixture-office-suite-1pc?ref=dup",
+      "brand": "Test Fixture Publisher",
+      "category": "Fixture Office > Fixture Word Processing",
+      "price": "29.99",
+      "licence_type": "Perpetual",
+      "duration": "Lifetime",
+      "devices": "1 PC",
+      "users": 1,
+      "platform": "Fixture OS 11 | Fixture OS 12",
+      "region": "Worldwide",
+      "description": "Exact duplicate of fx-001 (same key, different price): must be reported, not imported."
+    },
+    {
+      "id": "fx-004",
+      "title": "Test Fixture Orphan Tool",
+      "price": "9.99",
+      "description": "No publisher and no category: must be rejected as invalid."
+    },
+    {
+      "@type": "Product",
+      "sku": "FX-SEC-5",
+      "name": "Test Fixture Shield Antivirus",
+      "url": "https://example.test/products/fixture-shield",
+      "description": "TEST FIXTURE security product, schema.org style record with two offers.",
+      "brand": { "@type": "Brand", "name": "Test Fixture Shield Labs" },
+      "category": "Fixture Security",
+      "image": ["https://example.test/img/fixture-shield.png", "https://example.test/img/fixture-shield-alt.png"],
+      "offers": [
+        { "name": "Test Fixture Shield Antivirus 1 Year 1 Device", "sku": "FX-SEC-1Y1D", "price": "1.299,00", "priceCurrency": "EUR", "availability": "https://schema.org/InStock" },
+        { "name": "Test Fixture Shield Antivirus 2 Years 5 Devices", "sku": "FX-SEC-2Y5D", "price": "2.499,50", "priceCurrency": "EUR", "availability": "https://schema.org/OutOfStock" }
+      ]
+    }
+  ]
+}

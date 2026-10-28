@@ -2,7 +2,7 @@
 // The basket only stores product references and quantities; names, prices and artwork always come
 // from the catalogue, so they can never go stale in storage.
 
-export const BASKET_STORAGE_KEY = "licensehub-demo-basket-v1";
+export const BASKET_STORAGE_KEY = "licensehub-basket-v1";
 export const MAX_QUANTITY = 99;
 
 export interface BasketItem {

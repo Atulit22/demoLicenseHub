@@ -39,3 +39,15 @@ yarn-error.log*
 # typescript
 *.tsbuildinfo
 next-env.d.ts
+
+# catalogue importer staging output (generated; review before promoting)
+/data/catalogue/staging/
+
+# environment (never commit real values; .env.example is the template)
+.env
+.env.*
+!.env.example
+
+# generated Prisma client
+/generated
+.dev-db/

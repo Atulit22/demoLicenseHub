@@ -1,32 +1,30 @@
 // Names, copy and navigation that may change; keep them out of JSX.
 
-/**
- * Where the catalogue data comes from. Everything that describes the data (top strip,
- * notices, page captions) reads this, so no screen claims "client data" before it is loaded.
- * Set to "client" when the client's own catalogue replaces src/data/sample-catalogue.ts.
- */
-export type CatalogueSource = "placeholder" | "client";
-export const catalogueSource = "placeholder" as CatalogueSource;
-const fromClient = catalogueSource === "client";
-
 export const site = {
   brand: "LicenseHub",
-  name: "LicenseHub Demo",
-  tagline: "Digital software licences",
-  demoStrip: `DEMO ENVIRONMENT · ${fromClient ? "CLIENT CATALOGUE DATA" : "SAMPLE CATALOGUE DATA"} · NOT FOR PURCHASE`,
-  catalogueLabel: fromClient ? "Client catalogue" : "Sample catalogue",
-  priceLabel: "Demo price",
-  priceNote: "Demo price · excl. VAT",
-  availabilityNote: "Demo availability",
-  footerLine: "Demonstration storefront — not a live commercial service.",
-  footerEvaluation: "Catalogue information is shown for demonstration and evaluation purposes.",
-  footerDetails: "Company, VAT and commercial details to be configured for production.",
-  publishersNote: fromClient
-    ? "Publishers in the catalogue provided for this demonstration."
-    : "Placeholder publishers. None of them represents a real company or commercial relationship.",
-  demoNotice: fromClient
-    ? "This website is a demonstration environment. The catalogue is based on information provided by the client and is shown for demonstration and evaluation only. No product can be purchased."
-    : "This website is a demonstration environment. The catalogue currently contains placeholder data that will be replaced with the client's catalogue information. No product can be purchased.",
+  name: "LicenseHub",
+  tagline: "Software licenses, simplified.",
+  description: "A software catalogue with the licence type, term and platform stated up front.",
+  /**
+   * Shown wherever a product is listed but LicenseHub has not confirmed supply or a price. Listing a
+   * product here does not mean LicenseHub is an authorised reseller of it.
+   */
+  referenceNotice: "Listed for reference. LicenseHub has not confirmed supply or pricing for this product, so it cannot be ordered yet.",
+  trademarkNotice: "Product names and trademarks belong to their owners. A listing does not mean LicenseHub is an authorised reseller.",
+  /** Short price qualifier used next to prices. */
+  priceNote: "excl. VAT",
+  /** Shown wherever totals appear. The tax engine is a later phase, so no rate is shown. */
+  vatNote: "VAT calculated at checkout",
+  /**
+   * Legal and contact details, shown in the footer only for the fields that are set. Left null on
+   * purpose: they come from LicenseHub, and nothing here may be invented.
+   */
+  company: {
+    legalName: null as string | null,
+    address: null as string | null,
+    vatId: null as string | null,
+    supportEmail: null as string | null,
+  },
 };
 
 export const mainNav = [
@@ -35,22 +33,28 @@ export const mainNav = [
   { label: "Publishers", href: "/publishers" },
 ] as const;
 
+export const utilityNav = [{ label: "Help centre", href: "/help" }] as const;
+
 export const footerGroups = [
   { title: "Catalogue", links: mainNav },
   {
-    title: "Information",
+    title: "Help",
     links: [
-      { label: "Demonstration notice", href: "/demo-notice" },
-      { label: "Licence types and regions", href: "/#licence-types" },
+      { label: "Help centre", href: "/help" },
+      { label: "Licence types", href: "/help#licence-types" },
+      { label: "Regions", href: "/help#regions" },
+      { label: "Availability", href: "/help#availability" },
     ],
   },
   {
-    title: "This demo",
+    title: "Your lists",
     links: [
-      { label: "Catalogue data", href: "/demo-notice#catalogue-data" },
-      { label: "Demo checkout", href: "/demo-notice#checkout" },
+      { label: "Saved products", href: "/wishlist" },
+      { label: "Compare", href: "/compare" },
+      { label: "Basket", href: "/checkout" },
     ],
   },
 ] as const;
 
-export const notYetAvailable = "Not available in this demo yet";
+export const notYetAvailable = "Not available yet";
+

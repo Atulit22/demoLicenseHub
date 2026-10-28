@@ -6,14 +6,12 @@ import { useMemo, type ReactNode } from "react";
 import { AddToBasketButton } from "@/components/basket/AddToBasketButton";
 import { ProductVisual } from "@/components/catalogue/ProductVisual";
 import { Button, ButtonLink } from "@/components/ui/Button";
-import { LICENCE_TYPE_LABEL, describeTerm, formatPrice, stockLevel } from "@/lib/format";
+import { AVAILABILITY_TEXT, AVAILABILITY_TONE, describeTerm, effectiveAvailability, formatPrice, licenceTypeLabel, regionLabel } from "@/lib/format";
+import { useProductLookup } from "@/lib/useProductLookup";
 import { cx } from "@/lib/cx";
 import { site } from "@/lib/site";
 import type { ProductView } from "@/types/catalogue";
 import { useCompare } from "./CompareProvider";
-
-const STOCK_TEXT = { "in-stock": "In stock", low: "Low stock", out: "Out of stock" } as const;
-const STOCK_TONE = { "in-stock": "text-success", low: "text-warning", out: "text-danger" } as const;
 
 const NONE = "—";
 
@@ -22,40 +20,38 @@ interface Row {
   cell(p: ProductView): ReactNode;
 }
 
-// Only fields that exist in the catalogue model. There is no operating-system field, so there is no such row.
+// Only rows for fields the catalogue model has. Unknown values print as "Not specified", never a default.
 const ROWS: Row[] = [
   { label: "Publisher", cell: (p) => p.publisher.name },
   { label: "Category", cell: (p) => p.category.name },
-  { label: "Licence type", cell: (p) => LICENCE_TYPE_LABEL[p.licenceType] },
-  { label: "Term", cell: (p) => describeTerm(p.termMonths) },
-  { label: "Region", cell: (p) => p.region },
-  { label: "Devices", cell: (p) => (p.devices === "unlimited" ? "Unlimited" : String(p.devices)) },
-  { label: "Users", cell: (p) => String(p.users) },
+  { label: "Licence type", cell: (p) => licenceTypeLabel(p.licenceType) },
+  { label: "Term", cell: (p) => describeTerm(p.termMonths, p.licenceType) },
+  { label: "Region", cell: (p) => regionLabel(p.region) },
+  { label: "Devices", cell: (p) => (p.devices === null ? "Not specified" : p.devices === "unlimited" ? "Unlimited" : String(p.devices)) },
+  { label: "Users", cell: (p) => (p.users === null ? "Not specified" : String(p.users)) },
   {
     label: "Availability",
-    cell: (p) => {
-      const level = stockLevel(p.stock);
-      return (
-        <span className={cx("inline-flex items-center gap-1.5 font-medium", STOCK_TONE[level])}>
-          <span className="size-1.5 rounded-full bg-current" aria-hidden />
-          {STOCK_TEXT[level]}
-        </span>
-      );
-    },
+    cell: (p) => (
+      <span className={cx("inline-flex items-center gap-1.5 font-medium", AVAILABILITY_TONE[p.availability.status])}>
+        <span className="size-1.5 rounded-full bg-current" aria-hidden />
+        {AVAILABILITY_TEXT[p.availability.status]}
+      </span>
+    ),
   },
-  { label: site.priceLabel, cell: (p) => <span className="font-mono tabular-nums">{formatPrice(p.priceCents)}</span> },
-  { label: "VAT treatment", cell: () => "Excl. VAT; not calculated in this demo" },
+  { label: "Price (excl. VAT)", cell: (p) => <span className="font-mono tabular-nums">{formatPrice(p.priceCents)}</span> },
+  { label: "VAT", cell: () => `Excl. VAT. ${site.vatNote}` },
 ];
 
-/** Joins the compared slugs to catalogue products (passed in by the server page) and renders the table. */
-export function CompareView({ products }: { products: ProductView[] }) {
+/** Resolves the compared ids to catalogue products through the server lookup and renders the table. */
+export function CompareView() {
   const { ready, ids, count, max, removeFromCompare, clearCompare } = useCompare();
+  const { products, settled } = useProductLookup(ids);
   const compared = useMemo(() => {
-    const bySlug = new Map(products.map((p) => [p.slug, p]));
-    return ids.flatMap((id) => bySlug.get(id) ?? []);
+    const byId = new Map(products.map((p) => [p.id, p]));
+    return ids.flatMap((id) => byId.get(id) ?? []);
   }, [ids, products]);
 
-  if (!ready) return <div className="h-96 rounded-store bg-surface-muted" aria-hidden />;
+  if (!ready || (count > 0 && !settled)) return <div className="h-96 rounded-store bg-surface-muted" aria-hidden />;
 
   if (count === 0) {
     return (
@@ -106,11 +102,11 @@ export function CompareView({ products }: { products: ProductView[] }) {
                           {p.name}
                         </Link>
                       </p>
-                      <p className="mt-1 text-xs text-fg-muted">{LICENCE_TYPE_LABEL[p.licenceType]}</p>
+                      <p className="mt-1 text-xs text-fg-muted">{licenceTypeLabel(p.licenceType)}</p>
                     </div>
                     <button
                       type="button"
-                      onClick={() => removeFromCompare(p.slug)}
+                      onClick={() => removeFromCompare(p.id)}
                       aria-label={`Remove ${p.name} from comparison`}
                       className="-mr-1.5 -mt-1 grid size-8 shrink-0 place-items-center rounded-store-sm text-fg-muted transition-colors hover:bg-surface-muted hover:text-fg focus-visible:outline-2 focus-visible:outline-primary"
                     >
@@ -118,9 +114,9 @@ export function CompareView({ products }: { products: ProductView[] }) {
                     </button>
                   </div>
                   <p className="mt-2 font-mono tabular-nums">
-                    <span className="text-lg font-medium tracking-tight">{formatPrice(p.priceCents)}</span> <span className="text-xs text-fg-subtle">excl. VAT</span>
+                    <span className="text-lg font-medium tracking-tight">{formatPrice(p.priceCents)}</span> {p.priceCents !== null && <span className="text-xs text-fg-subtle">excl. VAT</span>}
                   </p>
-                  <AddToBasketButton productId={p.slug} name={p.name} inStock={p.stock > 0} className="mt-3 font-normal" />
+                  <AddToBasketButton productId={p.id} name={p.name} availability={effectiveAvailability(p)} className="mt-3 font-normal" />
                 </th>
               ))}
             </tr>

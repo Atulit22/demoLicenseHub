@@ -3,18 +3,19 @@
 import { useMemo } from "react";
 import { ProductGrid } from "@/components/catalogue/ProductGrid";
 import { Button, ButtonLink } from "@/components/ui/Button";
-import type { ProductView } from "@/types/catalogue";
+import { useProductLookup } from "@/lib/useProductLookup";
 import { useWishlist } from "./WishlistProvider";
 
-/** Joins the saved slugs to catalogue products (passed in by the server page) and renders them with the regular cards. */
-export function WishlistView({ products }: { products: ProductView[] }) {
+/** Resolves the saved ids to catalogue products through the server lookup and renders them with the regular cards. */
+export function WishlistView() {
   const { ready, ids, count, clearWishlist } = useWishlist();
+  const { products, settled } = useProductLookup(ids);
   const saved = useMemo(() => {
-    const bySlug = new Map(products.map((p) => [p.slug, p]));
-    return ids.flatMap((id) => bySlug.get(id) ?? []);
+    const byId = new Map(products.map((p) => [p.id, p]));
+    return ids.flatMap((id) => byId.get(id) ?? []);
   }, [ids, products]);
 
-  if (!ready) {
+  if (!ready || (count > 0 && !settled)) {
     return (
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4" aria-hidden>
         {Array.from({ length: 4 }, (_, i) => (

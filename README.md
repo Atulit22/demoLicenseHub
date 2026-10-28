@@ -34,3 +34,13 @@ You can check out [the Next.js GitHub repository](https://github.com/vercel/next
 The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
 
 Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+
+## Commerce foundation
+
+Ordering is **not open**. The database schema, domain rules, payment/tax/fulfilment abstractions and API gates exist as a foundation; see `docs/COMMERCE-ARCHITECTURE.md`, `docs/DATABASE.md` and `docs/PRODUCTION-COMMERCE-CHECKLIST.md`.
+
+## Accounts and administrators
+
+Customer accounts, sessions, email verification, password reset and administrator RBAC exist and are independent of commerce (ordering stays off). Read `docs/AUTHENTICATION.md`. Create the first administrator with `npm run admin:create -- --email <email> --name "<name>" --role super_admin`; there is no public admin sign-up. The administration application (`/admin`) is described in `docs/ADMIN.md`.
+
+See also `docs/PERSISTENCE.md` (repositories, transactions, idempotency). Tests: `npm run catalogue:test` (unit) and `npm run test:integration` (real PostgreSQL, throw-away per file).

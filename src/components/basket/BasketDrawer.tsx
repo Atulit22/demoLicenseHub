@@ -18,7 +18,7 @@ const iconButton =
  * page inert, closes on Escape and returns focus to whatever opened it. The provider owns open/closed.
  */
 export function BasketDrawer() {
-  const { isOpen, closeDrawer, lines, itemCount, subtotalCents, vatCents, totalCents, updateQuantity, removeItem, clearBasket } = useBasket();
+  const { isOpen, closeDrawer, lines, itemCount, subtotalCents, updateQuantity, removeItem, clearBasket } = useBasket();
   const ref = useRef<HTMLDialogElement>(null);
 
   useEffect(() => {
@@ -85,7 +85,7 @@ export function BasketDrawer() {
                     </div>
                     <p className="shrink-0 font-mono text-sm tabular-nums">{formatPrice(lineTotalCents)}</p>
                   </div>
-                  <p className="mt-0.5 font-mono text-xs text-fg-subtle">{formatPrice(product.priceCents)} each · Demo price, excl. VAT</p>
+                  <p className="mt-0.5 font-mono text-xs text-fg-subtle">{formatPrice(product.priceCents)} each · excl. VAT</p>
                   <div className="mt-3 flex items-center justify-between gap-3">
                     <div role="group" aria-label={`Quantity of ${product.name}`} className="flex items-center gap-2">
                       <button type="button" onClick={() => updateQuantity(product.id, quantity - 1)} disabled={quantity <= 1} aria-label={`Decrease quantity of ${product.name}`} className={iconButton}>
@@ -108,12 +108,12 @@ export function BasketDrawer() {
           </ul>
 
           <footer className="shrink-0 space-y-4 border-t border-line bg-surface-muted px-5 py-4">
-            <BasketTotals subtotalCents={subtotalCents} vatCents={vatCents} totalCents={totalCents} />
+            <BasketTotals subtotalCents={subtotalCents} />
             <ButtonLink href="/checkout" onClick={closeDrawer} size="lg" className="w-full">
-              Continue to demo checkout
+              Continue to checkout
             </ButtonLink>
             <div className="flex items-center justify-between gap-3 text-xs text-fg-subtle">
-              <span>Demo checkout · no payment is taken</span>
+              <span>Your basket is saved on this device</span>
               {/* Re-keyed on open/close so an unanswered "Clear basket?" never lingers. */}
               <ClearBasket key={String(isOpen)} onConfirm={clearBasket} />
             </div>

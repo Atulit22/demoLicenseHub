@@ -1,0 +1,337 @@
+// The API operations: validation has already happened (route()), the commerce switch is on, and the caller is
+// authenticated where required. Each handler calls the domain through a repository and maps the outcome to
+// a response. No Prisma and no business rule lives in a route file; routes only pick a handler from here.
+//
+//   API (route gates) -> handler -> repository -> Prisma -> PostgreSQL
+//                              \-> domain rules (src/server/commerce)
+
+import { loadConfig } from "../commerce/config";
+import { errorResponse, } from "../commerce/errors";
+import { jsonError, jsonOk, route, type ApiDeps, type Handler, type RouteContext, type Session } from "../commerce/http";
+import { getPaymentProvider, PaymentNotConfiguredError, unconfiguredPaymentProvider, WebhookVerificationError, type PaymentProvider } from "../commerce/payment";
+import { hashToken } from "../commerce/security";
+import { parseTaxConfig, type TaxConfig } from "../commerce/tax";
+import type { Order } from "../commerce/order";
+import { fail, isId, isRecord, ok, parseAddCartItem, parseAddress, parseEmail, unknownKeys, type AddressInput, type Result } from "../commerce/validation";
+import { log } from "../logger";
+import { addCartItem, checkStoredCart, clearCartItems, getCart, getOrCreateCart, removeCartItem, setCartItemQuantity, type CartOwner, type MutationResult } from "../repositories/carts";
+import { createCustomer } from "../repositories/customers";
+import { fulfilOrder } from "../repositories/licences";
+import { createOrderFromCart, getOrderForCustomer, listOrdersForCustomer } from "../repositories/orders";
+import { attachProviderReference, failStartedPayment, getPaymentForCustomer, processProviderEvent, startPayment } from "../repositories/payments";
+import { newSessionToken } from "../commerce/security";
+
+// ---------- helpers ----------
+
+const TOKEN_RE = /^[A-Za-z0-9_-]{20,200}$/;
+const KEY_RE = /^[A-Za-z0-9_-]{8,128}$/;
+
+/** Whose cart this request means: the signed-in customer's, or the holder of an anonymous cart token. */
+function cartOwner(request: Request, session: Session | null): CartOwner | null {
+  if (session?.kind === "customer") return { customerId: session.id };
+  const token = request.headers.get("x-cart-token");
+  return token && TOKEN_RE.test(token) ? { sessionTokenHash: hashToken(token) } : null;
+}
+
+function idempotencyKey(request: Request): Result<string> {
+  const key = request.headers.get("idempotency-key");
+  return key && KEY_RE.test(key) ? ok(key) : fail("Idempotency-Key header is required (8 to 128 letters, digits, - or _)");
+}
+
+const NO_BODY = (body: unknown): Result<undefined> => (isRecord(body) && Object.keys(body).length === 0 ? ok(undefined) : fail("body must be an empty JSON object"));
+
+const CART_ERROR_STATUS: Record<string, number> = { variant_not_found: 404, not_in_cart: 404, cart_not_found: 404, not_orderable: 422, currency_mismatch: 409, invalid_quantity: 422 };
+function cartResponse(r: MutationResult, status = 200): Response {
+  if (r.ok) return jsonOk({ cart: r.cart }, status);
+  return jsonError(CART_ERROR_STATUS[r.code] ?? 422, r.code, undefined, r.reason ? [r.reason] : undefined);
+}
+
+function orderView(o: Order) {
+  return {
+    id: o.id,
+    orderNumber: o.orderNumber,
+    status: o.status,
+    paymentStatus: o.paymentStatus,
+    fulfilmentStatus: o.fulfilmentStatus,
+    currency: o.currency,
+    subtotalCents: o.subtotalCents,
+    discountCents: o.discountCents,
+    taxCents: o.taxCents,
+    totalCents: o.totalCents,
+    billingAddress: o.billingAddress,
+    items: o.items.map((i) => ({ productName: i.productName, variantLabel: i.variantLabel, publisherName: i.publisherName, sku: i.sku, quantity: i.quantity, unitPriceCents: i.unitPriceCents, taxCents: i.taxCents, totalCents: i.totalCents })),
+    createdAt: o.createdAt,
+  };
+}
+
+const ORDER_ERROR_STATUS: Record<string, number> = { empty_cart: 422, not_orderable: 422, price_changed: 409, currency_mismatch: 409, tax_unavailable: 422 };
+
+function taxConfigOf(raw: string | null): TaxConfig | null {
+  try {
+    return parseTaxConfig(raw);
+  } catch (e) {
+    log("error", "tax.config_invalid", { message: e instanceof Error ? e.message.slice(0, 120) : "invalid" });
+    return null;
+  }
+}
+
+function providerFor(ctx: Pick<RouteContext<unknown>, "config">): PaymentProvider {
+  return getPaymentProvider(ctx.config.paymentProvider);
+}
+
+// ---------- the handlers ----------
+
+export function buildHandlers(deps: Partial<ApiDeps> = {}) {
+  const r = <T = undefined>(spec: Parameters<typeof route<T>>[0]) => route<T>(spec, deps);
+
+  return {
+    /** GET /api/cart: the caller's open cart (404 if none). */
+    cartGet: r({
+      method: "GET",
+      auth: "none",
+      run: async ({ request, session, db, now }) => {
+        const owner = cartOwner(request, session);
+        if (!owner) return jsonError(401, "cart_token_required");
+        const cart = await getCart(db, owner, now);
+        return cart ? jsonOk({ cart }) : jsonError(404, "cart_not_found");
+      },
+    }),
+
+    /** POST /api/cart: opens a cart. Anonymous callers receive a token ONCE; only its hash is stored. */
+    cartCreate: r({
+      method: "POST",
+      auth: "none",
+      parse: NO_BODY,
+      run: async ({ request, session, db, now }) => {
+        const existing = cartOwner(request, session);
+        if (existing) return jsonOk({ cart: await getOrCreateCart(db, existing, now) });
+        const { token, hash } = newSessionToken();
+        return jsonOk({ cart: await getOrCreateCart(db, { sessionTokenHash: hash }, now), token }, 201);
+      },
+    }),
+
+    /** POST /api/cart/items { variantId, quantity }. The price is the database's, never the request's. */
+    cartItemsPost: r({
+      method: "POST",
+      auth: "none",
+      parse: parseAddCartItem,
+      run: async ({ request, session, input, db, config, now }) => {
+        const owner = cartOwner(request, session);
+        if (!owner) return jsonError(401, "cart_token_required");
+        return cartResponse(await addCartItem(db, owner, input.variantId, input.quantity, { commerceEnabled: config.enabled, now }));
+      },
+    }),
+
+    /** PATCH /api/cart/items/<productId> { quantity } */
+    cartItemPatch: r({
+      method: "PATCH",
+      auth: "none",
+      parse: (body) => {
+        if (!isRecord(body)) return fail("body must be a JSON object");
+        const errors = unknownKeys(body, ["quantity"]);
+        if (typeof body.quantity !== "number" || !Number.isInteger(body.quantity) || body.quantity < 0 || body.quantity > 99) errors.push("quantity must be a whole number from 0 to 99");
+        return errors.length ? fail(...errors) : ok({ quantity: body.quantity as number });
+      },
+      run: async ({ request, session, input, db, config, now, params }) => {
+        const owner = cartOwner(request, session);
+        if (!owner) return jsonError(401, "cart_token_required");
+        if (!isId(params.productId)) return jsonError(400, "invalid_request", "invalid product id");
+        return cartResponse(await setCartItemQuantity(db, owner, params.productId, input.quantity, { commerceEnabled: config.enabled, now }));
+      },
+    }),
+
+    /** DELETE /api/cart/items/<productId> */
+    cartItemDelete: r({
+      method: "DELETE",
+      auth: "none",
+      run: async ({ request, session, db, now, params }) => {
+        const owner = cartOwner(request, session);
+        if (!owner) return jsonError(401, "cart_token_required");
+        if (!isId(params.productId)) return jsonError(400, "invalid_request", "invalid product id");
+        return cartResponse(await removeCartItem(db, owner, params.productId, now));
+      },
+    }),
+
+    /** DELETE /api/cart: empties the cart. */
+    cartClear: r({
+      method: "DELETE",
+      auth: "none",
+      run: async ({ request, session, db, now }) => {
+        const owner = cartOwner(request, session);
+        if (!owner) return jsonError(401, "cart_token_required");
+        return cartResponse(await clearCartItems(db, owner, now));
+      },
+    }),
+
+    /** GET /api/cart/check: is every line still orderable at the price in the cart? Reads only. */
+    cartCheck: r({
+      method: "GET",
+      auth: "none",
+      run: async ({ request, session, db, config, now }) => {
+        const owner = cartOwner(request, session);
+        if (!owner) return jsonError(401, "cart_token_required");
+        const lines = await checkStoredCart(db, owner, config.enabled, now);
+        if (!lines) return jsonError(404, "cart_not_found");
+        return jsonOk({ ready: lines.length > 0 && lines.every((l) => l.check.status === "ok"), lines: lines.map((l) => ({ productId: l.productId, ...l.check, variantId: undefined })) });
+      },
+    }),
+
+    /** POST /api/customers: administrator-only (customers:manage). Public registration is POST /api/auth/register. */
+    customersPost: r({
+      method: "POST",
+      auth: "admin",
+      permission: "customers:manage",
+      parse: (body) => {
+        if (!isRecord(body)) return fail("body must be a JSON object");
+        const errors = unknownKeys(body, ["email", "name"]);
+        const email = parseEmail(body.email);
+        if (!email.ok) errors.push(...email.errors);
+        if (body.name !== undefined && (typeof body.name !== "string" || body.name.length > 200)) errors.push("name must be text up to 200 characters");
+        return errors.length ? fail(...errors) : ok({ email: (email as { value: string }).value, name: (body.name as string | undefined) ?? null });
+      },
+      run: async ({ input, db }) => {
+        const c = await createCustomer(db, input);
+        return jsonOk({ customer: { id: c.id, email: c.email, name: c.name } }, 201);
+      },
+    }),
+
+    ordersGet: r({
+      method: "GET",
+      auth: "customer",
+      run: async ({ request, session, db }) => {
+        const cursor = new URL(request.url).searchParams.get("cursor") ?? undefined;
+        if (cursor !== undefined && !isId(cursor)) return jsonError(400, "invalid_request", "invalid cursor");
+        return jsonOk(await listOrdersForCustomer(db, session!.id, { cursor }));
+      },
+    }),
+
+    /** GET /api/orders/<id>: only the owner's order; anything else is 404. */
+    orderGet: r({
+      method: "GET",
+      auth: "customer",
+      run: async ({ session, db, params }) => {
+        if (!isId(params.id)) return jsonError(404, "not_found");
+        const order = await getOrderForCustomer(db, session!.id, params.id);
+        return order ? jsonOk({ order: orderView(order) }) : jsonError(404, "not_found");
+      },
+    }),
+
+    /** POST /api/orders: creates an order from the customer's server cart. The body is only addresses. */
+    ordersPost: r({
+      method: "POST",
+      auth: "customer",
+      parse: (body) => {
+        if (!isRecord(body)) return fail("body must be a JSON object");
+        const errors = unknownKeys(body, ["billingAddress", "shippingAddress"]);
+        const billing = parseAddress(body.billingAddress);
+        if (!billing.ok) errors.push(...billing.errors.map((e) => `billingAddress: ${e}`));
+        const shipping = body.shippingAddress === undefined ? null : parseAddress(body.shippingAddress);
+        if (shipping && !shipping.ok) errors.push(...shipping.errors.map((e) => `shippingAddress: ${e}`));
+        return errors.length ? fail(...errors) : ok({ billingAddress: (billing as { value: AddressInput }).value, shippingAddress: shipping ? (shipping as { value: AddressInput }).value : null });
+      },
+      run: async ({ request, session, input, db, config, now }) => {
+        const key = idempotencyKey(request);
+        if (!key.ok) return jsonError(400, "invalid_request", undefined, key.errors);
+        const taxConfig = taxConfigOf(config.taxRulesJson);
+        if (!taxConfig) return jsonError(503, "tax_misconfigured");
+        const result = await createOrderFromCart(db, { customerId: session!.id, idempotencyKey: key.value, billingAddress: input.billingAddress, shippingAddress: input.shippingAddress, taxConfig, commerceEnabled: config.enabled, now });
+        if (!result.ok) return jsonError(ORDER_ERROR_STATUS[result.error.code] ?? 422, result.error.code, undefined, [JSON.stringify({ ...result.error, code: undefined })]);
+        return jsonOk({ order: orderView(result.order) }, result.created ? 201 : 200);
+      },
+    }),
+
+    /** POST /api/payments { orderId } with Idempotency-Key. 503 unless a payment provider is configured. */
+    paymentsPost: r({
+      method: "POST",
+      auth: "customer",
+      parse: (body) => {
+        if (!isRecord(body)) return fail("body must be a JSON object");
+        const errors = unknownKeys(body, ["orderId"]);
+        if (!isId(body.orderId)) errors.push("orderId must be a valid id");
+        return errors.length ? fail(...errors) : ok({ orderId: body.orderId as string });
+      },
+      run: async (ctx) => {
+        const { request, session, input, db, config, now } = ctx;
+        const key = idempotencyKey(request);
+        if (!key.ok) return jsonError(400, "invalid_request", undefined, key.errors);
+        const provider = providerFor(ctx);
+        if (provider === unconfiguredPaymentProvider) return jsonError(503, "payments_not_configured"); // before anything is written
+        const started = await startPayment(db, { customerId: session!.id, orderId: input.orderId, idempotencyKey: key.value, provider: provider.key, now });
+        if (!started.ok) return jsonError(started.code === "order_not_found" ? 404 : 409, started.code);
+        let redirectUrl: string | null = null;
+        if (started.created) {
+          try {
+            const checkout = await provider.createCheckout({
+              orderId: started.order.id, orderNumber: started.order.orderNumber, amountCents: started.payment.amountCents, currency: started.payment.currency,
+              idempotencyKey: started.payment.idempotencyKey, successUrl: `${config.siteUrl}/checkout?paid=1`, cancelUrl: `${config.siteUrl}/checkout`,
+            });
+            await attachProviderReference(db, started.payment.id, checkout.providerPaymentId);
+            redirectUrl = checkout.redirectUrl;
+          } catch (e) {
+            await failStartedPayment(db, started.payment.id, "provider_error", now);
+            if (e instanceof PaymentNotConfiguredError) return jsonError(503, "payments_not_configured");
+            log("error", "payment.provider_error", { paymentId: started.payment.id, error: e instanceof Error ? e.name : "unknown" });
+            return jsonError(502, "payment_provider_error");
+          }
+        }
+        return jsonOk({ payment: { id: started.payment.id, orderId: started.payment.orderId, status: started.payment.status, amountCents: started.payment.amountCents, currency: started.payment.currency }, redirectUrl }, started.created ? 201 : 200);
+      },
+    }),
+
+    /** GET /api/payments/<id>: only the owner's payment; anything else is 404. */
+    paymentGet: r({
+      method: "GET",
+      auth: "customer",
+      run: async ({ session, db, params }) => {
+        if (!isId(params.id)) return jsonError(404, "not_found");
+        const p = await getPaymentForCustomer(db, session!.id, params.id);
+        return p ? jsonOk({ payment: { id: p.id, orderId: p.orderId, status: p.status, amountCents: p.amountCents, currency: p.currency } }) : jsonError(404, "not_found");
+      },
+    }),
+
+    /** POST /api/fulfilment { orderId }: administrator-only. */
+    fulfilmentPost: r({
+      method: "POST",
+      auth: "admin",
+      permission: "licences:manage",
+      parse: (body) => {
+        if (!isRecord(body)) return fail("body must be a JSON object");
+        const errors = unknownKeys(body, ["orderId"]);
+        if (!isId(body.orderId)) errors.push("orderId must be a valid id");
+        return errors.length ? fail(...errors) : ok({ orderId: body.orderId as string });
+      },
+      run: async ({ session, input, db, now }) => {
+        const out = await fulfilOrder(db, input.orderId, { id: `admin:${session!.id}` }, now);
+        if (out.ok) return jsonOk({ order: orderView(out.order), already: out.already });
+        const status = { order_not_found: 404, order_not_ready: 409, insufficient_stock: 409, unfulfillable_item: 422 }[out.code];
+        return jsonError(status, out.code);
+      },
+    }),
+
+    /**
+     * POST /api/payments/webhook/<provider>. Provider-to-server: no Origin or session applies; the provider's
+     * signature over the RAW body is the credential, and nothing is trusted before it verifies.
+     */
+    webhook: (async (request: Request, ctx?: { params: Promise<Record<string, string>> }) => {
+      const d = { ...(await import("../commerce/http")).defaultDeps(), ...deps };
+      const config = loadConfig(d.env);
+      try {
+        const key = ctx ? (await ctx.params).provider : "";
+        const provider = getPaymentProvider(config.enabled && key === config.paymentProvider ? key : null);
+        const rawBody = await request.text();
+        if (rawBody.length > 256 * 1024) return jsonError(413, "body_too_large");
+        const event = provider.verifyWebhook({ rawBody, headers: Object.fromEntries(request.headers) });
+        const outcome = await processProviderEvent(await d.db(), provider.key, event, d.now());
+        if (outcome.outcome === "unknown_payment") return jsonError(404, "unknown_payment");
+        if (outcome.outcome === "rejected") return jsonError(422, "event_rejected");
+        return jsonOk({ outcome: outcome.outcome });
+      } catch (e) {
+        if (e instanceof PaymentNotConfiguredError) return jsonError(503, "payments_not_configured");
+        if (e instanceof WebhookVerificationError) return jsonError(400, "invalid_signature");
+        return errorResponse(e, "POST webhook");
+      }
+    }) as Handler,
+  };
+}
+
+export type Handlers = ReturnType<typeof buildHandlers>;

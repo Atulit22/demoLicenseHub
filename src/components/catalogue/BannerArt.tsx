@@ -97,7 +97,7 @@ export function SoftwareWeekArt() {
       <Box id="sw-a" x={60} y={150} w={120} h={190} from="#0a8fe0" to={DEEP}><Grid x={22} y={96} /></Box>
       <Box id="sw-b" x={210} y={110} w={130} h={230} from={MAGENTA} to="#4a1f6b"><Shield cx={65} cy={150} s={1.15} /></Box>
       <Box id="sw-c" x={372} y={178} w={110} h={162} from={ORANGE} to={EMBER}><Gear cx={55} cy={110} /></Box>
-      <Chip x={64} y={70} label="DEMO OFFER" fill={ORANGE} color={NAVY} />
+      <Chip x={64} y={70} label="LICENCES" fill={ORANGE} color={NAVY} />
     </svg>
   );
 }
@@ -122,7 +122,7 @@ export function ProductivityArt() {
       <rect x="205" y="302" width="82" height="7" rx="3.5" fill="#a9bbd1" />
       {/* boxed suite */}
       <Box id="pr-a" x={420} y={170} w={92} h={150} from={BLUE} to={DEEP}><Grid x={14} y={84} /></Box>
-      <Chip x={96} y={56} label="PRODUCTIVITY" fill={BLUE} color="#fff" />
+      <Chip x={96} y={56} label="SOFTWARE" fill={BLUE} color="#fff" />
     </svg>
   );
 }
@@ -150,7 +150,7 @@ export function CreativeArt() {
           <circle r="22" fill={ORANGE} opacity=".95" /><circle cx="14" cy="10" r="18" fill="#fff" opacity=".85" />
         </g>
       </Box>
-      <Chip x={96} y={36} label="CREATIVE SUITE" fill={ORANGE} color={NAVY} />
+      <Chip x={96} y={36} label="SOFTWARE" fill={ORANGE} color={NAVY} />
     </svg>
   );
 }
@@ -187,7 +187,7 @@ export function BusinessArt() {
       ))}
       <Box id="bz-a" x={330} y={226} w={92} h={116} from={ORANGE} to={EMBER}><Bars x={14} y={52} /></Box>
       <Box id="bz-b" x={448} y={246} w={78} h={96} from={BLUE} to={DEEP}><Shield cx={39} cy={62} s={0.6} /></Box>
-      <Chip x={70} y={36} label="TEAMS · SAMPLE DATA" fill={NAVY} color="#fff" />
+      <Chip x={70} y={36} label="SOFTWARE" fill={NAVY} color="#fff" />
     </svg>
   );
 }

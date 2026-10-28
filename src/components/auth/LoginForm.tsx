@@ -1,0 +1,54 @@
+"use client";
+
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { useState, type FormEvent } from "react";
+import { Button } from "@/components/ui/Button";
+import { api, errorText, safeNext } from "@/lib/auth/client";
+import { useAuth } from "./AuthProvider";
+import { Errors, Field, PasswordField } from "./fields";
+
+/** Customer sign-in. Administrators sign in at /admin/login (components/admin/AdminLoginForm). */
+export function LoginForm() {
+  const router = useRouter();
+  const { refresh } = useAuth();
+  const [errors, setErrors] = useState<string[]>([]);
+  const [busy, setBusy] = useState(false);
+
+  async function submit(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    const form = new FormData(e.currentTarget);
+    setBusy(true);
+    setErrors([]);
+    const res = await api("/api/auth/login", { method: "POST", body: { email: form.get("email"), password: form.get("password") } });
+    if (!res.ok) {
+      setErrors(errorText(res.error, res.status));
+      setBusy(false);
+      return;
+    }
+    await refresh();
+    router.push(safeNext(new URLSearchParams(window.location.search).get("next"), "/account"));
+  }
+
+  return (
+    <form onSubmit={submit} noValidate className="space-y-4" aria-label="Sign in">
+      {errors.length > 0 && <Errors messages={errors} />}
+      <Field label="Email address" name="email" type="email" autoComplete="email" required autoFocus spellCheck={false} />
+      <PasswordField label="Password" name="password" autoComplete="current-password" required />
+      <Button type="submit" size="lg" disabled={busy} className="w-full">
+        {busy ? "Signing in…" : "Sign in"}
+      </Button>
+      <p className="flex flex-wrap justify-between gap-2 text-sm">
+        <Link href="/forgot-password" className="text-primary hover:underline">
+          Forgot your password?
+        </Link>
+        <span className="text-fg-muted">
+          New here?{" "}
+          <Link href="/register" className="text-primary hover:underline">
+            Create an account
+          </Link>
+        </span>
+      </p>
+    </form>
+  );
+}

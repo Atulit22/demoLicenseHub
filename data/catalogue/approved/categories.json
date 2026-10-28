@@ -1,0 +1,120 @@
+[
+  {
+    "slug": "windows",
+    "name": "Windows",
+    "description": "Windows 11, Windows 10, Windows 8 and Windows 7 editions, upgrades and Windows bundles.",
+    "subcategories": [
+      {
+        "slug": "windows-11",
+        "name": "Windows 11"
+      },
+      {
+        "slug": "windows-10",
+        "name": "Windows 10"
+      },
+      {
+        "slug": "windows-8",
+        "name": "Windows 8"
+      },
+      {
+        "slug": "windows-7",
+        "name": "Windows 7"
+      }
+    ]
+  },
+  {
+    "slug": "operating-systems",
+    "name": "Operating Systems",
+    "description": "Desktop and server operating systems.",
+    "subcategories": [
+      {
+        "slug": "windows-server",
+        "name": "Windows Server"
+      }
+    ]
+  },
+  {
+    "slug": "productivity",
+    "name": "Productivity",
+    "description": "Office applications and cloud productivity suites.",
+    "subcategories": [
+      {
+        "slug": "microsoft-365",
+        "name": "Microsoft 365"
+      },
+      {
+        "slug": "office-apps",
+        "name": "Office apps"
+      }
+    ]
+  },
+  {
+    "slug": "design-creative",
+    "name": "Creative",
+    "description": "Photo, graphics, video and document tools.",
+    "subcategories": [
+      {
+        "slug": "photo-imaging",
+        "name": "Photo & imaging"
+      },
+      {
+        "slug": "graphics-layout",
+        "name": "Graphics & layout"
+      },
+      {
+        "slug": "video-motion",
+        "name": "Video & motion"
+      },
+      {
+        "slug": "pdf-documents",
+        "name": "PDF & documents"
+      },
+      {
+        "slug": "creative-suites",
+        "name": "Creative suites"
+      }
+    ]
+  },
+  {
+    "slug": "design-engineering",
+    "name": "Design & Engineering",
+    "description": "CAD, building design, product design and 3D animation.",
+    "subcategories": [
+      {
+        "slug": "cad-drafting",
+        "name": "CAD & drafting"
+      },
+      {
+        "slug": "building-design",
+        "name": "Building design"
+      },
+      {
+        "slug": "product-design",
+        "name": "Product design"
+      },
+      {
+        "slug": "3d-animation",
+        "name": "3D & animation"
+      }
+    ]
+  },
+  {
+    "slug": "developer-tools",
+    "name": "Developer Tools",
+    "description": "IDEs, database tools and developer bundles.",
+    "subcategories": [
+      {
+        "slug": "ides",
+        "name": "IDEs"
+      },
+      {
+        "slug": "database-tools",
+        "name": "Database tools"
+      },
+      {
+        "slug": "bundles",
+        "name": "Bundles"
+      }
+    ]
+  }
+]

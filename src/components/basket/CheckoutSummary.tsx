@@ -7,9 +7,9 @@ import { formatPrice } from "@/lib/format";
 import { BasketTotals } from "./BasketTotals";
 import { useBasket } from "./BasketProvider";
 
-/** Read-only order summary for the demo checkout. There is no payment form, by design. */
+/** Read-only order summary. Payment and order placement are a later phase, so there is no payment form yet. */
 export function CheckoutSummary() {
-  const { ready, lines, itemCount, subtotalCents, vatCents, totalCents, openDrawer } = useBasket();
+  const { ready, lines, itemCount, subtotalCents, openDrawer } = useBasket();
 
   if (!ready) return <div className="h-64 rounded-store bg-surface-muted" aria-hidden />;
 
@@ -46,7 +46,7 @@ export function CheckoutSummary() {
                 {product.name}
               </Link>
               <p className="font-mono text-xs text-fg-subtle">
-                {quantity} × {formatPrice(product.priceCents)} · Demo price, excl. VAT
+                {quantity} × {formatPrice(product.priceCents)} · excl. VAT
               </p>
             </div>
             <p className="shrink-0 font-mono text-sm tabular-nums">{formatPrice(lineTotalCents)}</p>
@@ -55,11 +55,11 @@ export function CheckoutSummary() {
       </ul>
 
       <div className="space-y-4 border-t border-line bg-surface-muted px-5 py-4">
-        <BasketTotals subtotalCents={subtotalCents} vatCents={vatCents} totalCents={totalCents} />
+        <BasketTotals subtotalCents={subtotalCents} />
         <Button type="button" size="lg" disabled className="w-full">
-          Place order (disabled in this demo)
+          Place order
         </Button>
-        <p className="text-xs text-fg-subtle">Payments are disabled in this demonstration. No real order will be placed and nothing is charged.</p>
+        <p className="text-xs text-fg-subtle">Online ordering is not open yet, so orders cannot be placed and nothing is charged. Your basket stays saved on this device.</p>
       </div>
     </section>
   );

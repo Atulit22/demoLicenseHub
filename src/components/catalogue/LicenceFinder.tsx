@@ -4,9 +4,9 @@ import Link from "next/link";
 import { useState } from "react";
 import { ArrowRight } from "lucide-react";
 import { filterProducts } from "@/lib/filterProducts";
-import { LICENCE_TYPE_LABEL, describeTerm, formatPrice } from "@/lib/format";
+import { LICENCE_TYPE_LABEL, describeTerm, formatPrice, licenceTypeLabel, regionLabel } from "@/lib/format";
 import { cx } from "@/lib/cx";
-import { LICENCE_TYPES, REGIONS, type LicenceType, type ProductView, type Region } from "@/types/catalogue";
+import { type LicenceType, type ProductView, type Region } from "@/types/catalogue";
 import { ProductVisual } from "./ProductVisual";
 
 /**
@@ -21,12 +21,14 @@ function toggle<T>(list: readonly T[], value: T): T[] {
   return list.includes(value) ? list.filter((v) => v !== value) : [...list, value];
 }
 
-export function LicenceFinder({ products }: { products: ProductView[] }) {
+export function LicenceFinder({ products, regionOptions, typeOptions }: { products: ProductView[]; regionOptions: readonly Region[]; typeOptions: readonly LicenceType[] }) {
   const [regions, setRegions] = useState<Region[]>([]);
   const [types, setTypes] = useState<LicenceType[]>([]);
   const [selectedSlug, setSelectedSlug] = useState<string | null>(null);
 
-  const results = filterProducts(products, { regions, types });
+  // One row per product family: the pool holds each family's first member for every region / licence mix.
+  const seenFamilies = new Set<string>();
+  const results = filterProducts(products, { regions, types }).filter((p) => !seenFamilies.has(p.familyId) && !!seenFamilies.add(p.familyId));
   const shown = results.slice(0, MAX_ROWS);
   const selected = shown.find((p) => p.slug === selectedSlug) ?? shown[0];
   const active = regions.length > 0 || types.length > 0;
@@ -46,10 +48,11 @@ export function LicenceFinder({ products }: { products: ProductView[] }) {
     <div className="grid gap-4 sm:grid-cols-[11.5rem_minmax(0,1fr)]">
       {/* filters */}
       <div className="self-start border border-white/20 bg-fg p-4 shadow-[0_24px_40px_-20px_rgb(0_0_0/0.7)]">
-        <fieldset>
+        {regionOptions.length > 0 && (
+        <fieldset className="mb-4">
           <legend className="mb-2 text-xs font-medium text-bg/70">Region</legend>
           <div className="grid grid-cols-3 gap-x-2 sm:block">
-          {REGIONS.map((r) => (
+          {regionOptions.map((r) => (
             <label key={r} className="flex cursor-pointer items-center gap-2.5 py-1 text-sm">
               <input type="checkbox" checked={regions.includes(r)} onChange={() => setRegions((cur) => toggle(cur, r))} className={cx("size-4 accent-primary", focusRing)} />
               {r}
@@ -57,10 +60,11 @@ export function LicenceFinder({ products }: { products: ProductView[] }) {
           ))}
           </div>
         </fieldset>
-        <fieldset className="mt-4">
+        )}
+        <fieldset>
           <legend className="mb-2 text-xs font-medium text-bg/70">Licence type</legend>
           <div className="grid grid-cols-2 gap-x-2 sm:block">
-          {LICENCE_TYPES.map((t) => (
+          {typeOptions.map((t) => (
             <label key={t} className="flex cursor-pointer items-center gap-2.5 py-1 text-sm">
               <input type="checkbox" checked={types.includes(t)} onChange={() => setTypes((cur) => toggle(cur, t))} className={cx("size-4 accent-primary", focusRing)} />
               {LICENCE_TYPE_LABEL[t].replace(" licence", "")}
@@ -111,12 +115,12 @@ export function LicenceFinder({ products }: { products: ProductView[] }) {
                       <span className="min-w-0 flex-1">
                         <span className="block truncate text-sm font-medium">{p.name}</span>
                         <span className="block truncate font-mono text-[0.6875rem] text-bg/70">
-                          {LICENCE_TYPE_LABEL[p.licenceType]} · {p.region}
+                          {licenceTypeLabel(p.licenceType)} · {regionLabel(p.region)}
                         </span>
                       </span>
                       <span className="shrink-0 text-right">
                         <span className="block font-mono text-sm">{formatPrice(p.priceCents)}</span>
-                        <span className="block text-[0.6875rem] text-bg/60">Demo price</span>
+                        {p.priceCents !== null && <span className="block text-[0.6875rem] text-bg/60">excl. VAT</span>}
                       </span>
                     </button>
                   </li>
@@ -143,11 +147,11 @@ export function LicenceFinder({ products }: { products: ProductView[] }) {
             </div>
             <dl className="mt-3 grid grid-cols-2 gap-x-4 gap-y-3 sm:grid-cols-3">
               {[
-                ["Licence type", LICENCE_TYPE_LABEL[selected.licenceType]],
-                ["Region", selected.region],
-                ["Term", describeTerm(selected.termMonths)],
-                ["Devices", selected.devices === "unlimited" ? "Unlimited" : String(selected.devices)],
-                ["Users", String(selected.users)],
+                ["Licence type", licenceTypeLabel(selected.licenceType)],
+                ["Region", regionLabel(selected.region)],
+                ["Term", describeTerm(selected.termMonths, selected.licenceType)],
+                ["Devices", selected.devices === null ? "Not specified" : selected.devices === "unlimited" ? "Unlimited" : String(selected.devices)],
+                ["Users", selected.users === null ? "Not specified" : String(selected.users)],
               ].map(([k, v]) => (
                 <div key={k}>
                   <dt className="text-xs text-fg-subtle">{k}</dt>

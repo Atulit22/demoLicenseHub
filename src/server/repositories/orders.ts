@@ -1,0 +1,213 @@
+// Order persistence. createOrderFromCart turns the customer's server cart into an order in ONE transaction:
+//
+//   lock cart -> (replay? return the existing order) -> load current variants from the database
+//   -> domain createOrder (re-prices, calculates tax, builds snapshots) -> insert Order + OrderItems
+//   + the first status event -> mark the cart converted
+//
+// If any step fails, nothing is written. Nothing the client sends is a price, tax or total: the only inputs
+// are the customer, an idempotency key and the addresses; every amount comes from the database via the domain.
+// Historical truth: an order row copies name, SKU, label, publisher, licence terms, prices, tax and both
+// addresses. It keeps a link to the variant (SET NULL if the product is deleted) only for fulfilment and
+// reporting; no read of an order ever joins to today's product.
+
+import { randomUUID } from "node:crypto";
+import { inTransaction, isUniqueViolation, type Db, type Prisma, type PrismaClient } from "../db/prisma";
+import { createOrder, generateOrderNumber, transitionOrder, type Actor, type CreateOrderError, type Order, type OrderLine } from "../commerce/order";
+import type { TaxConfig } from "../commerce/tax";
+import type { OrderStatus } from "../commerce/status";
+import type { AddressInput } from "../commerce/validation";
+import { loadDomainCart, lockCart } from "./carts";
+import { snapshotAddress } from "./customers";
+import { DEFAULT_CURRENCY, getVariantsByIds, lookupFrom } from "./products";
+
+export const orderSelect = {
+  id: true, orderNumber: true, customerId: true, status: true, paymentStatus: true, fulfilmentStatus: true, currency: true,
+  subtotalCents: true, discountCents: true, taxCents: true, totalCents: true, taxBasis: true, billingAddress: true, shippingAddress: true,
+  placedAt: true, createdAt: true,
+  items: { select: { id: true, variantId: true, productName: true, variantLabel: true, publisherName: true, sku: true, productSnapshot: true, quantity: true, unitPriceCents: true, taxRateBps: true, taxCents: true, totalCents: true }, orderBy: { id: "asc" as const } },
+  events: { select: { fromStatus: true, toStatus: true, actor: true, reason: true, createdAt: true }, orderBy: [{ createdAt: "asc" as const }, { id: "asc" as const }] },
+} satisfies Prisma.OrderSelect;
+type OrderRow = Prisma.OrderGetPayload<{ select: typeof orderSelect }>;
+
+export function toDomainOrder(row: OrderRow): Order {
+  return {
+    id: row.id,
+    orderNumber: row.orderNumber,
+    customerId: row.customerId,
+    status: row.status,
+    paymentStatus: row.paymentStatus,
+    fulfilmentStatus: row.fulfilmentStatus,
+    currency: row.currency,
+    subtotalCents: row.subtotalCents,
+    discountCents: row.discountCents,
+    taxCents: row.taxCents,
+    totalCents: row.totalCents,
+    taxBasis: row.taxBasis,
+    billingAddress: row.billingAddress as unknown as AddressInput,
+    shippingAddress: (row.shippingAddress as unknown as AddressInput | null) ?? null,
+    items: row.items.map((i): OrderLine => ({
+      id: i.id,
+      variantId: i.variantId ?? "",
+      productName: i.productName,
+      variantLabel: i.variantLabel,
+      publisherName: i.publisherName,
+      sku: i.sku,
+      productSnapshot: i.productSnapshot as unknown as OrderLine["productSnapshot"],
+      quantity: i.quantity,
+      unitPriceCents: i.unitPriceCents,
+      taxRateBps: i.taxRateBps,
+      taxCents: i.taxCents,
+      totalCents: i.totalCents,
+    })),
+    events: row.events.map((e) => ({ from: e.fromStatus, to: e.toStatus, actor: e.actor, reason: e.reason, at: e.createdAt })),
+    createdAt: row.createdAt,
+    placedAt: row.placedAt,
+  };
+}
+
+export const lockOrder = (tx: Prisma.TransactionClient, id: string) => tx.$queryRaw`SELECT id FROM "Order" WHERE id = ${id} FOR UPDATE`;
+
+/** Owner-scoped read: null for a missing order and for someone else's (the caller answers 404 either way). */
+export async function getOrderForCustomer(db: Db, customerId: string, orderId: string): Promise<Order | null> {
+  const row = await db.order.findFirst({ where: { id: orderId, customerId }, select: orderSelect });
+  return row ? toDomainOrder(row) : null;
+}
+
+/** Unscoped read for server-side flows that have already authorised the caller (webhooks, fulfilment). */
+export async function getOrderById(db: Db, orderId: string): Promise<Order | null> {
+  const row = await db.order.findUnique({ where: { id: orderId }, select: orderSelect });
+  return row ? toDomainOrder(row) : null;
+}
+
+export interface OrderSummary {
+  id: string;
+  orderNumber: string;
+  status: OrderStatus;
+  currency: string;
+  totalCents: number;
+  itemCount: number;
+  createdAt: Date;
+}
+
+/** Newest first, bounded, cursor-paged. No items are loaded: one query plus the count. */
+export async function listOrdersForCustomer(db: Db, customerId: string, opts: { limit?: number; cursor?: string } = {}): Promise<{ orders: OrderSummary[]; nextCursor: string | null }> {
+  const limit = Math.min(Math.max(opts.limit ?? 20, 1), 50);
+  const rows = await db.order.findMany({
+    where: { customerId },
+    select: { id: true, orderNumber: true, status: true, currency: true, totalCents: true, createdAt: true, _count: { select: { items: true } } },
+    orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+    take: limit + 1,
+    ...(opts.cursor ? { cursor: { id: opts.cursor }, skip: 1 } : {}),
+  });
+  const page = rows.slice(0, limit);
+  return {
+    orders: page.map((r) => ({ id: r.id, orderNumber: r.orderNumber, status: r.status, currency: r.currency, totalCents: r.totalCents, itemCount: r._count.items, createdAt: r.createdAt })),
+    nextCursor: rows.length > limit ? page[page.length - 1].id : null,
+  };
+}
+
+// ---------- create ----------
+
+export interface CreateOrderRequest {
+  customerId: string;
+  /** Required: the same (customer, key) always returns the same order. */
+  idempotencyKey: string;
+  billingAddress: AddressInput;
+  shippingAddress?: AddressInput | null;
+  taxConfig: TaxConfig;
+  commerceEnabled: boolean;
+  now: Date;
+}
+
+export type CreateOrderOutcome = { ok: true; order: Order; created: boolean } | { ok: false; error: CreateOrderError };
+
+export async function createOrderFromCart(client: PrismaClient, req: CreateOrderRequest): Promise<CreateOrderOutcome> {
+  const replay = await findByIdempotencyKey(client, req.customerId, req.idempotencyKey);
+  if (replay) return { ok: true, order: replay, created: false };
+
+  for (let attempt = 1; ; attempt++) {
+    try {
+      return await inTransaction(client, async (tx) => {
+        const open = await tx.cart.findFirst({ where: { customerId: req.customerId, status: "open" }, select: { id: true } });
+        if (open) await lockCart(tx, open.id);
+        // Re-check after the lock: a concurrent request with the same key may have just committed.
+        const again = await findByIdempotencyKey(tx, req.customerId, req.idempotencyKey);
+        if (again) return { ok: true, order: again, created: false } as const;
+        if (!open) return { ok: false, error: { code: "empty_cart" } } as const;
+
+        const cart = await loadDomainCart(tx, { customerId: req.customerId }, req.now);
+        if (!cart) return { ok: false, error: { code: "empty_cart" } } as const;
+        const variants = await getVariantsByIds(tx, cart.items.map((i) => i.variantId), cart.currency ?? DEFAULT_CURRENCY);
+        const orderId = randomUUID();
+        const result = createOrder({
+          id: orderId,
+          orderNumber: generateOrderNumber(req.now),
+          customerId: req.customerId,
+          cart,
+          lookup: lookupFrom(variants),
+          billingAddress: snapshotAddress(req.billingAddress),
+          shippingAddress: req.shippingAddress ? snapshotAddress(req.shippingAddress) : null,
+          taxConfig: req.taxConfig,
+          commerceEnabled: req.commerceEnabled,
+          now: req.now,
+        });
+        if (!result.ok) return { ok: false, error: result.error } as const;
+
+        const o = result.order;
+        await tx.order.create({
+          data: {
+            id: o.id, orderNumber: o.orderNumber, customerId: o.customerId, status: o.status, paymentStatus: o.paymentStatus, fulfilmentStatus: o.fulfilmentStatus,
+            currency: o.currency, subtotalCents: o.subtotalCents, discountCents: o.discountCents, taxCents: o.taxCents, totalCents: o.totalCents, taxBasis: o.taxBasis,
+            billingAddress: o.billingAddress as unknown as Prisma.InputJsonValue,
+            shippingAddress: o.shippingAddress ? (o.shippingAddress as unknown as Prisma.InputJsonValue) : undefined,
+            idempotencyKey: req.idempotencyKey,
+            items: { create: o.items.map((l) => ({ id: l.id, variantId: l.variantId, productName: l.productName, variantLabel: l.variantLabel, publisherName: l.publisherName, sku: l.sku, productSnapshot: l.productSnapshot as unknown as Prisma.InputJsonValue, quantity: l.quantity, unitPriceCents: l.unitPriceCents, taxRateBps: l.taxRateBps, taxCents: l.taxCents, totalCents: l.totalCents })) },
+            events: { create: o.events.map((e) => ({ fromStatus: e.from, toStatus: e.to, actor: e.actor, reason: e.reason, createdAt: e.at })) },
+          },
+        });
+        await tx.cart.update({ where: { id: open.id }, data: { status: "converted" } });
+        const saved = await tx.order.findUniqueOrThrow({ where: { id: o.id }, select: orderSelect });
+        return { ok: true, order: toDomainOrder(saved), created: true } as const;
+      });
+    } catch (e) {
+      // A duplicate order number is astronomically unlikely but possible: try again with a new number.
+      if (isUniqueViolation(e, "orderNumber") && attempt < 3) continue;
+      // A concurrent identical request won the race for the idempotency key: return its order.
+      if (isUniqueViolation(e, "idempotencyKey")) {
+        const winner = await findByIdempotencyKey(client, req.customerId, req.idempotencyKey);
+        if (winner) return { ok: true, order: winner, created: false };
+      }
+      throw e;
+    }
+  }
+}
+
+async function findByIdempotencyKey(db: Db, customerId: string, key: string): Promise<Order | null> {
+  const row = await db.order.findUnique({ where: { customerId_idempotencyKey: { customerId, idempotencyKey: key } }, select: orderSelect });
+  return row ? toDomainOrder(row) : null;
+}
+
+// ---------- status changes ----------
+
+/**
+ * Writes the difference between two versions of an order (status, payment/fulfilment state, placedAt) and the
+ * status events the domain appended. Call inside a transaction that holds the order lock.
+ */
+export async function persistOrderChange(tx: Prisma.TransactionClient, before: Order, after: Order): Promise<void> {
+  await tx.order.update({ where: { id: after.id }, data: { status: after.status, paymentStatus: after.paymentStatus, fulfilmentStatus: after.fulfilmentStatus, placedAt: after.placedAt } });
+  const added = after.events.slice(before.events.length);
+  if (added.length) await tx.orderStatusEvent.createMany({ data: added.map((e) => ({ orderId: after.id, fromStatus: e.from, toStatus: e.to, actor: e.actor, reason: e.reason, createdAt: e.at })) });
+}
+
+/** Moves an order along its state machine under a row lock and records the event. Refused moves throw TransitionError. */
+export function transitionStoredOrder(client: PrismaClient, orderId: string, to: OrderStatus, actor: Actor, reason: string | null, now: Date): Promise<Order | null> {
+  return inTransaction(client, async (tx) => {
+    await lockOrder(tx, orderId);
+    const row = await tx.order.findUnique({ where: { id: orderId }, select: orderSelect });
+    if (!row) return null;
+    const before = toDomainOrder(row);
+    const after = transitionOrder(before, to, actor, reason, now);
+    await persistOrderChange(tx, before, after);
+    return after;
+  });
+}

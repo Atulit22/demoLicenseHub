@@ -1,18 +1,19 @@
 "use client";
 
 import { createContext, useContext, useEffect, useMemo, useSyncExternalStore, type ReactNode } from "react";
+import { useProductLookup } from "@/lib/useProductLookup";
 import { wishlistStore } from "@/lib/wishlist/browserStore";
 import { EMPTY_WISHLIST } from "@/lib/wishlist/store";
 
 /**
  * React binding for the wishlist. All rules live in lib/wishlist; this file only connects them to
- * React and to the set of valid catalogue slugs. Components talk to useWishlist(), never to storage,
+ * React and, through the server lookup, to the catalogue. Components talk to useWishlist(), never to storage,
  * so the visual layer can be replaced without touching the logic.
  */
 export interface WishlistApi {
   /** False during server rendering and hydration; true once the stored wishlist has been read. */
   ready: boolean;
-  /** Saved product slugs that exist in the catalogue, most recently saved first. */
+  /** Saved product ids, most recently saved first. Ids the server no longer knows are pruned once looked up. */
   ids: readonly string[];
   count: number;
   isInWishlist(productId: string): boolean;
@@ -27,18 +28,18 @@ const WishlistContext = createContext<WishlistApi | null>(null);
 
 const noopSubscribe = () => () => {};
 
-export function WishlistProvider({ productIds, children }: { productIds: string[]; children: ReactNode }) {
-  const valid = useMemo(() => new Set(productIds), [productIds]);
+export function WishlistProvider({ children }: { children: ReactNode }) {
   const state = useSyncExternalStore(wishlistStore.subscribe, wishlistStore.getState, () => EMPTY_WISHLIST);
   const ready = useSyncExternalStore(noopSubscribe, () => true, () => false);
 
-  // Forget products that no longer exist in the catalogue.
+  // Forget products the server says no longer exist (only after a complete answer).
+  const { products, settled } = useProductLookup(state);
   useEffect(() => {
-    wishlistStore.prune(valid);
-  }, [valid]);
+    if (settled && state.length > 0) wishlistStore.prune(new Set(products.map((p) => p.id)));
+  }, [settled, state, products]);
 
   const api = useMemo<WishlistApi>(() => {
-    const ids = state.filter((id) => valid.has(id)).reverse();
+    const ids = [...state].reverse();
     return {
       ready,
       ids,
@@ -50,7 +51,7 @@ export function WishlistProvider({ productIds, children }: { productIds: string[
       getWishlistCount: () => ids.length,
       clearWishlist: () => wishlistStore.clear(),
     };
-  }, [state, valid, ready]);
+  }, [state, ready]);
 
   return <WishlistContext.Provider value={api}>{children}</WishlistContext.Provider>;
 }

@@ -1,4 +1,3 @@
-import { calculateVat } from "@/lib/vat";
 import { getItemCount, type BasketState } from "./store";
 
 /** What pricing needs to know about a product; the catalogue supplies it. */
@@ -17,9 +16,8 @@ export interface BasketTotals<P extends PricedProduct> {
   lines: BasketLine<P>[];
   /** Units across valid lines. */
   itemCount: number;
+  /** Net sum of the lines. Tax is the server's job (src/server/commerce/tax.ts); the browser never computes it. */
   subtotalCents: number;
-  vatCents: number;
-  totalCents: number;
 }
 
 /**
@@ -33,13 +31,10 @@ export function priceBasket<P extends PricedProduct>(state: BasketState, catalog
     if (product) lines.push({ product, quantity: item.quantity, lineTotalCents: product.priceCents * item.quantity });
   }
   const subtotalCents = lines.reduce((sum, l) => sum + l.lineTotalCents, 0);
-  const vatCents = calculateVat(subtotalCents);
   return {
     lines,
     itemCount: lines.reduce((sum, l) => sum + l.quantity, 0),
     subtotalCents,
-    vatCents,
-    totalCents: subtotalCents + vatCents,
   };
 }
 

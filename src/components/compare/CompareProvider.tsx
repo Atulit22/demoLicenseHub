@@ -3,16 +3,17 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { compareStore } from "@/lib/compare/browserStore";
 import { EMPTY_COMPARE, MAX_COMPARE } from "@/lib/compare/store";
+import { useProductLookup } from "@/lib/useProductLookup";
 
 /**
  * React binding for the comparison list. All rules live in lib/compare; this file connects them to
- * React and to the valid catalogue slugs, and holds the transient "limit reached" notice.
+ * React and, through the server lookup, to the catalogue, and holds the transient "limit reached" notice.
  * Components talk to useCompare(), never to storage.
  */
 export interface CompareApi {
   /** False during server rendering and hydration; true once the stored list has been read. */
   ready: boolean;
-  /** Compared product slugs that exist in the catalogue, in the order they were added. */
+  /** Compared product ids, in the order they were added. Ids the server no longer knows are pruned once looked up. */
   ids: readonly string[];
   count: number;
   max: number;
@@ -35,18 +36,18 @@ const noopSubscribe = () => () => {};
 const NOTICE_MS = 4500;
 export const LIMIT_MESSAGE = `You can compare up to ${MAX_COMPARE} products. Remove a product to add another.`;
 
-export function CompareProvider({ productIds, children }: { productIds: string[]; children: ReactNode }) {
-  const valid = useMemo(() => new Set(productIds), [productIds]);
+export function CompareProvider({ children }: { children: ReactNode }) {
   const state = useSyncExternalStore(compareStore.subscribe, compareStore.getState, () => EMPTY_COMPARE);
   const ready = useSyncExternalStore(noopSubscribe, () => true, () => false);
   const [notice, setNotice] = useState("");
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
   useEffect(() => () => clearTimeout(timer.current), []);
 
-  // Forget products that no longer exist in the catalogue.
+  // Forget products the server says no longer exist (only after a complete answer).
+  const { products, settled } = useProductLookup(state);
   useEffect(() => {
-    compareStore.prune(valid);
-  }, [valid]);
+    if (settled && state.length > 0) compareStore.prune(new Set(products.map((p) => p.id)));
+  }, [settled, state, products]);
 
   const dismissNotice = useCallback(() => {
     clearTimeout(timer.current);
@@ -59,7 +60,7 @@ export function CompareProvider({ productIds, children }: { productIds: string[]
   }, []);
 
   const api = useMemo<CompareApi>(() => {
-    const ids = state.filter((id) => valid.has(id));
+    const ids = state;
     const add = (id: string) => {
       if (ids.includes(id)) return true;
       const added = compareStore.add(id);
@@ -88,7 +89,7 @@ export function CompareProvider({ productIds, children }: { productIds: string[]
       notice,
       dismissNotice,
     };
-  }, [state, valid, ready, notice, showNotice, dismissNotice]);
+  }, [state, ready, notice, showNotice, dismissNotice]);
 
   return <CompareContext.Provider value={api}>{children}</CompareContext.Provider>;
 }

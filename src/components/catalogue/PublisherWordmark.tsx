@@ -1,15 +1,9 @@
 import { cx } from "@/lib/cx";
 
 /**
- * Typographic wordmark for the sample publishers: "Demo" in a light weight, the rest in semibold.
- * Deliberately not a logo, so nothing can be mistaken for a real company mark.
+ * Typographic publisher name. Deliberately plain type, not a logo, so nothing can be mistaken for a
+ * publisher's mark.
  */
 export function PublisherWordmark({ name, className }: { name: string; className?: string }) {
-  const rest = name.replace(/^Demo/, "");
-  return (
-    <span className={cx("tracking-tight", className)}>
-      <span className="font-normal text-fg-muted">Demo</span>
-      <span className="font-semibold text-fg">{rest}</span>
-    </span>
-  );
+  return <span className={cx("font-semibold tracking-tight text-fg", className)}>{name}</span>;
 }

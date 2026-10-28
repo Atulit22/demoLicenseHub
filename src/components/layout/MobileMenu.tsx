@@ -4,7 +4,8 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useState, type ReactNode } from "react";
 import { ChevronDown, Menu, X } from "lucide-react";
-import { notYetAvailable } from "@/lib/site";
+import { notYetAvailable, site } from "@/lib/site";
+import { formatPrice } from "@/lib/format";
 import { cx } from "@/lib/cx";
 import type { NavMenu } from "@/lib/navigation";
 import { CompareMenuCount } from "@/components/compare/CompareCount";
@@ -72,27 +73,40 @@ export function MobileMenu({ menus }: { menus: NavMenu[] }) {
                     <ChevronDown className={cx("size-4 text-fg-subtle transition-transform duration-200 motion-reduce:transition-none", isOpen && "rotate-180")} aria-hidden />
                   </button>
                   <div id={`mobile-group-${menu.id}`} hidden={!isOpen} className="pb-3">
-                    {menu.columns.map((col, i) => (
-                      <div key={col.title ?? i} className="mb-3 last:mb-0">
-                        {col.title && (
-                          <p className="mb-1 text-xs font-semibold uppercase tracking-wide text-fg-subtle">
-                            {col.href ? <Link href={col.href} className="hover:text-primary">{col.title}</Link> : col.title}
-                          </p>
-                        )}
+                    <p className="mb-1.5 text-xs font-semibold uppercase tracking-wide text-fg-subtle">By Category</p>
+                    <ul className="mb-4 flex flex-wrap gap-2">
+                      {menu.categoryLinks.map((link) => (
+                        <li key={link.label}>
+                          <Link href={link.href} className="inline-flex min-h-9 items-center rounded-store-sm border border-line-strong px-3 text-sm text-fg-muted">
+                            {link.label}
+                          </Link>
+                        </li>
+                      ))}
+                    </ul>
+                    <p className="mb-1 text-xs font-semibold uppercase tracking-wide text-fg-subtle">Featured</p>
+                    {menu.sections.map((section, i) => (
+                      <div key={section.title ?? i} className="mb-2 last:mb-0">
+                        {section.title && <p className="mt-2 text-sm font-semibold text-fg">{section.title}</p>}
                         <ul>
-                          {col.links.map((link) => (
-                            <li key={link.href}>
-                              <Link href={link.href} className="flex items-baseline justify-between gap-3 py-2 pl-3 text-sm text-fg-muted">
-                                <span>{link.label}</span>
-                                {link.hint && <span className="text-xs text-fg-subtle">{link.hint}</span>}
+                          {section.links.map((link) => (
+                            <li key={link.label}>
+                              <Link href={link.href} className="block py-2 pl-3 text-sm text-fg-muted">
+                                {link.label}
                               </Link>
                             </li>
                           ))}
                         </ul>
                       </div>
                     ))}
-                    <Link href={menu.footer.href} className="block py-1 pl-3 text-sm font-semibold text-primary">
-                      {menu.footer.label} →
+                    {menu.promo && (
+                      <Link href={menu.promo.href} className="mt-2 block rounded-store border border-line bg-surface-muted p-3 text-sm">
+                        <span className="block text-xs font-semibold text-fg-muted">{menu.promo.eyebrow}</span>
+                        <span className="block font-semibold">{menu.promo.title}</span>
+                        <span className="block text-xs text-fg-muted">{menu.promo.priceCents !== null ? `${formatPrice(menu.promo.priceCents)} ${site.priceNote}` : "Price not available yet"}</span>
+                      </Link>
+                    )}
+                    <Link href={menu.viewAll.href} className="mt-3 block py-1 pl-3 text-sm font-semibold text-primary">
+                      {menu.viewAll.label} {menu.label} →
                     </Link>
                   </div>
                 </li>
@@ -101,7 +115,7 @@ export function MobileMenu({ menus }: { menus: NavMenu[] }) {
             {plain("/wishlist", <>Saved products <WishlistMenuCount /></>)}
             {plain("/compare", <>Compare <CompareMenuCount /></>)}
           </ul>
-          <p className="py-3 text-xs text-fg-subtle">Language, currency and account: {notYetAvailable.toLowerCase()}.</p>
+          <p className="py-3 text-xs text-fg-subtle">Language and currency: {notYetAvailable.toLowerCase()}.</p>
         </nav>
       </div>
     </div>

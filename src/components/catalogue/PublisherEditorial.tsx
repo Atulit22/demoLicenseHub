@@ -5,17 +5,17 @@ import { PublisherWordmark } from "./PublisherWordmark";
 
 /**
  * Editorial publisher directory: a short intro on the left, large typographic wordmarks on the right.
- * Wordmarks are plain type, not logos. Real publisher logos may only be added when client-supplied
- * or licensed (see docs/external-assets.md).
+ * Wordmarks are plain type, not logos. Publisher logos may only be added when supplied or licensed
+ * (see docs/external-assets.md).
  */
 export function PublisherEditorial({ entries }: { entries: PublisherEntry[] }) {
   return (
     <div className="grid gap-10 lg:grid-cols-[18rem_1fr] lg:gap-14">
       <div>
-        <p className="font-mono text-xs tracking-[0.08em] text-fg-subtle">PUBLISHERS · SAMPLE DATA</p>
+        <p className="font-mono text-xs tracking-[0.08em] text-fg-subtle">PUBLISHERS</p>
         <h2 className="mt-3 text-2xl font-semibold leading-tight tracking-tight sm:text-3xl">Browse by publisher</h2>
         <p className="mt-3 text-sm text-fg-muted">
-          Eight fictional publishers populate this demo catalogue. None of them represents a real company or commercial relationship.
+          Browse the catalogue by the company that publishes the software.
         </p>
         <Link href="/publishers" className="mt-5 inline-flex items-center gap-1.5 text-sm font-medium text-primary hover:underline">
           All publishers <ArrowRight className="size-4" aria-hidden />

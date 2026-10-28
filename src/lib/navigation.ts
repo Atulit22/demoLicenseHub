@@ -1,100 +1,114 @@
-// Header navigation, derived entirely from the catalogue so every link points at a route and filter
-// that exists. No React; the server header builds this and hands plain data to the client menus.
+// Header navigation view-model. The structure comes from navigation.config.ts; this file resolves it
+// against the catalogue and hands plain data to the client menus. No React. SERVER-ONLY (catalogue access).
+//
+// Resolution rules:
+//  - an item with a slug that exists in the catalogue links to its product page;
+//  - any other item links to a catalogue search for its name and is marked unlisted, so nothing is
+//    presented as available that the catalogue does not hold;
+//  - the promo tile shows a product only when one resolves, and shows a price, previous price and saving
+//    only when the record carries them (see lib/format discountPercent / canPurchase).
 
-import { getAllProducts, getCategoryEntries, getFeaturedProducts, getPublisherEntries } from "./catalogue";
-import { LICENCE_TYPE_LABEL } from "./format";
-import { LICENCE_TYPES } from "@/types/catalogue";
+import { cardFacts, canPurchase, discountPercent } from "./format";
+import { PRIMARY_NAVIGATION, type NavItemRef } from "./navigation.config";
+import { getProductsBySlugs } from "./catalogue";
+import type { ProductView } from "@/types/catalogue";
 
 export interface NavLink {
   label: string;
   href: string;
-  /** Short secondary text, e.g. a product count or publisher. */
-  hint?: string;
+  /** False when the item names a product the catalogue does not hold yet (the link is a search). */
+  listed?: boolean;
 }
 
-export interface NavColumn {
+export interface NavSection {
   title?: string;
-  /** Makes the column heading a link. */
-  href?: string;
   links: NavLink[];
+}
+
+/** A real catalogue product for the promotional tile. Price fields stay null when the catalogue has none. */
+export interface NavPromo {
+  /** "Deal" only when the record has a genuine reduction; otherwise "Featured product". */
+  eyebrow: string;
+  title: string;
+  publisher: string;
+  variant: string | null;
+  /** Licence type, term and platform as the catalogue states them. */
+  facts: string;
+  href: string;
+  category: string;
+  priceCents: number | null;
+  listPriceCents: number | null;
+  image: { src: string; alt: string } | null;
+  purchasable: boolean;
 }
 
 export interface NavMenu {
   id: string;
   label: string;
-  columns: NavColumn[];
-  footer: NavLink;
-  /** Category slugs for which this menu is the "current section" (/products?category=…). */
-  categories: string[];
-  /** Paths for which this menu is the current section. */
-  paths: string[];
+  categoryLinks: NavLink[];
+  sections: NavSection[];
+  /** Null renders the neutral "featured product" placeholder. */
+  promo: NavPromo | null;
+  viewAll: NavLink;
 }
 
-/** How the catalogue's categories are grouped into top-level menus. Slugs that do not exist are ignored. */
-const GROUPS = [
-  { id: "security", label: "Security", categories: ["security"] },
-  { id: "business", label: "Business", categories: ["business", "productivity", "education"] },
-  { id: "tools", label: "Developer & Creative", categories: ["developer-tools", "design-creative", "utilities", "backup-storage"] },
-] as const;
+const search = (label: string) => `/products?q=${encodeURIComponent(label)}`;
 
-const MAX_LINKS_PER_COLUMN = 5;
-const count = (n: number) => `${n} ${n === 1 ? "product" : "products"}`;
-
-export function buildNavMenus(): NavMenu[] {
-  const categories = getCategoryEntries();
-  const publishers = getPublisherEntries();
-  const products = getAllProducts();
-  const categoryBySlug = new Map(categories.map((c) => [c.slug, c]));
-
-  const software: NavMenu = {
-    id: "software",
-    label: "Software",
-    columns: [
-      { title: "Categories", href: "/categories", links: categories.map((c) => ({ label: c.name, href: `/products?category=${c.slug}`, hint: String(c.productCount) })) },
-      { title: "Featured software", links: getFeaturedProducts(6).map((p) => ({ label: p.name, href: `/products/${p.slug}`, hint: p.publisher.name })) },
-      { title: "Licence type", links: LICENCE_TYPES.map((t) => ({ label: LICENCE_TYPE_LABEL[t], href: `/products?type=${t}` })) },
-    ],
-    footer: { label: "View all products", href: "/products" },
-    categories: [],
-    paths: ["/categories"],
+function toPromo(p: ProductView): NavPromo {
+  const deal = discountPercent(p.priceCents, p.listPriceCents) > 0 && canPurchase(p.availability.status);
+  const facts = cardFacts(p);
+  return {
+    eyebrow: deal ? "Deal" : "Featured product",
+    title: p.name,
+    publisher: p.publisher.name,
+    variant: p.variantLabel,
+    facts: [...facts.primary, ...facts.secondary].join(" · "),
+    href: `/products/${p.slug}`,
+    category: p.category.slug,
+    priceCents: p.priceCents,
+    listPriceCents: deal ? p.listPriceCents : null,
+    image: p.image,
+    purchasable: canPurchase(p.availability.status),
   };
-
-  const groups = GROUPS.flatMap((g): NavMenu[] => {
-    const cats = g.categories.flatMap((slug) => categoryBySlug.get(slug) ?? []);
-    if (cats.length === 0) return [];
-    const columns: NavColumn[] = cats.map((c) => ({
-      title: c.name,
-      href: `/products?category=${c.slug}`,
-      links: products.filter((p) => p.category.slug === c.slug).slice(0, MAX_LINKS_PER_COLUMN).map((p) => ({ label: p.name, href: `/products/${p.slug}` })),
-    }));
-    const slugs = new Set(cats.map((c) => c.slug));
-    const inGroup = new Set(products.filter((p) => slugs.has(p.category.slug)).map((p) => p.publisher.slug));
-    const pubs = publishers.filter((p) => inGroup.has(p.slug));
-    if (pubs.length > 0) columns.push({ title: "Publishers", href: "/publishers", links: pubs.map((p) => ({ label: p.name, href: `/products?publisher=${p.slug}`, hint: count(p.productCount) })) });
-    const only = cats.length === 1 ? cats[0] : null;
-    return [{
-      id: g.id,
-      label: g.label,
-      columns,
-      footer: only ? { label: `All ${only.name.toLowerCase()} software`, href: `/products?category=${only.slug}` } : { label: "View all products", href: "/products" },
-      categories: cats.map((c) => c.slug),
-      paths: [],
-    }];
-  });
-
-  const half = Math.ceil(publishers.length / 2);
-  const publisherLinks: NavLink[] = publishers.map((p) => ({ label: p.name, href: `/products?publisher=${p.slug}`, hint: count(p.productCount) }));
-  const publishersMenu: NavMenu = {
-    id: "publishers",
-    label: "Publishers",
-    columns: [
-      { title: "Publishers", href: "/publishers", links: publisherLinks.slice(0, half) },
-      { title: "More publishers", links: publisherLinks.slice(half) },
-    ],
-    footer: { label: "All publishers", href: "/publishers" },
-    categories: [],
-    paths: ["/publishers"],
-  };
-
-  return [software, ...groups, publishersMenu];
 }
+
+async function build(): Promise<NavMenu[]> {
+  // ONE catalogue query for every slug the menus mention (not one per item).
+  const slugs = PRIMARY_NAVIGATION.flatMap((n) => [...n.categoryLinks, ...n.sections.flatMap((s) => s.items)].map((i) => i.slug).concat(n.promo?.slug)).filter((s): s is string => Boolean(s));
+  const found = await getProductsBySlugs(slugs);
+  const lookup = async (slug: string): Promise<ProductView | null> => found[slug] ?? null;
+  const resolveRef = async (ref: NavItemRef): Promise<{ link: NavLink; product: ProductView | null }> => {
+    const product = ref.slug ? await lookup(ref.slug) : null;
+    if (product) return { link: { label: ref.label, href: `/products/${product.slug}`, listed: true }, product };
+    return { link: { label: ref.label, href: ref.href ?? search(ref.label), listed: Boolean(ref.href) }, product: null };
+  };
+
+  return Promise.all(
+    PRIMARY_NAVIGATION.map(async (item): Promise<NavMenu> => {
+      const categoryLinks = (await Promise.all(item.categoryLinks.map((c) => resolveRef(c)))).map((r) => r.link);
+      const sections = await Promise.all(
+        item.sections.map(async (s) => {
+          const refs = await Promise.all(s.items.map((i) => resolveRef(i)));
+          return { title: s.title, links: refs.map((r) => r.link), products: refs.map((r) => r.product).filter((p): p is ProductView => p !== null) };
+        }),
+      );
+
+      // Promo: a genuine deal among the resolved products, else the configured product, else the first one.
+      const resolved = sections.flatMap((s) => s.products);
+      const configured = item.promo ? await lookup(item.promo.slug) : null;
+      const deal = resolved.find((p) => discountPercent(p.priceCents, p.listPriceCents) > 0 && canPurchase(p.availability.status));
+      const promoProduct = deal ?? configured ?? resolved[0] ?? null;
+
+      return {
+        id: item.slug,
+        label: item.label,
+        categoryLinks,
+        sections: sections.map(({ title, links }) => ({ title, links })),
+        promo: promoProduct ? toPromo(promoProduct) : null,
+        viewAll: { label: "View All", href: item.viewAll },
+      };
+    }),
+  );
+}
+
+export const buildNavMenus = build;

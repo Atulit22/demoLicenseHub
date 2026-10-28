@@ -1,3 +1,4 @@
+import Image from "next/image";
 import type { ReactNode } from "react";
 import { cx } from "@/lib/cx";
 
@@ -8,8 +9,12 @@ import { cx } from "@/lib/cx";
  * nothing to license and nothing that imitates a real product. Each category gets its own scene
  * inside the same "application window" frame; the accent colour comes from `data-cat` (globals.css).
  * To change the look, edit the scenes below or the --cat-* tokens.
+ *
+ * `image` is an authorised, locally hosted product image (see renderableImage in lib/catalogue/views.ts).
+ * When it is absent the category artwork is the fallback, so a product without usable imagery still
+ * renders deterministically.
  */
-export function ProductVisual({ category, className }: { category: string; className?: string }) {
+export function ProductVisual({ category, className, image }: { category: string; className?: string; image?: { src: string; alt: string } | null }) {
   return (
     <div data-cat={category} className={cx("visual-bg relative isolate overflow-hidden", className)} aria-hidden>
       {/* Lifts slightly when an ancestor named group/card is hovered. */}
@@ -31,6 +36,7 @@ export function ProductVisual({ category, className }: { category: string; class
           <Scene category={category} />
         </g>
       </svg>
+      {image && <Image src={image.src} alt="" fill sizes="(min-width: 1024px) 25vw, 50vw" className="object-cover" />}
     </div>
   );
 }

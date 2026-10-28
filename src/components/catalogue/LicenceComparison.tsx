@@ -12,7 +12,7 @@ type Option = {
   count: number;
 };
 
-/** Three licence types laid out like purchasing options: same rows, so they can be compared at a glance. */
+/** The licence types in the catalogue laid out like purchasing options: same rows, so they can be compared at a glance. */
 export function LicenceComparison({ counts }: { counts: Record<string, number> }) {
   const options: Option[] = [
     {
@@ -44,9 +44,11 @@ export function LicenceComparison({ counts }: { counts: Record<string, number> }
     },
   ];
 
+  // Only licence types the catalogue actually holds are shown.
+  const present = options.filter((o) => o.count > 0);
   return (
-    <ul className="grid overflow-hidden rounded-store border border-line bg-surface md:grid-cols-3 md:divide-x md:divide-line">
-      {options.map((o) => (
+    <ul className={cx("grid overflow-hidden rounded-store border border-line bg-surface md:divide-x md:divide-line", present.length >= 3 ? "md:grid-cols-3" : "md:grid-cols-2")}>
+      {present.map((o) => (
         <li key={o.type} className="group/opt relative flex flex-col border-b border-line last:border-b-0 md:border-b-0">
           <span className={cx("h-1 w-full", o.bar)} aria-hidden />
           <div className="flex flex-1 flex-col p-5">

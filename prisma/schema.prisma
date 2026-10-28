@@ -1,0 +1,731 @@
+// LicenseHub commerce persistence (PostgreSQL). See docs/COMMERCE-ARCHITECTURE.md.
+//
+// Conventions
+//   - Money is an integer number of minor units (cents) plus an ISO currency code. Never floats.
+//   - A price that is not known is NULL, never 0.
+//   - Orders copy ("snapshot") what they sold. They never join to today's product or price.
+//   - Enums mirror src/server/commerce/status.ts; a test keeps the two in sync.
+//   - Nothing in this schema is seeded with commercial data: no prices, SKUs, stock, costs or licence keys.
+
+datasource db {
+  provider = "postgresql"
+}
+
+generator client {
+  provider        = "prisma-client"
+  previewFeatures = ["relationJoins"]
+  output   = "../generated/prisma"
+}
+
+// ---------- enums ----------
+
+enum ProductStatus {
+  draft
+  pending_review
+  active
+  inactive
+  discontinued
+}
+
+/// Where a record came from. `reference` = publisher information only, never sellable.
+enum CatalogueOrigin {
+  reference
+  commercial
+}
+
+/// What a catalogue record is: a plain licence, an upgrade licence, or a bundle of several products.
+enum ProductKind {
+  licence
+  upgrade
+  bundle
+}
+
+/// How one variant relates to another (rendered as related products, upgrade options, bundles...).
+enum RelationKind {
+  related
+  recommended
+  bundle
+  upgrade
+}
+
+enum PriceBasis {
+  licensehub
+  publisher_reference
+}
+
+enum AvailabilityStatus {
+  in_stock
+  low_stock
+  out_of_stock
+  unavailable
+  unknown
+}
+
+enum LicenceType {
+  subscription
+  perpetual
+  second_hand
+}
+
+enum TaxClass {
+  standard
+  reduced
+  zero
+  exempt
+  unknown
+}
+
+enum SupplierType {
+  publisher
+  distributor
+  supplier
+  internal
+}
+
+enum SupplierMappingStatus {
+  unmapped
+  mapped
+  rejected
+}
+
+enum CartStatus {
+  open
+  converted
+  abandoned
+}
+
+enum OrderStatus {
+  pending
+  payment_pending
+  paid
+  processing
+  fulfilled
+  completed
+  cancelled
+  refunded
+  partially_refunded
+  failed
+}
+
+enum PaymentStatus {
+  unpaid
+  pending
+  authorized
+  paid
+  failed
+  refunded
+  partially_refunded
+}
+
+enum FulfilmentStatus {
+  unfulfilled
+  processing
+  fulfilled
+  failed
+}
+
+enum LicenceInventoryStatus {
+  available
+  reserved
+  assigned
+  delivered
+  revoked
+  invalid
+}
+
+enum AddressKind {
+  billing
+  shipping
+}
+
+enum CustomerStatus {
+  active
+  suspended
+  deleted
+}
+
+/// Administrators are a separate identity class from customers (their own table, sessions and cookie).
+/// The permissions each role holds live in code (src/server/auth/permissions.ts), not in the database.
+enum AdminRole {
+  admin
+  super_admin
+}
+
+enum AdminStatus {
+  active
+  disabled
+}
+
+// ---------- catalogue ----------
+
+model Publisher {
+  id          String          @id @default(cuid())
+  slug        String          @unique
+  name        String
+  description String?
+  /// Display order in storefront lists (lower first; ties by name). Set by the catalogue seed.
+  position    Int             @default(0)
+  families    ProductFamily[]
+  createdAt   DateTime        @default(now())
+  updatedAt   DateTime        @updatedAt
+}
+
+model Category {
+  id            String          @id @default(cuid())
+  slug          String          @unique
+  name          String
+  description   String?
+  position      Int             @default(0)
+  subcategories Subcategory[]
+  families      ProductFamily[]
+  createdAt     DateTime        @default(now())
+  updatedAt     DateTime        @updatedAt
+}
+
+model Subcategory {
+  id         String          @id @default(cuid())
+  categoryId String
+  slug       String
+  name       String
+  position   Int             @default(0)
+  category   Category        @relation(fields: [categoryId], references: [id])
+  families   ProductFamily[]
+
+  @@unique([categoryId, slug])
+}
+
+/// The software product as a customer thinks of it (e.g. "Microsoft 365"). Holds the variants.
+model ProductFamily {
+  id                String           @id @default(cuid())
+  /// The catalogue's familyId (src/types/catalogue.ts). Stable.
+  catalogueFamilyId String           @unique
+  publisherId       String
+  categoryId        String
+  subcategoryId     String?
+  publisher         Publisher        @relation(fields: [publisherId], references: [id])
+  category          Category         @relation(fields: [categoryId], references: [id])
+  subcategory       Subcategory?     @relation(fields: [subcategoryId], references: [id])
+  variants          ProductVariant[]
+  createdAt         DateTime         @default(now())
+  updatedAt         DateTime         @updatedAt
+
+  @@index([publisherId])
+  @@index([categoryId])
+}
+
+/// One independently purchasable item: the "Product" record of the catalogue. Its id is what carts and
+/// orders reference. Family, variant label and licence terms tell variants apart.
+model ProductVariant {
+  id                 String        @id @default(cuid())
+  /// The catalogue's product id (Product.id). Stable, never reused.
+  catalogueProductId String        @unique
+  familyId           String
+  family             ProductFamily @relation(fields: [familyId], references: [id])
+  /// Current URL slug. Aliases live in ProductSlugAlias.
+  slug               String        @unique
+  /// Null until a supplier or LicenseHub assigns one. Never guessed.
+  sku                String?       @unique
+  name               String
+  variantLabel       String?
+  shortDescription   String?
+  description        String?
+  features           String[]
+  platforms          String[]
+  /// Edition within the product line ("Pro", "Home"...). Null = not applicable or not stated.
+  edition            String?
+  kind               ProductKind   @default(licence)
+  /// "64-bit", "32-bit / 64-bit"... as the source states it. Null = not stated.
+  architecture       String?
+  included           String[]      @default([])
+  /// { general: string[], minimum: string[], recommended: string[] }: a document, not queried relationally.
+  requirements       Json          @default("{\"general\":[],\"minimum\":[],\"recommended\":[]}")
+  activation         String?
+  regionNote         String?
+  licenceType        LicenceType?
+  /// Months. Null = not stated.
+  termMonths         Int?
+  devices            Int?
+  devicesUnlimited   Boolean       @default(false)
+  users              Int?
+  /// Catalogue region code (EU, DACH, UK, US, APAC, WW). Null = not stated.
+  region             String?
+  taxClass           TaxClass      @default(unknown)
+
+  /// Lifecycle. Only `active` + commercial origin + a LicenseHub price + confirmed availability is sellable.
+  status        ProductStatus      @default(draft)
+  origin        CatalogueOrigin    @default(reference)
+  availability  AvailabilityStatus @default(unknown)
+  /// Units on hand when LicenseHub tracks them. Null = not tracked. Licence-key products derive stock from LicenceInventory.
+  stockQuantity Int?
+
+  /// The source's own availability wording and delivery note (shown only for commercial records).
+  availabilityText String?
+  deliveryNote     String?
+  featured         Boolean   @default(false)
+  /// Shown in the home page "Best Sellers" tab. Set by an administrator; LicenseHub holds no sales ranking to derive it from.
+  bestSeller       Boolean   @default(false)
+  badges          String[]  @default([])
+  /// Image references (local /public paths with rights info), as catalogue ProductImage[]. Empty today.
+  images           Json      @default("[]")
+  /// Provenance of the record: where the facts came from. Internal, never shown to customers.
+  sourceName       String?
+  sourceUrl        String?
+  sourceImportedAt DateTime?
+  /// Where each group of facts came from: { identity, requirements, commercial, images } -> { source, url, verified, checkedAt, note }.
+  /// sourceName/sourceUrl above are the identity source; this records the rest, so nothing is attributed to the wrong site.
+  provenance       Json      @default("{}")
+
+  prices           VariantPrice[]
+  slugAliases      ProductSlugAlias[]
+  supplierProducts SupplierProduct[]
+  cartItems        CartItem[]
+  orderItems       OrderItem[]
+  licenceInventory LicenceInventory[]
+  relationsFrom    ProductRelation[]  @relation("RelationFrom")
+  relationsTo      ProductRelation[]  @relation("RelationTo")
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([familyId])
+  @@index([status, origin])
+  @@index([featured])
+  @@index([bestSeller])
+}
+
+/// Directed, ordered relation between two variants. `bundle` on A -> B means "B is a bundle that includes A".
+model ProductRelation {
+  id       String         @id @default(cuid())
+  fromId   String
+  from     ProductVariant @relation("RelationFrom", fields: [fromId], references: [id], onDelete: Cascade)
+  toId     String
+  to       ProductVariant @relation("RelationTo", fields: [toId], references: [id], onDelete: Cascade)
+  kind     RelationKind
+  position Int            @default(0)
+
+  @@unique([fromId, toId, kind])
+  @@index([fromId, kind, position])
+  @@index([toId])
+}
+
+model ProductSlugAlias {
+  slug      String         @id
+  variantId String
+  variant   ProductVariant @relation(fields: [variantId], references: [id], onDelete: Cascade)
+
+  @@index([variantId])
+}
+
+/// Prices of a variant, one row per currency. The three prices are different things and stay separate:
+///   referencePriceCents  the publisher's published list price (information only)
+///   sellingPriceCents    what LicenseHub charges (the only price an order may use)
+///   listPriceCents       LicenseHub's own "was" price, when it runs a genuine reduction
+/// Supplier cost is not here: it belongs to the supplier (SupplierCost). Margin is computed, never stored.
+model VariantPrice {
+  id                  String         @id @default(cuid())
+  variantId           String
+  variant             ProductVariant @relation(fields: [variantId], references: [id], onDelete: Cascade)
+  currency            String         @db.Char(3)
+  referencePriceCents Int?
+  sellingPriceCents   Int?
+  listPriceCents      Int?
+  /// Whose price `sellingPriceCents` is. Required exactly when a selling price exists (CHECK in the migration).
+  priceBasis          PriceBasis?
+  /// True when the amounts include VAT as published; LicenseHub's tax rules decide what to do with that.
+  taxInclusive        Boolean        @default(false)
+  validFrom           DateTime       @default(now())
+  createdAt           DateTime       @default(now())
+  updatedAt           DateTime       @updatedAt
+
+  @@unique([variantId, currency])
+}
+
+// ---------- suppliers ----------
+
+model Supplier {
+  id                 String             @id @default(cuid())
+  slug               String             @unique
+  name               String
+  type               SupplierType
+  /// Whether the written agreement that lets LicenseHub resell is on file. Nothing sells without it.
+  agreementConfirmed Boolean            @default(false)
+  active             Boolean            @default(true)
+  products           SupplierProduct[]
+  inventory          LicenceInventory[]
+  createdAt          DateTime           @default(now())
+  updatedAt          DateTime           @updatedAt
+}
+
+/// A supplier's own listing and its SKU, mapped (or not yet) to a LicenseHub variant.
+model SupplierProduct {
+  id            String                 @id @default(cuid())
+  supplierId    String
+  supplier      Supplier               @relation(fields: [supplierId], references: [id])
+  /// The supplier's own SKU.
+  supplierSku   String
+  supplierName  String?
+  variantId     String?
+  variant       ProductVariant?        @relation(fields: [variantId], references: [id])
+  mappingStatus SupplierMappingStatus  @default(unmapped)
+  costs         SupplierCost[]
+  availability  SupplierAvailability[]
+  inventory     LicenceInventory[]
+  createdAt     DateTime               @default(now())
+  updatedAt     DateTime               @updatedAt
+
+  @@unique([supplierId, supplierSku])
+  @@index([variantId])
+}
+
+/// Cost history: a new row per change, so margin on an old order can be reconstructed.
+model SupplierCost {
+  id                String          @id @default(cuid())
+  supplierProductId String
+  supplierProduct   SupplierProduct @relation(fields: [supplierProductId], references: [id], onDelete: Cascade)
+  costCents         Int
+  currency          String          @db.Char(3)
+  validFrom         DateTime        @default(now())
+
+  @@index([supplierProductId, validFrom])
+}
+
+model SupplierAvailability {
+  id                String             @id @default(cuid())
+  supplierProductId String
+  supplierProduct   SupplierProduct    @relation(fields: [supplierProductId], references: [id], onDelete: Cascade)
+  status            AvailabilityStatus
+  quantity          Int?
+  observedAt        DateTime           @default(now())
+
+  @@index([supplierProductId, observedAt])
+}
+
+// ---------- customers ----------
+
+model Customer {
+  id                  String                   @id @default(cuid())
+  email               String                   @unique
+  emailVerifiedAt     DateTime?
+  /// scrypt hash (see src/server/commerce/security.ts). Null = the account cannot sign in. Never plaintext.
+  passwordHash        String?
+  passwordChangedAt   DateTime?
+  name                String?
+  phone               String?
+  status              CustomerStatus           @default(active)
+  /// Country used for tax when no billing address applies (ISO 3166-1 alpha-2).
+  countryCode         String?                  @db.Char(2)
+  addresses           Address[]
+  carts               Cart[]
+  orders              Order[]
+  sessions            AuthSession[]
+  verificationTokens  EmailVerificationToken[]
+  passwordResetTokens PasswordResetToken[]
+  createdAt           DateTime                 @default(now())
+  updatedAt           DateTime                 @updatedAt
+
+  @@index([createdAt])
+}
+
+/// A back-office user. Never created through the public API: see scripts/create-admin.ts.
+model AdminUser {
+  id                String        @id @default(cuid())
+  /// Always lower-case (CHECK in the migration).
+  email             String        @unique
+  name              String
+  passwordHash      String
+  role              AdminRole
+  status            AdminStatus   @default(active)
+  passwordChangedAt DateTime?
+  sessions          AuthSession[]
+  createdAt         DateTime      @default(now())
+  updatedAt         DateTime      @updatedAt
+}
+
+/// A signed-in browser. The cookie holds a random token; only its SHA-256 is stored here, so a database
+/// leak cannot be replayed as a login. Exactly one of customerId / adminId is set (CHECK in the migration).
+model AuthSession {
+  id         String     @id @default(cuid())
+  tokenHash  String     @unique
+  customerId String?
+  customer   Customer?  @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  adminId    String?
+  admin      AdminUser? @relation(fields: [adminId], references: [id], onDelete: Cascade)
+  createdAt  DateTime   @default(now())
+  /// Sliding idle window: refreshed (at most once a minute) while the session is used.
+  lastUsedAt DateTime   @default(now())
+  /// Absolute lifetime. Never extended.
+  expiresAt  DateTime
+  revokedAt  DateTime?
+
+  @@index([customerId])
+  @@index([adminId])
+  @@index([expiresAt])
+}
+
+/// One-time email verification. Only the hash of the emailed token is stored.
+model EmailVerificationToken {
+  id         String    @id @default(cuid())
+  customerId String
+  customer   Customer  @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  tokenHash  String    @unique
+  expiresAt  DateTime
+  usedAt     DateTime?
+  createdAt  DateTime  @default(now())
+
+  @@index([customerId])
+}
+
+/// One-time password reset. Only the hash of the emailed token is stored.
+model PasswordResetToken {
+  id         String    @id @default(cuid())
+  customerId String
+  customer   Customer  @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  tokenHash  String    @unique
+  expiresAt  DateTime
+  usedAt     DateTime?
+  createdAt  DateTime  @default(now())
+
+  @@index([customerId])
+}
+
+model Address {
+  id          String      @id @default(cuid())
+  customerId  String
+  customer    Customer    @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  kind        AddressKind
+  isDefault   Boolean     @default(false)
+  name        String
+  company     String?
+  line1       String
+  line2       String?
+  city        String
+  region      String?
+  postalCode  String?
+  countryCode String      @db.Char(2)
+  /// Business VAT number, when the customer is a business. Validation is a tax-phase concern.
+  vatId       String?
+  phone       String?
+  createdAt   DateTime    @default(now())
+  updatedAt   DateTime    @updatedAt
+
+  @@index([customerId, kind])
+}
+
+// ---------- cart ----------
+
+model Cart {
+  id               String     @id @default(cuid())
+  customerId       String?
+  customer         Customer?  @relation(fields: [customerId], references: [id])
+  /// SHA-256 of the anonymous session token. The token itself is never stored.
+  sessionTokenHash String?    @unique
+  currency         String     @db.Char(3)
+  status           CartStatus @default(open)
+  expiresAt        DateTime?
+  items            CartItem[]
+  createdAt        DateTime   @default(now())
+  updatedAt        DateTime   @updatedAt
+
+  @@index([customerId])
+  @@index([status, expiresAt])
+}
+
+model CartItem {
+  id              String         @id @default(cuid())
+  cartId          String
+  cart            Cart           @relation(fields: [cartId], references: [id], onDelete: Cascade)
+  variantId       String
+  variant         ProductVariant @relation(fields: [variantId], references: [id])
+  quantity        Int
+  /// Price snapshot taken when the item was added; re-confirmed server-side at checkout.
+  unitPriceCents  Int
+  currency        String         @db.Char(3)
+  priceBasis      PriceBasis
+  priceSnapshotAt DateTime       @default(now())
+  createdAt       DateTime       @default(now())
+  updatedAt       DateTime       @updatedAt
+
+  @@unique([cartId, variantId])
+}
+
+// ---------- orders ----------
+
+model Order {
+  id               String             @id @default(cuid())
+  /// Human-facing number, unique. Generated server-side.
+  orderNumber      String             @unique
+  customerId       String
+  customer         Customer           @relation(fields: [customerId], references: [id])
+  status           OrderStatus        @default(pending)
+  paymentStatus    PaymentStatus      @default(unpaid)
+  fulfilmentStatus FulfilmentStatus   @default(unfulfilled)
+  currency         String             @db.Char(3)
+  subtotalCents    Int
+  discountCents    Int                @default(0)
+  taxCents         Int
+  totalCents       Int
+  /// How tax was determined for this order ("rule:<id>" / "none"); with the rates it is the audit trail.
+  taxBasis         String
+  /// Address copies as they were at order time. Editing the customer's address later never changes an order.
+  billingAddress   Json
+  shippingAddress  Json?
+  items            OrderItem[]
+  payments         Payment[]
+  events           OrderStatusEvent[]
+  /// Client-supplied key that makes "create this order" safe to repeat: the same (customer, key) is the same order.
+  idempotencyKey   String?
+  placedAt         DateTime?
+  createdAt        DateTime           @default(now())
+  updatedAt        DateTime           @updatedAt
+
+  @@unique([customerId, idempotencyKey])
+  @@index([customerId, createdAt])
+  @@index([status])
+  @@index([createdAt])
+}
+
+model OrderItem {
+  id               String              @id @default(cuid())
+  orderId          String
+  order            Order               @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  /// Link kept for fulfilment and reporting only. The snapshot below is the truth about what was sold.
+  variantId        String?
+  variant          ProductVariant?     @relation(fields: [variantId], references: [id], onDelete: SetNull)
+  productName      String
+  variantLabel     String?
+  publisherName    String
+  sku              String?
+  /// The catalogue record as sold: licence type, term, region, devices, platforms.
+  productSnapshot  Json
+  quantity         Int
+  unitPriceCents   Int
+  taxRateBps       Int
+  taxCents         Int
+  totalCents       Int
+  assignments      LicenceAssignment[]
+  reservedLicences LicenceInventory[]
+
+  @@index([orderId])
+}
+
+model OrderStatusEvent {
+  id         String       @id @default(cuid())
+  orderId    String
+  order      Order        @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  fromStatus OrderStatus?
+  toStatus   OrderStatus
+  actor      String
+  reason     String?
+  createdAt  DateTime     @default(now())
+
+  @@index([orderId, createdAt])
+}
+
+// ---------- payments ----------
+
+/// Provider-neutral. `provider` is a plain key ("stripe", ...), `providerPaymentId` the provider's reference.
+/// No card data of any kind is stored here.
+model Payment {
+  id                String        @id @default(cuid())
+  orderId           String
+  order             Order         @relation(fields: [orderId], references: [id])
+  provider          String
+  providerPaymentId String?
+  /// Client-independent key that makes "create this payment" safe to repeat.
+  idempotencyKey    String        @unique
+  amountCents       Int
+  currency          String        @db.Char(3)
+  status            PaymentStatus @default(pending)
+  failureCode       String?
+  createdAt         DateTime      @default(now())
+  updatedAt         DateTime      @updatedAt
+
+  @@unique([provider, providerPaymentId])
+  @@index([orderId])
+  @@index([createdAt])
+}
+
+/// Webhook deliveries already handled, so a replayed event does nothing twice.
+model PaymentWebhookEvent {
+  id          String    @id @default(cuid())
+  provider    String
+  eventId     String
+  receivedAt  DateTime  @default(now())
+  processedAt DateTime?
+
+  @@unique([provider, eventId])
+}
+
+// ---------- licence fulfilment ----------
+
+/// One licence key / entitlement held for sale. The key itself is encrypted (AES-256-GCM, ENCRYPTION_KEY)
+/// and identified for duplicate detection by a keyed fingerprint. The table is empty: no keys exist yet.
+model LicenceInventory {
+  id                     String                 @id @default(cuid())
+  variantId              String
+  variant                ProductVariant         @relation(fields: [variantId], references: [id])
+  supplierId             String?
+  supplier               Supplier?              @relation(fields: [supplierId], references: [id])
+  supplierProductId      String?
+  supplierProduct        SupplierProduct?       @relation(fields: [supplierProductId], references: [id])
+  /// Encrypted licence key / redemption reference. Never logged, never returned by listing APIs.
+  keyCiphertext          String
+  /// HMAC of the plaintext key: stops the same key being stocked twice without storing it in clear.
+  keyFingerprint         String                 @unique
+  status                 LicenceInventoryStatus @default(available)
+  acquisitionCostCents   Int?
+  currency               String?                @db.Char(3)
+  metadata               Json                   @default("{}")
+  /// Set while `reserved`; an expired reservation can be released.
+  reservedUntil          DateTime?
+  /// The order item a reserved or assigned key is held for.
+  reservedForOrderItemId String?
+  reservedForOrderItem   OrderItem?             @relation(fields: [reservedForOrderItemId], references: [id], onDelete: SetNull)
+  assignment             LicenceAssignment?
+  createdAt              DateTime               @default(now())
+  updatedAt              DateTime               @updatedAt
+
+  @@index([variantId, status])
+  @@index([reservedForOrderItemId])
+  @@index([status])
+}
+
+/// Order item -> licence. `inventoryId @unique` makes a second assignment of the same key impossible in the database.
+model LicenceAssignment {
+  id          String           @id @default(cuid())
+  orderItemId String
+  orderItem   OrderItem        @relation(fields: [orderItemId], references: [id])
+  inventoryId String           @unique
+  inventory   LicenceInventory @relation(fields: [inventoryId], references: [id])
+  assignedAt  DateTime         @default(now())
+  deliveredAt DateTime?
+  revokedAt   DateTime?
+
+  @@index([orderItemId])
+}
+
+// ---------- administration ----------
+
+/// What an administrator changed, kept as an append-only history. Rows are written in the same transaction as the
+/// change they describe and are never updated or deleted: the migration installs a trigger that refuses both.
+/// `adminId` / `adminEmail` are copies, not a foreign key, so the history survives any later change to the account.
+/// `metadata` holds a safe before/after diff of the fields that changed; it never holds passwords, tokens, API
+/// secrets or licence keys (the writer redacts them by key name and limits the size).
+model AdminAuditLog {
+  id            String   @id @default(cuid())
+  createdAt     DateTime @default(now())
+  adminId       String
+  adminEmail    String
+  /// Dotted verb, e.g. "product.update", "price.set", "supplier.create".
+  action        String
+  entityType    String
+  entityId      String?
+  /// The request id of the call that made the change, for tying a row to a log line.
+  correlationId String?
+  metadata      Json     @default("{}")
+
+  @@index([createdAt(sort: Desc), id])
+  @@index([adminId, createdAt(sort: Desc)])
+  @@index([entityType, entityId])
+  @@index([action])
+}

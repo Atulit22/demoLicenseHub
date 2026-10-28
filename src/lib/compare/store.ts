@@ -1,8 +1,8 @@
 // Comparison domain and persistence. No React, no DOM requirement, no catalogue data.
 // Like the wishlist, it stores nothing but catalogue slugs, capped at MAX_COMPARE. It is
-// browser-local demo state, not a customer account feature.
+// browser-local state, not a customer account feature.
 
-export const COMPARE_STORAGE_KEY = "licensehub-demo-compare-v1";
+export const COMPARE_STORAGE_KEY = "licensehub-compare-v1";
 export const MAX_COMPARE = 3;
 const MAX_ID_LENGTH = 120;
 

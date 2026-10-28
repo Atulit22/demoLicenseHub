@@ -1,0 +1,270 @@
+// Admin reads. One function per screen, shared by the pages and by the GET endpoints, so a list means the same
+// thing in both. Each function checks the permission itself (`requirePermission` throws AuthorizationError), so
+// a page that forgets its own check still cannot read: authorization is not a UI concern.
+
+import { requirePermission } from "../auth/authorization";
+import type { AdminSession } from "../auth/types";
+import type { PrismaClient } from "../db/prisma";
+import * as audit from "../repositories/adminAudit";
+import * as cat from "../repositories/adminCatalogue";
+import * as com from "../repositories/adminCommerce";
+import * as sup from "../repositories/adminSupply";
+import { findAdminById } from "../repositories/auth";
+import { describeConfig, type ConfigReport } from "./config";
+import { dateParam, idParam, one, oneOf, pageOf, productFilter, productSort, orderFilter, licenceStatusParam, paymentStatusParam, searchText, sortDir } from "./parse";
+import type { SearchInput } from "./paging";
+import { SUPPLIER_TYPES, MAPPING_STATUSES } from "./parse";
+
+type Env = Record<string, string | undefined>;
+
+/** Everything a read needs. `session` is the server-established admin session; nothing in it comes from a request body. */
+export interface ReadCtx {
+  db: PrismaClient;
+  now: Date;
+  env: Env;
+  session: AdminSession;
+}
+
+export interface Me {
+  id: string;
+  email: string;
+  name: string;
+  role: "admin" | "super_admin";
+}
+
+/** The signed-in administrator's own record (null if the account has gone). Safe fields only. */
+export async function loadMe(db: PrismaClient, session: AdminSession): Promise<Me | null> {
+  const a = await findAdminById(db, session.id);
+  return a && a.status === "active" ? { id: a.id, email: a.email, name: a.name, role: a.role } : null;
+}
+
+// ---------- dashboard ----------
+
+export interface Dashboard {
+  counts: com.DashboardCounts;
+  config: ConfigReport;
+  recentAudit: audit.AuditRow[];
+}
+
+export async function dashboard(ctx: ReadCtx): Promise<Dashboard> {
+  requirePermission(ctx.session, "dashboard:read");
+  const [counts, reachable] = await Promise.all([com.dashboardCounts(ctx.db), com.pingDatabase(ctx.db)]);
+  // Recent activity is shown only to someone who may read the audit log, and only if there is any.
+  const canAudit = requirePermissionQuiet(ctx.session, "audit:read");
+  const recentAudit = canAudit ? (await audit.listAudit(ctx.db, {}, { page: 1, pageSize: 8 })).items : [];
+  return { counts, config: describeConfig(ctx.env, reachable), recentAudit };
+}
+
+function requirePermissionQuiet(session: AdminSession, permission: Parameters<typeof requirePermission>[1]): boolean {
+  try {
+    requirePermission(session, permission);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+// ---------- catalogue ----------
+
+export async function products(ctx: ReadCtx, sp: SearchInput) {
+  requirePermission(ctx.session, "catalogue:read");
+  const filter = productFilter(sp);
+  const { sort, dir } = productSort(sp);
+  const [list, options] = await Promise.all([cat.listProducts(ctx.db, filter, pageOf(sp), sort, dir), cat.catalogueOptions(ctx.db)]);
+  return { list, options, filter, sort, dir };
+}
+
+export async function productDetail(ctx: ReadCtx, id: string) {
+  requirePermission(ctx.session, "catalogue:read");
+  const product = await cat.getProductDetail(ctx.db, id);
+  if (!product) return null;
+  const canAudit = requirePermissionQuiet(ctx.session, "audit:read");
+  const [options, history] = await Promise.all([cat.catalogueOptions(ctx.db), canAudit ? audit.recentAuditFor(ctx.db, "ProductVariant", id) : Promise.resolve([])]);
+  return { product, options, history };
+}
+
+export async function families(ctx: ReadCtx, sp: SearchInput) {
+  requirePermission(ctx.session, "catalogue:read");
+  const f = { q: searchText(sp), publisherId: idParam(sp, "publisher"), categoryId: idParam(sp, "category") };
+  const sort = oneOf(sp, "sort", ["name", "publisher", "updated"] as const) ?? "name";
+  const dir = sortDir(sp, "asc");
+  const [list, options] = await Promise.all([cat.listFamilies(ctx.db, f, pageOf(sp), sort, dir), cat.catalogueOptions(ctx.db)]);
+  return { list, options, filter: f, sort, dir };
+}
+
+export async function familyDetail(ctx: ReadCtx, id: string) {
+  requirePermission(ctx.session, "catalogue:read");
+  const family = await cat.getFamily(ctx.db, id);
+  if (!family) return null;
+  return { family, options: await cat.catalogueOptions(ctx.db) };
+}
+
+export async function publishers(ctx: ReadCtx, sp: SearchInput) {
+  requirePermission(ctx.session, "catalogue:read");
+  const sort = oneOf(sp, "sort", ["name", "updated", "families"] as const) ?? "name";
+  const dir = sortDir(sp, "asc");
+  const filter = { q: searchText(sp) };
+  return { list: await cat.listPublishers(ctx.db, filter, pageOf(sp), sort, dir), filter, sort, dir };
+}
+
+export async function publisherDetail(ctx: ReadCtx, id: string) {
+  requirePermission(ctx.session, "catalogue:read");
+  return cat.getPublisher(ctx.db, id);
+}
+
+export async function categories(ctx: ReadCtx, sp: SearchInput) {
+  requirePermission(ctx.session, "catalogue:read");
+  const sort = oneOf(sp, "sort", ["name", "updated"] as const) ?? "name";
+  const dir = sortDir(sp, "asc");
+  const filter = { q: searchText(sp) };
+  return { list: await cat.listCategories(ctx.db, filter, pageOf(sp), sort, dir), filter, sort, dir };
+}
+
+export async function categoryDetail(ctx: ReadCtx, id: string) {
+  requirePermission(ctx.session, "catalogue:read");
+  return cat.getCategory(ctx.db, id);
+}
+
+export async function subcategories(ctx: ReadCtx, sp: SearchInput) {
+  requirePermission(ctx.session, "catalogue:read");
+  const filter = { q: searchText(sp), categoryId: idParam(sp, "category") };
+  const [list, options] = await Promise.all([cat.listSubcategories(ctx.db, filter, pageOf(sp)), cat.catalogueOptions(ctx.db)]);
+  return { list, options, filter };
+}
+
+// ---------- pricing and availability ----------
+
+export async function pricing(ctx: ReadCtx, sp: SearchInput) {
+  requirePermission(ctx.session, "pricing:read");
+  const filter = productFilter(sp);
+  const { sort, dir } = productSort(sp);
+  const [list, options] = await Promise.all([sup.listPricing(ctx.db, filter, pageOf(sp), sort, dir, ctx.now), cat.catalogueOptions(ctx.db)]);
+  return { list, options, filter, sort, dir };
+}
+
+export async function availability(ctx: ReadCtx, sp: SearchInput) {
+  requirePermission(ctx.session, "catalogue:read");
+  const filter = productFilter(sp);
+  const { sort, dir } = productSort(sp);
+  const [list, options] = await Promise.all([cat.listProducts(ctx.db, filter, pageOf(sp), sort, dir), cat.catalogueOptions(ctx.db)]);
+  return { list, options, filter, sort, dir };
+}
+
+// ---------- suppliers ----------
+
+export async function suppliers(ctx: ReadCtx, sp: SearchInput) {
+  requirePermission(ctx.session, "supplier:read");
+  const active = one(sp, "active");
+  const filter = { q: searchText(sp), active: active === "true" ? true : active === "false" ? false : undefined, type: oneOf(sp, "type", SUPPLIER_TYPES) };
+  const sort = oneOf(sp, "sort", ["name", "updated"] as const) ?? "name";
+  const dir = sortDir(sp, "asc");
+  return { list: await sup.listSuppliers(ctx.db, filter, pageOf(sp), sort, dir), filter, sort, dir };
+}
+
+export async function supplierDetail(ctx: ReadCtx, id: string, sp: SearchInput) {
+  requirePermission(ctx.session, "supplier:read");
+  const supplier = await sup.getSupplier(ctx.db, id);
+  if (!supplier) return null;
+  const canAudit = requirePermissionQuiet(ctx.session, "audit:read");
+  const [mappings, history] = await Promise.all([sup.listMappings(ctx.db, { supplierId: id }, pageOf(sp), ctx.now), canAudit ? audit.recentAuditFor(ctx.db, "Supplier", id) : Promise.resolve([])]);
+  return { supplier, mappings, history };
+}
+
+export async function mappings(ctx: ReadCtx, sp: SearchInput) {
+  requirePermission(ctx.session, "supplier:read");
+  const filter = { q: searchText(sp), supplierId: idParam(sp, "supplier"), mappingStatus: oneOf(sp, "status", MAPPING_STATUSES) };
+  const [list, suppliers] = await Promise.all([sup.listMappings(ctx.db, filter, pageOf(sp), ctx.now), sup.supplierOptions(ctx.db)]);
+  return { list, suppliers, filter };
+}
+
+/** Suppliers to choose from when creating a mapping. */
+export async function supplierChoices(ctx: ReadCtx) {
+  requirePermission(ctx.session, "supplier:map");
+  return sup.supplierOptions(ctx.db);
+}
+
+export async function mappingDetail(ctx: ReadCtx, id: string) {
+  requirePermission(ctx.session, "supplier:read");
+  const mapping = await sup.getMapping(ctx.db, id, ctx.now);
+  if (!mapping) return null;
+  const canAudit = requirePermissionQuiet(ctx.session, "audit:read");
+  const [suppliers, history] = await Promise.all([sup.supplierOptions(ctx.db), canAudit ? audit.recentAuditFor(ctx.db, "SupplierProduct", id) : Promise.resolve([])]);
+  return { mapping, suppliers, history };
+}
+
+// ---------- customers, orders, payments, licences ----------
+
+export async function customers(ctx: ReadCtx, sp: SearchInput) {
+  requirePermission(ctx.session, "customers:read");
+  const verified = one(sp, "verified");
+  const filter = { q: searchText(sp), status: oneOf(sp, "status", ["active", "suspended", "deleted"] as const), verified: verified === "yes" ? true : verified === "no" ? false : undefined };
+  const sort = oneOf(sp, "sort", ["created", "email"] as const) ?? "created";
+  const dir = sortDir(sp, "desc");
+  return { list: await com.listCustomers(ctx.db, filter, pageOf(sp), sort, dir), filter, sort, dir };
+}
+
+export async function customerDetail(ctx: ReadCtx, id: string) {
+  requirePermission(ctx.session, "customers:read");
+  const customer = await com.getCustomerDetail(ctx.db, id, ctx.now);
+  if (!customer) return null;
+  const canAudit = requirePermissionQuiet(ctx.session, "audit:read");
+  return { customer, history: canAudit ? await audit.recentAuditFor(ctx.db, "Customer", id) : [] };
+}
+
+export async function orders(ctx: ReadCtx, sp: SearchInput) {
+  requirePermission(ctx.session, "orders:read");
+  const filter = { ...orderFilter(sp), customerId: idParam(sp, "customer") };
+  const sort = oneOf(sp, "sort", ["created", "total"] as const) ?? "created";
+  const dir = sortDir(sp, "desc");
+  return { list: await com.listOrders(ctx.db, filter, pageOf(sp), sort, dir), filter, sort, dir };
+}
+
+export async function orderDetail(ctx: ReadCtx, id: string) {
+  requirePermission(ctx.session, "orders:read");
+  return com.getOrderDetail(ctx.db, id);
+}
+
+export async function payments(ctx: ReadCtx, sp: SearchInput) {
+  requirePermission(ctx.session, "payments:read");
+  const filter = { q: searchText(sp), status: paymentStatusParam(sp) };
+  const [list, webhooks] = await Promise.all([com.listPayments(ctx.db, filter, pageOf(sp), sortDir(sp, "desc")), com.listWebhookEvents(ctx.db, 15)]);
+  return { list, webhooks, filter };
+}
+
+export async function licences(ctx: ReadCtx, sp: SearchInput) {
+  requirePermission(ctx.session, "licences:read");
+  const filter = { status: licenceStatusParam(sp), variantId: idParam(sp, "product"), supplierId: idParam(sp, "supplier") };
+  const [list, stock, counts] = await Promise.all([com.listLicences(ctx.db, filter, pageOf(sp)), com.stockByProduct(ctx.db, { page: 1, pageSize: 10 }), com.dashboardCounts(ctx.db)]);
+  return { list, stock, counts: counts.licences, filter };
+}
+
+export async function assignments(ctx: ReadCtx, sp: SearchInput) {
+  requirePermission(ctx.session, "licences:read");
+  return { list: await com.listAssignments(ctx.db, { orderId: idParam(sp, "order") }, pageOf(sp)) };
+}
+
+// ---------- system ----------
+
+export async function adminUsers(ctx: ReadCtx, sp: SearchInput) {
+  requirePermission(ctx.session, "admins:read");
+  return { list: await com.listAdminUsers(ctx.db, pageOf(sp)) };
+}
+
+export async function configuration(ctx: ReadCtx): Promise<ConfigReport> {
+  requirePermission(ctx.session, "settings:read");
+  return describeConfig(ctx.env, await com.pingDatabase(ctx.db));
+}
+
+export async function auditLog(ctx: ReadCtx, sp: SearchInput) {
+  requirePermission(ctx.session, "audit:read");
+  const filter: audit.AuditFilter = {
+    adminId: idParam(sp, "admin"),
+    action: one(sp, "action")?.slice(0, 100),
+    entityType: one(sp, "entity")?.slice(0, 100),
+    entityId: one(sp, "entityId")?.slice(0, 200),
+    from: dateParam(sp, "from"),
+    to: dateParam(sp, "to", true),
+  };
+  const [list, options] = await Promise.all([audit.listAudit(ctx.db, filter, pageOf(sp)), audit.auditFilterOptions(ctx.db)]);
+  return { list, options, filter };
+}

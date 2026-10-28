@@ -1,8 +1,8 @@
 // Wishlist domain and persistence. No React, no DOM requirement, no catalogue data.
 // The wishlist stores nothing but catalogue slugs; names, prices and artwork always come from the
-// catalogue. It is browser-local demo state, not a customer account feature.
+// catalogue. It is browser-local state, not a customer account feature.
 
-export const WISHLIST_STORAGE_KEY = "licensehub-demo-wishlist-v1";
+export const WISHLIST_STORAGE_KEY = "licensehub-wishlist-v1";
 const MAX_ID_LENGTH = 120;
 const MAX_ITEMS = 200;
 

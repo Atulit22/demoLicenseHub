@@ -4,7 +4,7 @@ import Link from "next/link";
 import { Check, Plus, Tag } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { useBasket } from "@/components/basket/BasketProvider";
-import { LICENCE_TYPE_LABEL, describeTerm, formatPrice } from "@/lib/format";
+import { AVAILABILITY_TEXT, describeTerm, isOrderable, formatPrice, licenceTypeLabel } from "@/lib/format";
 import type { ProductView } from "@/types/catalogue";
 import { ProductBoxArt } from "./ProductBoxArt";
 
@@ -21,12 +21,13 @@ export function ShowcaseProductCard({ product }: { product: ProductView }) {
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
   useEffect(() => () => clearTimeout(timer.current), []);
 
-  const inStock = product.stock > 0;
+  const inStock = isOrderable(product);
   const list = product.listPriceCents;
-  const hasReference = !!list && list > product.priceCents;
+  const family = product.family;
+  const hasReference = !family && !!list && product.priceCents !== null && list > product.priceCents;
 
   const add = () => {
-    addItem(product.slug);
+    addItem(product.id);
     setAdded(true);
     clearTimeout(timer.current);
     timer.current = setTimeout(() => setAdded(false), FEEDBACK_MS);
@@ -45,27 +46,39 @@ export function ShowcaseProductCard({ product }: { product: ProductView }) {
         </Link>
       </h3>
       <p className="mt-1 text-xs text-on-dark-muted">
-        {LICENCE_TYPE_LABEL[product.licenceType]} · {describeTerm(product.termMonths)}
+        {licenceTypeLabel(product.licenceType)} · {describeTerm(product.termMonths, product.licenceType)}
       </p>
       <p className="mt-3 flex items-center justify-center gap-2 font-mono tabular-nums">
         <Tag className="size-4 text-tb-orange" aria-hidden />
-        <span className="text-lg font-semibold text-tb-orange">{formatPrice(product.priceCents)}</span>
+        <span className="text-lg font-semibold text-tb-orange">
+          {family && <span className="mr-1 text-xs font-normal text-on-dark-muted">From</span>}
+          {formatPrice(family ? family.fromPriceCents : product.priceCents)}
+        </span>
         {hasReference && (
           <s className="text-sm text-slate-400" aria-label={`Previous price ${formatPrice(list)}`}>
             {formatPrice(list)}
           </s>
         )}
       </p>
+      {family ? (
+        <Link
+          href={`/products/${product.slug}`}
+          className="relative z-10 mt-3 inline-flex h-9 items-center gap-1.5 rounded-full bg-white px-5 text-sm font-semibold text-fg transition-colors hover:bg-slate-200 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-tb-orange"
+        >
+          Choose option
+        </Link>
+      ) : (
       <button
         type="button"
         onClick={add}
         disabled={!inStock}
-        aria-label={inStock ? `Add ${product.name} to basket` : `${product.name} is out of stock`}
+        aria-label={inStock ? `Add ${product.name} to basket` : `${product.name}: ${AVAILABILITY_TEXT[product.availability.status].toLowerCase()}`}
         className="relative z-10 mt-3 inline-flex h-9 items-center gap-1.5 rounded-full bg-white px-5 text-sm font-semibold text-fg transition-colors hover:bg-slate-200 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-tb-orange disabled:cursor-not-allowed disabled:bg-white/20 disabled:text-white/50"
       >
         {added ? <Check className="size-4" aria-hidden /> : <Plus className="size-4" aria-hidden />}
-        {!inStock ? "Out of stock" : added ? "Added" : "Add"}
+        {!inStock ? AVAILABILITY_TEXT[product.availability.status] : added ? "Added" : "Add"}
       </button>
+      )}
     </article>
   );
 }

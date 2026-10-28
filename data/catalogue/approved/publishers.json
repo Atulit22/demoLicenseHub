@@ -1,0 +1,22 @@
+[
+  {
+    "slug": "microsoft",
+    "name": "Microsoft",
+    "description": "Windows, Microsoft 365 and Office, and Windows Server."
+  },
+  {
+    "slug": "adobe",
+    "name": "Adobe",
+    "description": "Creative Cloud applications, Photoshop, Lightroom and Acrobat."
+  },
+  {
+    "slug": "autodesk",
+    "name": "Autodesk",
+    "description": "Design and engineering software, including AutoCAD, Revit, Maya and Fusion."
+  },
+  {
+    "slug": "jetbrains",
+    "name": "JetBrains",
+    "description": "Developer tools, including IntelliJ IDEA, PyCharm, WebStorm, Rider and GoLand."
+  }
+]

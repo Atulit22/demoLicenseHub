@@ -1,8 +1,26 @@
-// SAMPLE DATA. Every publisher, product, price and stock level below is illustrative.
-// Names use a "Demo" prefix on purpose so nothing can be mistaken for a real business or product.
-// This file is the only data source; later phases replace it with a database behind src/lib/catalogue.ts.
+// TEST FIXTURE ONLY. Not served by the storefront (src/lib/catalogue/source.ts has no fallback); kept for the automated tests.
+// All names are fictional on purpose.
+// Temporary development data. The storefront reads it only through sample-adapter.ts, and only while no approved catalogue exists.
 
-import type { Category, Product, Publisher } from "@/types/catalogue";
+import type { Category, LicenceType, Publisher, Region } from "@/types/catalogue";
+
+/** Shape of the temporary sample records. Converted to the production Product model by sample-adapter.ts. */
+export interface SampleProduct {
+  slug: string;
+  name: string;
+  publisher: string; // publisher slug
+  category: string; // category slug
+  description: string;
+  licenceType: LicenceType;
+  termMonths: number | null;
+  region: Region;
+  devices: number | "unlimited";
+  users: number;
+  priceCents: number;
+  listPriceCents?: number;
+  stock: number; // unit count; the adapter turns it into an availability status
+  featured?: boolean;
+}
 
 export const publishers: Publisher[] = [
   { slug: "demosoft", name: "DemoSoft", description: "Office, document and study software." },
@@ -26,7 +44,7 @@ export const categories: Category[] = [
   { slug: "education", name: "Education", description: "Study and reference tools." },
 ];
 
-export const products: Product[] = [
+export const products: SampleProduct[] = [
   {
     slug: "demosoft-office-suite", name: "DemoSoft Office Suite", publisher: "demosoft", category: "productivity",
     description: "Word processor, spreadsheet and presentation tools in a single one-time licence.",

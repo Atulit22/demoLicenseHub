@@ -10,7 +10,7 @@ import { useCompare } from "./CompareProvider";
  * page. When three products are already selected, an unselected button stays focusable but is marked
  * aria-disabled; activating it explains the limit instead of silently doing nothing.
  */
-export function CompareButton({ productId, name, variant = "compact", className }: { productId: string; name: string; variant?: "compact" | "full"; className?: string }) {
+export function CompareButton({ productId, name, variant = "compact", className }: { productId: string; name: string; variant?: "compact" | "full" | "icon"; className?: string }) {
   const { isInCompare, isFull, max, toggleCompare } = useCompare();
   const [announce, setAnnounce] = useState("");
   const selected = isInCompare(productId);
@@ -31,6 +31,7 @@ export function CompareButton({ productId, name, variant = "compact", className 
       ? `Compare limit reached. Remove a product to add ${name} to comparison`
       : `Add ${name} to comparison`;
   const compact = variant === "compact";
+  const icon = variant === "icon";
   const text = compact ? (selected ? "Comparing" : "Compare") : selected ? "In comparison" : blocked ? "Compare limit reached" : "Add to comparison";
 
   return (
@@ -44,14 +45,16 @@ export function CompareButton({ productId, name, variant = "compact", className 
         className={cx(
           // z-10 keeps the button above the card's stretched "View details" link
           "relative z-10 inline-flex items-center gap-1.5 rounded-store-sm text-sm font-medium transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary",
-          compact
+          icon
+            ? cx("size-7 justify-center border border-line bg-surface/95", selected ? "text-primary" : blocked ? "text-fg-subtle" : "text-fg-muted hover:text-fg")
+            : compact
             ? cx("h-8 px-1.5", selected ? "text-primary" : blocked ? "text-fg-subtle" : "text-fg-muted hover:text-fg")
             : cx("h-10 w-full justify-center border", selected ? "border-primary bg-surface text-primary" : blocked ? "border-line bg-surface text-fg-subtle" : "border-line-strong bg-surface text-fg hover:bg-surface-muted"),
           className,
         )}
       >
-        {selected ? <Check className="size-4" aria-hidden /> : <ArrowLeftRight className="size-4" aria-hidden />}
-        {text}
+        {selected ? <Check className={icon ? "size-3.5" : "size-4"} aria-hidden /> : <ArrowLeftRight className={icon ? "size-3.5" : "size-4"} aria-hidden />}
+        {icon ? null : text}
       </button>
       <span role="status" className="sr-only">
         {announce}

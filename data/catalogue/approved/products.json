@@ -1,0 +1,5285 @@
+[
+  {
+    "id": "ms-windows-11-home",
+    "familyId": "ms-windows-11-home",
+    "slug": "windows-11-home",
+    "slugAliases": [],
+    "sku": null,
+    "name": "Windows 11 Home",
+    "variantLabel": "Lifetime licence",
+    "publisher": "microsoft",
+    "category": "windows",
+    "subcategory": "windows-11",
+    "platforms": [
+      "Windows"
+    ],
+    "architecture": null,
+    "edition": "Home",
+    "kind": "licence",
+    "shortDescription": "Windows 11 for home PCs, licensed for one device.",
+    "description": "Windows 11 Home is the consumer edition of Microsoft's desktop operating system. It covers everyday computing, with the new Start menu, snap layouts, virtual desktops and built-in security such as Windows Hello and Device Encryption where the hardware supports them. Business management features such as domain join are in Pro.",
+    "features": [
+      "Redesigned Start menu and taskbar",
+      "Snap layouts and virtual desktops",
+      "Windows Hello sign-in on supported hardware",
+      "Device encryption on supported hardware",
+      "Microsoft Defender security built in"
+    ],
+    "included": [],
+    "requirements": {
+      "general": [
+        "Upgrading from Windows 10 requires version 2004 or later."
+      ],
+      "minimum": [
+        "1 GHz or faster 64-bit processor with at least two cores",
+        "4 GB RAM",
+        "64 GB or larger storage",
+        "UEFI firmware with Secure Boot",
+        "TPM 2.0",
+        "DirectX 12 compatible graphics with a WDDM 2.0 driver",
+        "Display larger than 9 inches, 720p or higher"
+      ],
+      "recommended": []
+    },
+    "activation": null,
+    "licenceType": "perpetual",
+    "termMonths": null,
+    "region": null,
+    "regionNote": null,
+    "devices": 1,
+    "users": 1,
+    "priceCents": null,
+    "priceBasis": null,
+    "listPriceCents": null,
+    "grossPriceCents": null,
+    "vatClass": "unknown",
+    "currency": "EUR",
+    "availability": {
+      "status": "unknown",
+      "quantity": null,
+      "text": "Publisher reference listing. Supply and pricing from LicenseHub have not been confirmed.",
+      "delivery": null
+    },
+    "images": [],
+    "relations": {
+      "related": [
+        "ms-windows-11-pro",
+        "ms-windows-10-home"
+      ],
+      "recommended": [],
+      "bundles": [],
+      "upgrades": [
+        "ms-windows-11-pro-upgrade"
+      ]
+    },
+    "featured": false,
+    "badges": [],
+    "source": {
+      "name": "Microsoft product pages",
+      "id": null,
+      "url": "https://www.microsoft.com/en-us/windows/windows-11-specifications",
+      "importedAt": "2026-10-26T00:00:00.000Z"
+    },
+    "provenance": {
+      "identity": {
+        "source": "Microsoft product pages",
+        "url": "https://www.microsoft.com/en-us/windows/windows-11-specifications",
+        "verified": false,
+        "checkedAt": null,
+        "note": "Product identity only (which edition / upgrade / bundle exists). Not a supplier, price or stock source."
+      },
+      "requirements": {
+        "source": "Microsoft: Windows 11 specifications",
+        "url": "https://www.microsoft.com/en-us/windows/windows-11-specifications",
+        "verified": false,
+        "checkedAt": null,
+        "note": "Carried over from the project's first reference catalogue; not re-checked against the page in this phase."
+      },
+      "commercial": {
+        "source": null,
+        "url": null,
+        "verified": false,
+        "checkedAt": null,
+        "note": "None. No LicenseHub price, stock, supplier, SKU or delivery terms exist for this record."
+      },
+      "images": {
+        "source": null,
+        "url": null,
+        "verified": false,
+        "checkedAt": null,
+        "note": "No authorised image. The storefront draws category artwork."
+      }
+    }
+  },
+  {
+    "id": "ms-windows-11-pro",
+    "familyId": "ms-windows-11-pro",
+    "slug": "windows-11-pro",
+    "slugAliases": [],
+    "sku": null,
+    "name": "Windows 11 Pro",
+    "variantLabel": "64-bit · lifetime licence",
+    "publisher": "microsoft",
+    "category": "windows",
+    "subcategory": "windows-11",
+    "platforms": [
+      "Windows"
+    ],
+    "architecture": "64-bit",
+    "edition": "Pro",
+    "kind": "licence",
+    "shortDescription": "Windows 11 for professional and small-business PCs, licensed for one device.",
+    "description": "Windows 11 Pro adds management and security features on top of Windows 11 Home, including BitLocker drive encryption, domain and Microsoft Entra join, Group Policy, Remote Desktop host and Hyper-V virtualisation. It suits home offices, small businesses and anyone who needs to manage a PC in a work environment.",
+    "features": [
+      "Everything in Windows 11 Home",
+      "BitLocker drive encryption",
+      "Domain and Microsoft Entra join",
+      "Group Policy and Remote Desktop host",
+      "Hyper-V virtualisation"
+    ],
+    "included": [],
+    "requirements": {
+      "general": [
+        "Upgrading from Windows 10 requires version 2004 or later."
+      ],
+      "minimum": [
+        "1 GHz or faster 64-bit processor with at least two cores",
+        "4 GB RAM",
+        "64 GB or larger storage",
+        "UEFI firmware with Secure Boot",
+        "TPM 2.0",
+        "DirectX 12 compatible graphics with a WDDM 2.0 driver",
+        "Display larger than 9 inches, 720p or higher"
+      ],
+      "recommended": []
+    },
+    "activation": null,
+    "licenceType": "perpetual",
+    "termMonths": null,
+    "region": null,
+    "regionNote": null,
+    "devices": 1,
+    "users": 1,
+    "priceCents": null,
+    "priceBasis": null,
+    "listPriceCents": null,
+    "grossPriceCents": null,
+    "vatClass": "unknown",
+    "currency": "EUR",
+    "availability": {
+      "status": "unknown",
+      "quantity": null,
+      "text": "Publisher reference listing. Supply and pricing from LicenseHub have not been confirmed.",
+      "delivery": null
+    },
+    "images": [],
+    "relations": {
+      "related": [
+        "ms-windows-11-home",
+        "ms-windows-11-enterprise",
+        "ms-windows-10-pro"
+      ],
+      "recommended": [],
+      "bundles": [
+        "ms-bundle-win11-pro-office-2021-pro-plus",
+        "ms-bundle-win11-pro-avast-premium-security"
+      ],
+      "upgrades": []
+    },
+    "featured": true,
+    "badges": [],
+    "source": {
+      "name": "Microsoft product pages",
+      "id": null,
+      "url": "https://www.microsoft.com/en-us/windows/windows-11-specifications",
+      "importedAt": "2026-10-26T00:00:00.000Z"
+    },
+    "provenance": {
+      "identity": {
+        "source": "Microsoft product pages",
+        "url": "https://www.microsoft.com/en-us/windows/windows-11-specifications",
+        "verified": false,
+        "checkedAt": null,
+        "note": "Product identity only (which edition / upgrade / bundle exists). Not a supplier, price or stock source."
+      },
+      "requirements": {
+        "source": "Microsoft: Windows 11 specifications",
+        "url": "https://www.microsoft.com/en-us/windows/windows-11-specifications",
+        "verified": false,
+        "checkedAt": null,
+        "note": "Carried over from the project's first reference catalogue; not re-checked against the page in this phase."
+      },
+      "commercial": {
+        "source": null,
+        "url": null,
+        "verified": false,
+        "checkedAt": null,
+        "note": "None. No LicenseHub price, stock, supplier, SKU or delivery terms exist for this record."
+      },
+      "images": {
+        "source": null,
+        "url": null,
+        "verified": false,
+        "checkedAt": null,
+        "note": "No authorised image. The storefront draws category artwork."
+      }
+    }
+  },
+  {
+    "id": "ms-windows-11-pro-multidevice",
+    "familyId": "ms-windows-11-pro",
+    "slug": "windows-11-pro-multidevice",
+    "slugAliases": [],
+    "sku": null,
+    "name": "Windows 11 Pro",
+    "variantLabel": "Multidevice · lifetime licence",
+    "publisher": "microsoft",
+    "category": "windows",
+    "subcategory": "windows-11",
+    "platforms": [
+      "Windows"
+    ],
+    "architecture": null,
+    "edition": "Pro",
+    "kind": "licence",
+    "shortDescription": "Windows 11 Pro licence listed as a multidevice licence.",
+    "description": "The multidevice variant of Windows 11 Pro. The number of devices it covers is not stated in the reference listing and has not been confirmed. Licence terms, eligibility and delivery have not been confirmed for LicenseHub.",
+    "features": [
+      "Windows 11 Pro edition",
+      "Listed as a multidevice licence"
+    ],
+    "included": [],
+    "requirements": {
+      "general": [
+        "Upgrading from Windows 10 requires version 2004 or later."
+      ],
+      "minimum": [
+        "1 GHz or faster 64-bit processor with at least two cores",
+        "4 GB RAM",
+        "64 GB or larger storage",
+        "UEFI firmware with Secure Boot",
+        "TPM 2.0",
+        "DirectX 12 compatible graphics with a WDDM 2.0 driver",
+        "Display larger than 9 inches, 720p or higher"
+      ],
+      "recommended": []
+    },
+    "activation": null,
+    "licenceType": "perpetual",
+    "termMonths": null,
+    "region": null,
+    "regionNote": null,
+    "devices": null,
+    "users": null,
+    "priceCents": null,
+    "priceBasis": null,
+    "listPriceCents": null,
+    "grossPriceCents": null,
+    "vatClass": "unknown",
+    "currency": "EUR",
+    "availability": {
+      "status": "unknown",
+      "quantity": null,
+      "text": "Publisher reference listing. Supply and pricing from LicenseHub have not been confirmed.",
+      "delivery": null
+    },
+    "images": [],
+    "relations": {
+      "related": [
+        "ms-windows-11-pro",
+        "ms-windows-11-home"
+      ],
+      "recommended": [],
+      "bundles": [],
+      "upgrades": []
+    },
+    "featured": false,
+    "badges": [],
+    "source": {
+      "name": "Reference catalogue listing (product identity only)",
+      "id": null,
+      "url": "https://mrkeyshop.com/en/29-windows-11-operating-system",
+      "importedAt": "2026-10-26T00:00:00.000Z"
+    },
+    "provenance": {
+      "identity": {
+        "source": "Reference catalogue listing (product identity only)",
+        "url": "https://mrkeyshop.com/en/29-windows-11-operating-system",
+        "verified": false,
+        "checkedAt": null,
+        "note": "Product identity only (which edition / upgrade / bundle exists). Not a supplier, price or stock source."
+      },
+      "requirements": {
+        "source": "Microsoft: Windows 11 specifications",
+        "url": "https://www.microsoft.com/en-us/windows/windows-11-specifications",
+        "verified": false,
+        "checkedAt": null,
+        "note": "Carried over from the project's first reference catalogue; not re-checked against the page in this phase."
+      },
+      "commercial": {
+        "source": null,
+        "url": null,
+        "verified": false,
+        "checkedAt": null,
+        "note": "None. No LicenseHub price, stock, supplier, SKU or delivery terms exist for this record."
+      },
+      "images": {
+        "source": null,
+        "url": null,
+        "verified": false,
+        "checkedAt": null,
+        "note": "No authorised image. The storefront draws category artwork."
+      }
+    }
+  },
+  {
+    "id": "ms-windows-11-pro-upgrade",
+    "familyId": "ms-windows-11-pro-upgrade",
+    "slug": "windows-11-pro-upgrade",
+    "slugAliases": [],
+    "sku": null,
+    "name": "Upgrade to Windows 11 Pro",
+    "variantLabel": "Upgrade licence",
+    "publisher": "microsoft",
+    "category": "windows",
+    "subcategory": "windows-11",
+    "platforms": [
+      "Windows"
+    ],
+    "architecture": null,
+    "edition": "Pro",
+    "kind": "upgrade",
+    "shortDescription": "Licence that upgrades an existing Windows 11 installation to the Pro edition.",
+    "description": "An upgrade licence for a PC that already runs a lower edition of Windows 11, moving it to Windows 11 Pro. It is not a full operating-system licence. Licence terms, eligibility and delivery have not been confirmed for LicenseHub.",
+    "features": [
+      "Moves an existing Windows 11 installation to Pro",
+      "Gains the Pro management and security features"
+    ],
+    "included": [],
+    "requirements": {
+      "general": [
+        "Upgrading from Windows 10 requires version 2004 or later."
+      ],
+      "minimum": [
+        "1 GHz or faster 64-bit processor with at least two cores",
+        "4 GB RAM",
+        "64 GB or larger storage",
+        "UEFI firmware with Secure Boot",
+        "TPM 2.0",
+        "DirectX 12 compatible graphics with a WDDM 2.0 driver",
+        "Display larger than 9 inches, 720p or higher"
+      ],
+      "recommended": []
+    },
+    "activation": null,
+    "licenceType": null,
+    "termMonths": null,
+    "region": null,
+    "regionNote": null,
+    "devices": null,
+    "users": null,
+    "priceCents": null,
+    "priceBasis": null,
+    "listPriceCents": null,
+    "grossPriceCents": null,
+    "vatClass": "unknown",
+    "currency": "EUR",
+    "availability": {
+      "status": "unknown",
+      "quantity": null,
+      "text": "Publisher reference listing. Supply and pricing from LicenseHub have not been confirmed.",
+      "delivery": null
+    },
+    "images": [],
+    "relations": {
+      "related": [
+        "ms-windows-11-pro",
+        "ms-windows-11-home"
+      ],
+      "recommended": [],
+      "bundles": [],
+      "upgrades": []
+    },
+    "featured": false,
+    "badges": [],
+    "source": {
+      "name": "Reference catalogue listing (product identity only)",
+      "id": null,
+      "url": "https://mrkeyshop.com/en/29-windows-11-operating-system",
+      "importedAt": "2026-10-26T00:00:00.000Z"
+    },
+    "provenance": {
+      "identity": {
+        "source": "Reference catalogue listing (product identity only)",
+        "url": "https://mrkeyshop.com/en/29-windows-11-operating-system",
+        "verified": false,
+        "checkedAt": null,
+        "note": "Product identity only (which edition / upgrade / bundle exists). Not a supplier, price or stock source."
+      },
+      "requirements": {
+        "source": "Microsoft: Windows 11 specifications",
+        "url": "https://www.microsoft.com/en-us/windows/windows-11-specifications",
+        "verified": false,
+        "checkedAt": null,
+        "note": "Carried over from the project's first reference catalogue; not re-checked against the page in this phase."
+      },
+      "commercial": {
+        "source": null,
+        "url": null,
+        "verified": false,
+        "checkedAt": null,
+        "note": "None. No LicenseHub price, stock, supplier, SKU or delivery terms exist for this record."
+      },
+      "images": {
+        "source": null,
+        "url": null,
+        "verified": false,
+        "checkedAt": null,
+        "note": "No authorised image. The storefront draws category artwork."
+      }
+    }
+  },
+  {
+    "id": "ms-windows-11-enterprise",
+    "familyId": "ms-windows-11-enterprise",
+    "slug": "windows-11-enterprise",
+    "slugAliases": [],
+    "sku": null,
+    "name": "Windows 11 Enterprise",
+    "variantLabel": "64-bit",
+    "publisher": "microsoft",
+    "category": "windows",
+    "subcategory": "windows-11",
+    "platforms": [
+      "Windows"
+    ],
+    "architecture": "64-bit",
+    "edition": "Enterprise",
+    "kind": "licence",
+    "shortDescription": "Windows 11 for organisations that need advanced security and device management.",
+    "description": "Windows 11 Enterprise is the edition for organisations, with the Pro features plus additional security, management and virtualisation capabilities. Enterprise licensing is normally governed by Microsoft volume-licensing terms. Licence terms, eligibility and delivery have not been confirmed for LicenseHub.",
+    "features": [
+      "Everything in Windows 11 Pro",
+      "Additional security and management capabilities",
+      "Aimed at managed business fleets"
+    ],
+    "included": [],
+    "requirements": {
+      "general": [
+        "Upgrading from Windows 10 requires version 2004 or later."
+      ],
+      "minimum": [
+        "1 GHz or faster 64-bit processor with at least two cores",
+        "4 GB RAM",
+        "64 GB or larger storage",
+        "UEFI firmware with Secure Boot",
+        "TPM 2.0",
+        "DirectX 12 compatible graphics with a WDDM 2.0 driver",
+        "Display larger than 9 inches, 720p or higher"
+      ],
+      "recommended": []
+    },
+    "activation": null,
+    "licenceType": null,
+    "termMonths": null,
+    "region": null,
+    "regionNote": null,
+    "devices": null,
+    "users": null,
+    "priceCents": null,
+    "priceBasis": null,
+    "listPriceCents": null,
+    "grossPriceCents": null,
+    "vatClass": "unknown",
+    "currency": "EUR",
+    "availability": {
+      "status": "unknown",
+      "quantity": null,
+      "text": "Publisher reference listing. Supply and pricing from LicenseHub have not been confirmed.",
+      "delivery": null
+    },
+    "images": [],
+    "relations": {
+      "related": [
+        "ms-windows-11-pro",
+        "ms-windows-10-pro"
+      ],
+      "recommended": [],
+      "bundles": [],
+      "upgrades": []
+    },
+    "featured": false,
+    "badges": [],
+    "source": {
+      "name": "Reference catalogue listing (product identity only)",
+      "id": null,
+      "url": "https://mrkeyshop.com/en/29-windows-11-operating-system",
+      "importedAt": "2026-10-26T00:00:00.000Z"
+    },
+    "provenance": {
+      "identity": {
+        "source": "Reference catalogue listing (product identity only)",
+        "url": "https://mrkeyshop.com/en/29-windows-11-operating-system",
+        "verified": false,
+        "checkedAt": null,
+        "note": "Product identity only (which edition / upgrade / bundle exists). Not a supplier, price or stock source."
+      },
+      "requirements": {
+        "source": "Microsoft: Windows 11 specifications",
+        "url": "https://www.microsoft.com/en-us/windows/windows-11-specifications",
+        "verified": false,
+        "checkedAt": null,
+        "note": "Carried over from the project's first reference catalogue; not re-checked against the page in this phase."
+      },
+      "commercial": {
+        "source": null,
+        "url": null,
+        "verified": false,
+        "checkedAt": null,
+        "note": "None. No LicenseHub price, stock, supplier, SKU or delivery terms exist for this record."
+      },
+      "images": {
+        "source": null,
+        "url": null,
+        "verified": false,
+        "checkedAt": null,
+        "note": "No authorised image. The storefront draws category artwork."
+      }
+    }
+  },
+  {
+    "id": "ms-bundle-win11-pro-office-2021-pro-plus",
+    "familyId": "ms-bundle-win11-pro-office-2021-pro-plus",
+    "slug": "windows-11-pro-office-2021-pro-plus-bundle",
+    "slugAliases": [],
+    "sku": null,
+    "name": "Windows 11 Pro + Office 2021 Professional Plus",
+    "variantLabel": "Bundle",
+    "publisher": "microsoft",
+    "category": "windows",
+    "subcategory": "windows-11",
+    "platforms": [
+      "Windows"
+    ],
+    "architecture": null,
+    "edition": "Pro",
+    "kind": "bundle",
+    "shortDescription": "Bundle of a Windows 11 Pro licence and an Office 2021 Professional Plus licence.",
+    "description": "A bundle pairing Windows 11 Pro with Office 2021 Professional Plus. Bundles combine software from more than one publisher; the publisher shown is the publisher of the Windows component. Licence terms, eligibility and delivery have not been confirmed for LicenseHub.",
+    "features": [
+      "Operating system and office suite in one listing"
+    ],
+    "included": [
+      "Windows 11 Pro licence",
+      "Office 2021 Professional Plus licence"
+    ],
+    "requirements": {
+      "general": [
+        "Upgrading from Windows 10 requires version 2004 or later."
+      ],
+      "minimum": [
+        "1 GHz or faster 64-bit processor with at least two cores",
+        "4 GB RAM",
+        "64 GB or larger storage",
+        "UEFI firmware with Secure Boot",
+        "TPM 2.0",
+        "DirectX 12 compatible graphics with a WDDM 2.0 driver",
+        "Display larger than 9 inches, 720p or higher"
+      ],
+      "recommended": []
+    },
+    "activation": null,
+    "licenceType": null,
+    "termMonths": null,
+    "region": null,
+    "regionNote": null,
+    "devices": null,
+    "users": null,
+    "priceCents": null,
+    "priceBasis": null,
+    "listPriceCents": null,
+    "grossPriceCents": null,
+    "vatClass": "unknown",
+    "currency": "EUR",
+    "availability": {
+      "status": "unknown",
+      "quantity": null,
+      "text": "Publisher reference listing. Supply and pricing from LicenseHub have not been confirmed.",
+      "delivery": null
+    },
+    "images": [],
+    "relations": {
+      "related": [
+        "ms-windows-11-pro",
+        "ms-bundle-win11-pro-avast-premium-security"
+      ],
+      "recommended": [],
+      "bundles": [],
+      "upgrades": []
+    },
+    "featured": false,
+    "badges": [],
+    "source": {
+      "name": "Reference catalogue listing (product identity only)",
+      "id": null,
+      "url": "https://mrkeyshop.com/en/29-windows-11-operating-system",
+      "importedAt": "2026-10-26T00:00:00.000Z"
+    },
+    "provenance": {
+      "identity": {
+        "source": "Reference catalogue listing (product identity only)",
+        "url": "https://mrkeyshop.com/en/29-windows-11-operating-system",
+        "verified": false,
+        "checkedAt": null,
+        "note": "Product identity only (which edition / upgrade / bundle exists). Not a supplier, price or stock source."
+      },
+      "requirements": {
+        "source": "Microsoft: Windows 11 specifications",
+        "url": "https://www.microsoft.com/en-us/windows/windows-11-specifications",
+        "verified": false,
+        "checkedAt": null,
+        "note": "Carried over from the project's first reference catalogue; not re-checked against the page in this phase."
+      },
+      "commercial": {
+        "source": null,
+        "url": null,
+        "verified": false,
+        "checkedAt": null,
+        "note": "None. No LicenseHub price, stock, supplier, SKU or delivery terms exist for this record."
+      },
+      "images": {
+        "source": null,
+        "url": null,
+        "verified": false,
+        "checkedAt": null,
+        "note": "No authorised image. The storefront draws category artwork."
+      }
+    }
+  },
+  {
+    "id": "ms-bundle-win11-pro-avast-premium-security",
+    "familyId": "ms-bundle-win11-pro-avast-premium-security",
+    "slug": "windows-11-pro-avast-premium-security-bundle",
+    "slugAliases": [],
+    "sku": null,
+    "name": "Windows 11 Pro + Avast Premium Security",
+    "variantLabel": "Bundle",
+    "publisher": "microsoft",
+    "category": "windows",
+    "subcategory": "windows-11",
+    "platforms": [
+      "Windows"
+    ],
+    "architecture": null,
+    "edition": "Pro",
+    "kind": "bundle",
+    "shortDescription": "Bundle of a Windows 11 Pro licence and Avast Premium Security.",
+    "description": "A bundle pairing Windows 11 Pro with the Avast Premium Security antivirus product. The security product's term and device count are not stated in the reference listing. Bundles combine software from more than one publisher; the publisher shown is the publisher of the Windows component. Licence terms, eligibility and delivery have not been confirmed for LicenseHub.",
+    "features": [
+      "Operating system and security software in one listing"
+    ],
+    "included": [
+      "Windows 11 Pro licence",
+      "Avast Premium Security"
+    ],
+    "requirements": {
+      "general": [
+        "Upgrading from Windows 10 requires version 2004 or later."
+      ],
+      "minimum": [
+        "1 GHz or faster 64-bit processor with at least two cores",
+        "4 GB RAM",
+        "64 GB or larger storage",
+        "UEFI firmware with Secure Boot",
+        "TPM 2.0",
+        "DirectX 12 compatible graphics with a WDDM 2.0 driver",
+        "Display larger than 9 inches, 720p or higher"
+      ],
+      "recommended": []
+    },
+    "activation": null,
+    "licenceType": null,
+    "termMonths": null,
+    "region": null,
+    "regionNote": null,
+    "devices": null,
+    "users": null,
+    "priceCents": null,
+    "priceBasis": null,
+    "listPriceCents": null,
+    "grossPriceCents": null,
+    "vatClass": "unknown",
+    "currency": "EUR",
+    "availability": {
+      "status": "unknown",
+      "quantity": null,
+      "text": "Publisher reference listing. Supply and pricing from LicenseHub have not been confirmed.",
+      "delivery": null
+    },
+    "images": [],
+    "relations": {
+      "related": [
+        "ms-windows-11-pro",
+        "ms-bundle-win11-pro-office-2021-pro-plus"
+      ],
+      "recommended": [],
+      "bundles": [],
+      "upgrades": []
+    },
+    "featured": false,
+    "badges": [],
+    "source": {
+      "name": "Reference catalogue listing (product identity only)",
+      "id": null,
+      "url": "https://mrkeyshop.com/en/29-windows-11-operating-system",
+      "importedAt": "2026-10-26T00:00:00.000Z"
+    },
+    "provenance": {
+      "identity": {
+        "source": "Reference catalogue listing (product identity only)",
+        "url": "https://mrkeyshop.com/en/29-windows-11-operating-system",
+        "verified": false,
+        "checkedAt": null,
+        "note": "Product identity only (which edition / upgrade / bundle exists). Not a supplier, price or stock source."
+      },
+      "requirements": {
+        "source": "Microsoft: Windows 11 specifications",
+        "url": "https://www.microsoft.com/en-us/windows/windows-11-specifications",
+        "verified": false,
+        "checkedAt": null,
+        "note": "Carried over from the project's first reference catalogue; not re-checked against the page in this phase."
+      },
+      "commercial": {
+        "source": null,
+        "url": null,
+        "verified": false,
+        "checkedAt": null,
+        "note": "None. No LicenseHub price, stock, supplier, SKU or delivery terms exist for this record."
+      },
+      "images": {
+        "source": null,
+        "url": null,
+        "verified": false,
+        "checkedAt": null,
+        "note": "No authorised image. The storefront draws category artwork."
+      }
+    }
+  },
+  {
+    "id": "ms-windows-10-pro",
+    "familyId": "ms-windows-10-pro",
+    "slug": "windows-10-pro",
+    "slugAliases": [],
+    "sku": null,
+    "name": "Windows 10 Pro",
+    "variantLabel": "32/64-bit",
+    "publisher": "microsoft",
+    "category": "windows",
+    "subcategory": "windows-10",
+    "platforms": [
+      "Windows"
+    ],
+    "architecture": "32-bit / 64-bit",
+    "edition": "Pro",
+    "kind": "licence",
+    "shortDescription": "Windows 10 for professional and small-business PCs; 32-bit and 64-bit media.",
+    "description": "Windows 10 Pro adds business features such as BitLocker, domain join, Group Policy and Remote Desktop host to Windows 10 Home. The listing covers both 32-bit and 64-bit versions. Microsoft's support for Windows 10 ended on 14 October 2025; check Microsoft's lifecycle page for the current position. Licence terms, eligibility and delivery have not been confirmed for LicenseHub.",
+    "features": [
+      "BitLocker drive encryption",
+      "Domain join and Group Policy",
+      "Remote Desktop host",
+      "Hyper-V virtualisation"
+    ],
+    "included": [],
+    "requirements": {
+      "general": [],
+      "minimum": [
+        "1 GHz or faster processor or SoC",
+        "1 GB RAM (32-bit) or 2 GB RAM (64-bit)",
+        "32 GB or larger hard disk",
+        "DirectX 9 or later with a WDDM 1.0 driver",
+        "800 x 600 display"
+      ],
+      "recommended": []
+    },
+    "activation": null,
+    "licenceType": null,
+    "termMonths": null,
+    "region": null,
+    "regionNote": null,
+    "devices": null,
+    "users": null,
+    "priceCents": null,
+    "priceBasis": null,
+    "listPriceCents": null,
+    "grossPriceCents": null,
+    "vatClass": "unknown",
+    "currency": "EUR",
+    "availability": {
+      "status": "unknown",
+      "quantity": null,
+      "text": "Publisher reference listing. Supply and pricing from LicenseHub have not been confirmed.",
+      "delivery": null
+    },
+    "images": [],
+    "relations": {
+      "related": [
+        "ms-windows-10-home",
+        "ms-windows-11-pro",
+        "ms-windows-8-1-pro"
+      ],
+      "recommended": [],
+      "bundles": [
+        "ms-bundle-win10-pro-office-2019-pro-plus"
+      ],
+      "upgrades": []
+    },
+    "featured": false,
+    "badges": [],
+    "source": {
+      "name": "Reference catalogue listing (product identity only)",
+      "id": null,
+      "url": "https://mrkeyshop.com/en/19-windows-10",
+      "importedAt": "2026-10-26T00:00:00.000Z"
+    },
+    "provenance": {
+      "identity": {
+        "source": "Reference catalogue listing (product identity only)",
+        "url": "https://mrkeyshop.com/en/19-windows-10",
+        "verified": false,
+        "checkedAt": null,
+        "note": "Product identity only (which edition / upgrade / bundle exists). Not a supplier, price or stock source."
+      },
+      "requirements": {
+        "source": "Microsoft Support: Windows 10 system requirements",
+        "url": "https://support.microsoft.com/en-us/windows/windows-10-system-requirements-6d4e9a79-66bf-7950-467c-795cf0386715",
+        "verified": true,
+        "checkedAt": "2026-10-27",
+        "note": "All five lines match the page. Applies to the Windows 10 component of a bundle."
+      },
+      "commercial": {
+        "source": null,
+        "url": null,
+        "verified": false,
+        "checkedAt": null,
+        "note": "None. No LicenseHub price, stock, supplier, SKU or delivery terms exist for this record."
+      },
+      "images": {
+        "source": null,
+        "url": null,
+        "verified": false,
+        "checkedAt": null,
+        "note": "No authorised image. The storefront draws category artwork."
+      }
+    }
+  },
+  {
+    "id": "ms-windows-10-home",
+    "familyId": "ms-windows-10-home",
+    "slug": "windows-10-home",
+    "slugAliases": [],
+    "sku": null,
+    "name": "Windows 10 Home",
+    "variantLabel": "64-bit · lifetime ESD licence",
+    "publisher": "microsoft",
+    "category": "windows",
+    "subcategory": "windows-10",
+    "platforms": [
+      "Windows"
+    ],
+    "architecture": "64-bit",
+    "edition": "Home",
+    "kind": "licence",
+    "shortDescription": "Windows 10 for home PCs, 64-bit, delivered electronically.",
+    "description": "Windows 10 Home is the consumer edition of Windows 10. This listing is the 64-bit electronic-software-delivery (ESD) licence. Microsoft's support for Windows 10 ended on 14 October 2025; check Microsoft's lifecycle page for the current position. Licence terms, eligibility and delivery have not been confirmed for LicenseHub.",
+    "features": [
+      "Start menu and Microsoft Edge",
+      "Windows Hello on supported hardware",
+      "Microsoft Defender security built in"
+    ],
+    "included": [],
+    "requirements": {
+      "general": [],
+      "minimum": [
+        "1 GHz or faster processor or SoC",
+        "1 GB RAM (32-bit) or 2 GB RAM (64-bit)",
+        "32 GB or larger hard disk",
+        "DirectX 9 or later with a WDDM 1.0 driver",
+        "800 x 600 display"
+      ],
+      "recommended": []
+    },
+    "activation": null,
+    "licenceType": "perpetual",
+    "termMonths": null,
+    "region": null,
+    "regionNote": null,
+    "devices": null,
+    "users": null,
+    "priceCents": null,
+    "priceBasis": null,
+    "listPriceCents": null,
+    "grossPriceCents": null,
+    "vatClass": "unknown",
+    "currency": "EUR",
+    "availability": {
+      "status": "unknown",
+      "quantity": null,
+      "text": "Publisher reference listing. Supply and pricing from LicenseHub have not been confirmed.",
+      "delivery": null
+    },
+    "images": [],
+    "relations": {
+      "related": [
+        "ms-windows-10-pro",
+        "ms-windows-11-home"
+      ],
+      "recommended": [],
+      "bundles": [
+        "ms-bundle-win10-home-mcafee-total-protection",
+        "ms-bundle-office-2016-pro-win10-home-mcafee"
+      ],
+      "upgrades": [
+        "ms-windows-10-pro-upgrade"
+      ]
+    },
+    "featured": false,
+    "badges": [],
+    "source": {
+      "name": "Reference catalogue listing (product identity only)",
+      "id": null,
+      "url": "https://mrkeyshop.com/en/19-windows-10",
+      "importedAt": "2026-10-26T00:00:00.000Z"
+    },
+    "provenance": {
+      "identity": {
+        "source": "Reference catalogue listing (product identity only)",
+        "url": "https://mrkeyshop.com/en/19-windows-10",
+        "verified": false,
+        "checkedAt": null,
+        "note": "Product identity only (which edition / upgrade / bundle exists). Not a supplier, price or stock source."
+      },
+      "requirements": {
+        "source": "Microsoft Support: Windows 10 system requirements",
+        "url": "https://support.microsoft.com/en-us/windows/windows-10-system-requirements-6d4e9a79-66bf-7950-467c-795cf0386715",
+        "verified": true,
+        "checkedAt": "2026-10-27",
+        "note": "All five lines match the page. Applies to the Windows 10 component of a bundle."
+      },
+      "commercial": {
+        "source": null,
+        "url": null,
+        "verified": false,
+        "checkedAt": null,
+        "note": "None. No LicenseHub price, stock, supplier, SKU or delivery terms exist for this record."
+      },
+      "images": {
+        "source": null,
+        "url": null,
+        "verified": false,
+        "checkedAt": null,
+        "note": "No authorised image. The storefront draws category artwork."
+      }
+    }
+  },
+  {
+    "id": "ms-windows-10-pro-upgrade",
+    "familyId": "ms-windows-10-pro-upgrade",
+    "slug": "windows-10-pro-upgrade",
+    "slugAliases": [],
+    "sku": null,
+    "name": "Upgrade to Windows 10 Pro",
+    "variantLabel": "Upgrade licence",
+    "publisher": "microsoft",
+    "category": "windows",
+    "subcategory": "windows-10",
+    "platforms": [
+      "Windows"
+    ],
+    "architecture": null,
+    "edition": "Pro",
+    "kind": "upgrade",
+    "shortDescription": "Licence that upgrades an existing Windows 10 installation to the Pro edition.",
+    "description": "An upgrade licence for a PC that already runs a lower edition of Windows 10, moving it to Windows 10 Pro. It is not a full operating-system licence. Microsoft's support for Windows 10 ended on 14 October 2025; check Microsoft's lifecycle page for the current position. Licence terms, eligibility and delivery have not been confirmed for LicenseHub.",
+    "features": [
+      "Moves an existing Windows 10 installation to Pro"
+    ],
+    "included": [],
+    "requirements": {
+      "general": [],
+      "minimum": [
+        "1 GHz or faster processor or SoC",
+        "1 GB RAM (32-bit) or 2 GB RAM (64-bit)",
+        "32 GB or larger hard disk",
+        "DirectX 9 or later with a WDDM 1.0 driver",
+        "800 x 600 display"
+      ],
+      "recommended": []
+    },
+    "activation": null,
+    "licenceType": null,
+    "termMonths": null,
+    "region": null,
+    "regionNote": null,
+    "devices": null,
+    "users": null,
+    "priceCents": null,
+    "priceBasis": null,
+    "listPriceCents": null,
+    "grossPriceCents": null,
+    "vatClass": "unknown",
+    "currency": "EUR",
+    "availability": {
+      "status": "unknown",
+      "quantity": null,
+      "text": "Publisher reference listing. Supply and pricing from LicenseHub have not been confirmed.",
+      "delivery": null
+    },
+    "images": [],
+    "relations": {
+      "related": [
+        "ms-windows-10-pro",
+        "ms-windows-10-home"
+      ],
+      "recommended": [],
+      "bundles": [],
+      "upgrades": []
+    },
+    "featured": false,
+    "badges": [],
+    "source": {
+      "name": "Reference catalogue listing (product identity only)",
+      "id": null,
+      "url": "https://mrkeyshop.com/en/19-windows-10",
+      "importedAt": "2026-10-26T00:00:00.000Z"
+    },
+    "provenance": {
+      "identity": {
+        "source": "Reference catalogue listing (product identity only)",
+        "url": "https://mrkeyshop.com/en/19-windows-10",
+        "verified": false,
+        "checkedAt": null,
+        "note": "Product identity only (which edition / upgrade / bundle exists). Not a supplier, price or stock source."
+      },
+      "requirements": {
+        "source": "Microsoft Support: Windows 10 system requirements",
+        "url": "https://support.microsoft.com/en-us/windows/windows-10-system-requirements-6d4e9a79-66bf-7950-467c-795cf0386715",
+        "verified": true,
+        "checkedAt": "2026-10-27",
+        "note": "All five lines match the page. Applies to the Windows 10 component of a bundle."
+      },
+      "commercial": {
+        "source": null,
+        "url": null,
+        "verified": false,
+        "checkedAt": null,
+        "note": "None. No LicenseHub price, stock, supplier, SKU or delivery terms exist for this record."
+      },
+      "images": {
+        "source": null,
+        "url": null,
+        "verified": false,
+        "checkedAt": null,
+        "note": "No authorised image. The storefront draws category artwork."
+      }
+    }
+  },
+  {
+    "id": "ms-bundle-win10-pro-office-2019-pro-plus",
+    "familyId": "ms-bundle-win10-pro-office-2019-pro-plus",
+    "slug": "windows-10-pro-office-2019-pro-plus-bundle",
+    "slugAliases": [],
+    "sku": null,
+    "name": "Windows 10 Pro + Office 2019 Professional Plus",
+    "variantLabel": "Bundle",
+    "publisher": "microsoft",
+    "category": "windows",
+    "subcategory": "windows-10",
+    "platforms": [
+      "Windows"
+    ],
+    "architecture": null,
+    "edition": "Pro",
+    "kind": "bundle",
+    "shortDescription": "Bundle of a Windows 10 Pro licence and an Office 2019 Professional Plus licence.",
+    "description": "A bundle pairing Windows 10 Pro with Office 2019 Professional Plus. Bundles combine software from more than one publisher; the publisher shown is the publisher of the Windows component. Licence terms, eligibility and delivery have not been confirmed for LicenseHub.",
+    "features": [
+      "Operating system and office suite in one listing"
+    ],
+    "included": [
+      "Windows 10 Pro licence",
+      "Office 2019 Professional Plus licence"
+    ],
+    "requirements": {
+      "general": [],
+      "minimum": [
+        "1 GHz or faster processor or SoC",
+        "1 GB RAM (32-bit) or 2 GB RAM (64-bit)",
+        "32 GB or larger hard disk",
+        "DirectX 9 or later with a WDDM 1.0 driver",
+        "800 x 600 display"
+      ],
+      "recommended": []
+    },
+    "activation": null,
+    "licenceType": null,
+    "termMonths": null,
+    "region": null,
+    "regionNote": null,
+    "devices": null,
+    "users": null,
+    "priceCents": null,
+    "priceBasis": null,
+    "listPriceCents": null,
+    "grossPriceCents": null,
+    "vatClass": "unknown",
+    "currency": "EUR",
+    "availability": {
+      "status": "unknown",
+      "quantity": null,
+      "text": "Publisher reference listing. Supply and pricing from LicenseHub have not been confirmed.",
+      "delivery": null
+    },
+    "images": [],
+    "relations": {
+      "related": [
+        "ms-windows-10-pro",
+        "ms-bundle-win10-home-mcafee-total-protection"
+      ],
+      "recommended": [],
+      "bundles": [],
+      "upgrades": []
+    },
+    "featured": false,
+    "badges": [],
+    "source": {
+      "name": "Reference catalogue listing (product identity only)",
+      "id": null,
+      "url": "https://mrkeyshop.com/en/19-windows-10",
+      "importedAt": "2026-10-26T00:00:00.000Z"
+    },
+    "provenance": {
+      "identity": {
+        "source": "Reference catalogue listing (product identity only)",
+        "url": "https://mrkeyshop.com/en/19-windows-10",
+        "verified": false,
+        "checkedAt": null,
+        "note": "Product identity only (which edition / upgrade / bundle exists). Not a supplier, price or stock source."
+      },
+      "requirements": {
+        "source": "Microsoft Support: Windows 10 system requirements",
+        "url": "https://support.microsoft.com/en-us/windows/windows-10-system-requirements-6d4e9a79-66bf-7950-467c-795cf0386715",
+        "verified": true,
+        "checkedAt": "2026-10-27",
+        "note": "All five lines match the page. Applies to the Windows 10 component of a bundle."
+      },
+      "commercial": {
+        "source": null,
+        "url": null,
+        "verified": false,
+        "checkedAt": null,
+        "note": "None. No LicenseHub price, stock, supplier, SKU or delivery terms exist for this record."
+      },
+      "images": {
+        "source": null,
+        "url": null,
+        "verified": false,
+        "checkedAt": null,
+        "note": "No authorised image. The storefront draws category artwork."
+      }
+    }
+  },
+  {
+    "id": "ms-bundle-win10-home-mcafee-total-protection",
+    "familyId": "ms-bundle-win10-home-mcafee-total-protection",
+    "slug": "windows-10-home-mcafee-total-protection-bundle",
+    "slugAliases": [],
+    "sku": null,
+    "name": "Windows 10 Home + McAfee Total Protection",
+    "variantLabel": "Bundle · 1 device / 1 year (security)",
+    "publisher": "microsoft",
+    "category": "windows",
+    "subcategory": "windows-10",
+    "platforms": [
+      "Windows"
+    ],
+    "architecture": null,
+    "edition": "Home",
+    "kind": "bundle",
+    "shortDescription": "Bundle of a Windows 10 Home licence and McAfee Total Protection for 1 device for 1 year.",
+    "description": "A bundle pairing Windows 10 Home with McAfee Total Protection for one device and one year. The one-device, one-year term applies to the security product. Bundles combine software from more than one publisher; the publisher shown is the publisher of the Windows component. Licence terms, eligibility and delivery have not been confirmed for LicenseHub.",
+    "features": [
+      "Operating system and security software in one listing"
+    ],
+    "included": [
+      "Windows 10 Home licence",
+      "McAfee Total Protection, 1 device, 1 year"
+    ],
+    "requirements": {
+      "general": [],
+      "minimum": [
+        "1 GHz or faster processor or SoC",
+        "1 GB RAM (32-bit) or 2 GB RAM (64-bit)",
+        "32 GB or larger hard disk",
+        "DirectX 9 or later with a WDDM 1.0 driver",
+        "800 x 600 display"
+      ],
+      "recommended": []
+    },
+    "activation": null,
+    "licenceType": null,
+    "termMonths": null,
+    "region": null,
+    "regionNote": null,
+    "devices": null,
+    "users": null,
+    "priceCents": null,
+    "priceBasis": null,
+    "listPriceCents": null,
+    "grossPriceCents": null,
+    "vatClass": "unknown",
+    "currency": "EUR",
+    "availability": {
+      "status": "unknown",
+      "quantity": null,
+      "text": "Publisher reference listing. Supply and pricing from LicenseHub have not been confirmed.",
+      "delivery": null
+    },
+    "images": [],
+    "relations": {
+      "related": [
+        "ms-windows-10-home",
+        "ms-bundle-office-2016-pro-win10-home-mcafee"
+      ],
+      "recommended": [],
+      "bundles": [],
+      "upgrades": []
+    },
+    "featured": false,
+    "badges": [],
+    "source": {
+      "name": "Reference catalogue listing (product identity only)",
+      "id": null,
+      "url": "https://mrkeyshop.com/en/19-windows-10",
+      "importedAt": "2026-10-26T00:00:00.000Z"
+    },
+    "provenance": {
+      "identity": {
+        "source": "Reference catalogue listing (product identity only)",
+        "url": "https://mrkeyshop.com/en/19-windows-10",
+        "verified": false,
+        "checkedAt": null,
+        "note": "Product identity only (which edition / upgrade / bundle exists). Not a supplier, price or stock source."
+      },
+      "requirements": {
+        "source": "Microsoft Support: Windows 10 system requirements",
+        "url": "https://support.microsoft.com/en-us/windows/windows-10-system-requirements-6d4e9a79-66bf-7950-467c-795cf0386715",
+        "verified": true,
+        "checkedAt": "2026-10-27",
+        "note": "All five lines match the page. Applies to the Windows 10 component of a bundle."
+      },
+      "commercial": {
+        "source": null,
+        "url": null,
+        "verified": false,
+        "checkedAt": null,
+        "note": "None. No LicenseHub price, stock, supplier, SKU or delivery terms exist for this record."
+      },
+      "images": {
+        "source": null,
+        "url": null,
+        "verified": false,
+        "checkedAt": null,
+        "note": "No authorised image. The storefront draws category artwork."
+      }
+    }
+  },
+  {
+    "id": "ms-bundle-office-2016-pro-win10-home-mcafee",
+    "familyId": "ms-bundle-office-2016-pro-win10-home-mcafee",
+    "slug": "office-2016-professional-windows-10-home-mcafee-total-protection-bundle",
+    "slugAliases": [],
+    "sku": null,
+    "name": "Office 2016 Professional + Windows 10 Home + McAfee Total Protection",
+    "variantLabel": "Bundle",
+    "publisher": "microsoft",
+    "category": "windows",
+    "subcategory": "windows-10",
+    "platforms": [
+      "Windows"
+    ],
+    "architecture": null,
+    "edition": "Home",
+    "kind": "bundle",
+    "shortDescription": "Bundle of Office 2016 Professional, Windows 10 Home and McAfee Total Protection.",
+    "description": "A three-part bundle: Office 2016 Professional, Windows 10 Home and McAfee Total Protection. The security product's term and device count are not stated in the reference listing. Bundles combine software from more than one publisher; the publisher shown is the publisher of the Windows component. Licence terms, eligibility and delivery have not been confirmed for LicenseHub.",
+    "features": [
+      "Office suite, operating system and security software in one listing"
+    ],
+    "included": [
+      "Office 2016 Professional licence",
+      "Windows 10 Home licence",
+      "McAfee Total Protection"
+    ],
+    "requirements": {
+      "general": [],
+      "minimum": [
+        "1 GHz or faster processor or SoC",
+        "1 GB RAM (32-bit) or 2 GB RAM (64-bit)",
+        "32 GB or larger hard disk",
+        "DirectX 9 or later with a WDDM 1.0 driver",
+        "800 x 600 display"
+      ],
+      "recommended": []
+    },
+    "activation": null,
+    "licenceType": null,
+    "termMonths": null,
+    "region": null,
+    "regionNote": null,
+    "devices": null,
+    "users": null,
+    "priceCents": null,
+    "priceBasis": null,
+    "listPriceCents": null,
+    "grossPriceCents": null,
+    "vatClass": "unknown",
+    "currency": "EUR",
+    "availability": {
+      "status": "unknown",
+      "quantity": null,
+      "text": "Publisher reference listing. Supply and pricing from LicenseHub have not been confirmed.",
+      "delivery": null
+    },
+    "images": [],
+    "relations": {
+      "related": [
+        "ms-windows-10-home",
+        "ms-bundle-win10-home-mcafee-total-protection"
+      ],
+      "recommended": [],
+      "bundles": [],
+      "upgrades": []
+    },
+    "featured": false,
+    "badges": [],
+    "source": {
+      "name": "Reference catalogue listing (product identity only)",
+      "id": null,
+      "url": "https://mrkeyshop.com/en/19-windows-10",
+      "importedAt": "2026-10-26T00:00:00.000Z"
+    },
+    "provenance": {
+      "identity": {
+        "source": "Reference catalogue listing (product identity only)",
+        "url": "https://mrkeyshop.com/en/19-windows-10",
+        "verified": false,
+        "checkedAt": null,
+        "note": "Product identity only (which edition / upgrade / bundle exists). Not a supplier, price or stock source."
+      },
+      "requirements": {
+        "source": "Microsoft Support: Windows 10 system requirements",
+        "url": "https://support.microsoft.com/en-us/windows/windows-10-system-requirements-6d4e9a79-66bf-7950-467c-795cf0386715",
+        "verified": true,
+        "checkedAt": "2026-10-27",
+        "note": "All five lines match the page. Applies to the Windows 10 component of a bundle."
+      },
+      "commercial": {
+        "source": null,
+        "url": null,
+        "verified": false,
+        "checkedAt": null,
+        "note": "None. No LicenseHub price, stock, supplier, SKU or delivery terms exist for this record."
+      },
+      "images": {
+        "source": null,
+        "url": null,
+        "verified": false,
+        "checkedAt": null,
+        "note": "No authorised image. The storefront draws category artwork."
+      }
+    }
+  },
+  {
+    "id": "ms-windows-10-iot-enterprise",
+    "familyId": "ms-windows-10-iot-enterprise",
+    "slug": "windows-10-iot-enterprise",
+    "slugAliases": [],
+    "sku": null,
+    "name": "Windows 10 IoT Enterprise",
+    "variantLabel": "Lifetime licence",
+    "publisher": "microsoft",
+    "category": "windows",
+    "subcategory": "windows-10",
+    "platforms": [
+      "Windows"
+    ],
+    "architecture": null,
+    "edition": "IoT Enterprise",
+    "kind": "licence",
+    "shortDescription": "Windows 10 edition for embedded and fixed-function devices.",
+    "description": "Windows 10 IoT Enterprise is the Windows 10 edition built for embedded, fixed-function and specialised devices rather than general-purpose PCs. Its support and servicing terms differ from Windows 10 Home and Pro; consult Microsoft's lifecycle page. Licence terms, eligibility and delivery have not been confirmed for LicenseHub.",
+    "features": [
+      "Aimed at embedded and fixed-function devices",
+      "Based on Windows 10 Enterprise"
+    ],
+    "included": [],
+    "requirements": {
+      "general": [],
+      "minimum": [],
+      "recommended": []
+    },
+    "activation": null,
+    "licenceType": "perpetual",
+    "termMonths": null,
+    "region": null,
+    "regionNote": null,
+    "devices": null,
+    "users": null,
+    "priceCents": null,
+    "priceBasis": null,
+    "listPriceCents": null,
+    "grossPriceCents": null,
+    "vatClass": "unknown",
+    "currency": "EUR",
+    "availability": {
+      "status": "unknown",
+      "quantity": null,
+      "text": "Publisher reference listing. Supply and pricing from LicenseHub have not been confirmed.",
+      "delivery": null
+    },
+    "images": [],
+    "relations": {
+      "related": [
+        "ms-windows-10-pro",
+        "ms-windows-11-enterprise"
+      ],
+      "recommended": [],
+      "bundles": [],
+      "upgrades": []
+    },
+    "featured": false,
+    "badges": [],
+    "source": {
+      "name": "Reference catalogue listing (product identity only)",
+      "id": null,
+      "url": "https://mrkeyshop.com/en/19-windows-10",
+      "importedAt": "2026-10-26T00:00:00.000Z"
+    },
+    "provenance": {
+      "identity": {
+        "source": "Reference catalogue listing (product identity only)",
+        "url": "https://mrkeyshop.com/en/19-windows-10",
+        "verified": false,
+        "checkedAt": null,
+        "note": "Product identity only (which edition / upgrade / bundle exists). Not a supplier, price or stock source."
+      },
+      "commercial": {
+        "source": null,
+        "url": null,
+        "verified": false,
+        "checkedAt": null,
+        "note": "None. No LicenseHub price, stock, supplier, SKU or delivery terms exist for this record."
+      },
+      "images": {
+        "source": null,
+        "url": null,
+        "verified": false,
+        "checkedAt": null,
+        "note": "No authorised image. The storefront draws category artwork."
+      }
+    }
+  },
+  {
+    "id": "ms-windows-8-1-pro",
+    "familyId": "ms-windows-8-1-pro",
+    "slug": "windows-8-1-pro",
+    "slugAliases": [],
+    "sku": null,
+    "name": "Windows 8.1 Pro",
+    "variantLabel": "32/64-bit",
+    "publisher": "microsoft",
+    "category": "windows",
+    "subcategory": "windows-8",
+    "platforms": [
+      "Windows"
+    ],
+    "architecture": "32-bit / 64-bit",
+    "edition": "Pro",
+    "kind": "licence",
+    "shortDescription": "Windows 8.1 for professional use; 32-bit and 64-bit media.",
+    "description": "Windows 8.1 Pro adds BitLocker, domain join and Remote Desktop host to Windows 8.1. The listing covers both 32-bit and 64-bit versions. Microsoft ended support for Windows 8.1 on 10 January 2023. Licence terms, eligibility and delivery have not been confirmed for LicenseHub.",
+    "features": [
+      "BitLocker drive encryption",
+      "Domain join",
+      "Remote Desktop host",
+      "Hyper-V client virtualisation"
+    ],
+    "included": [],
+    "requirements": {
+      "general": [],
+      "minimum": [],
+      "recommended": []
+    },
+    "activation": null,
+    "licenceType": null,
+    "termMonths": null,
+    "region": null,
+    "regionNote": null,
+    "devices": null,
+    "users": null,
+    "priceCents": null,
+    "priceBasis": null,
+    "listPriceCents": null,
+    "grossPriceCents": null,
+    "vatClass": "unknown",
+    "currency": "EUR",
+    "availability": {
+      "status": "unknown",
+      "quantity": null,
+      "text": "Publisher reference listing. Supply and pricing from LicenseHub have not been confirmed.",
+      "delivery": null
+    },
+    "images": [],
+    "relations": {
+      "related": [
+        "ms-windows-10-pro",
+        "ms-windows-7-pro"
+      ],
+      "recommended": [],
+      "bundles": [],
+      "upgrades": []
+    },
+    "featured": false,
+    "badges": [],
+    "source": {
+      "name": "Reference catalogue listing (product identity only)",
+      "id": null,
+      "url": "https://mrkeyshop.com/en/11-operating-systems-windows-microsoft",
+      "importedAt": "2026-10-26T00:00:00.000Z"
+    },
+    "provenance": {
+      "identity": {
+        "source": "Reference catalogue listing (product identity only)",
+        "url": "https://mrkeyshop.com/en/11-operating-systems-windows-microsoft",
+        "verified": false,
+        "checkedAt": null,
+        "note": "Product identity only (which edition / upgrade / bundle exists). Not a supplier, price or stock source."
+      },
+      "commercial": {
+        "source": null,
+        "url": null,
+        "verified": false,
+        "checkedAt": null,
+        "note": "None. No LicenseHub price, stock, supplier, SKU or delivery terms exist for this record."
+      },
+      "images": {
+        "source": null,
+        "url": null,
+        "verified": false,
+        "checkedAt": null,
+        "note": "No authorised image. The storefront draws category artwork."
+      }
+    }
+  },
+  {
+    "id": "ms-windows-7-pro",
+    "familyId": "ms-windows-7-pro",
+    "slug": "windows-7-pro",
+    "slugAliases": [],
+    "sku": null,
+    "name": "Windows 7 Professional",
+    "variantLabel": "32/64-bit",
+    "publisher": "microsoft",
+    "category": "windows",
+    "subcategory": "windows-7",
+    "platforms": [
+      "Windows"
+    ],
+    "architecture": "32-bit / 64-bit",
+    "edition": "Pro",
+    "kind": "licence",
+    "shortDescription": "Windows 7 Professional; 32-bit and 64-bit media.",
+    "description": "Windows 7 Professional adds domain join, Remote Desktop host and backup features to Windows 7 Home Premium. The listing covers both 32-bit and 64-bit versions. Microsoft ended support for Windows 7 on 14 January 2020. Licence terms, eligibility and delivery have not been confirmed for LicenseHub.",
+    "features": [
+      "Domain join",
+      "Remote Desktop host",
+      "Windows XP Mode (separate download)"
+    ],
+    "included": [],
+    "requirements": {
+      "general": [],
+      "minimum": [
+        "1 GHz or faster 32-bit or 64-bit processor",
+        "1 GB RAM (32-bit) or 2 GB RAM (64-bit)",
+        "16 GB (32-bit) or 20 GB (64-bit) available disk space"
+      ],
+      "recommended": []
+    },
+    "activation": null,
+    "licenceType": null,
+    "termMonths": null,
+    "region": null,
+    "regionNote": null,
+    "devices": null,
+    "users": null,
+    "priceCents": null,
+    "priceBasis": null,
+    "listPriceCents": null,
+    "grossPriceCents": null,
+    "vatClass": "unknown",
+    "currency": "EUR",
+    "availability": {
+      "status": "unknown",
+      "quantity": null,
+      "text": "Publisher reference listing. Supply and pricing from LicenseHub have not been confirmed.",
+      "delivery": null
+    },
+    "images": [],
+    "relations": {
+      "related": [
+        "ms-windows-7-home-premium",
+        "ms-windows-7-ultimate",
+        "ms-windows-8-1-pro"
+      ],
+      "recommended": [],
+      "bundles": [],
+      "upgrades": []
+    },
+    "featured": false,
+    "badges": [],
+    "source": {
+      "name": "Reference catalogue listing (product identity only)",
+      "id": null,
+      "url": "https://mrkeyshop.com/en/18-windows-7",
+      "importedAt": "2026-10-26T00:00:00.000Z"
+    },
+    "provenance": {
+      "identity": {
+        "source": "Reference catalogue listing (product identity only)",
+        "url": "https://mrkeyshop.com/en/18-windows-7",
+        "verified": false,
+        "checkedAt": null,
+        "note": "Product identity only (which edition / upgrade / bundle exists). Not a supplier, price or stock source."
+      },
+      "requirements": {
+        "source": "Microsoft Support: Windows 7 system requirements",
+        "url": "https://products.support.services.microsoft.com/en-us/windows/windows-7-system-requirements-df0900f2-3513-a851-13e7-0d50bc24e15f",
+        "verified": true,
+        "checkedAt": "2026-10-27",
+        "note": "Processor, RAM and disk match the page. The graphics requirement is omitted because the page could not be read in full."
+      },
+      "commercial": {
+        "source": null,
+        "url": null,
+        "verified": false,
+        "checkedAt": null,
+        "note": "None. No LicenseHub price, stock, supplier, SKU or delivery terms exist for this record."
+      },
+      "images": {
+        "source": null,
+        "url": null,
+        "verified": false,
+        "checkedAt": null,
+        "note": "No authorised image. The storefront draws category artwork."
+      }
+    }
+  },
+  {
+    "id": "ms-windows-7-home-premium",
+    "familyId": "ms-windows-7-home-premium",
+    "slug": "windows-7-home-premium",
+    "slugAliases": [],
+    "sku": null,
+    "name": "Windows 7 Home Premium",
+    "variantLabel": "32/64-bit",
+    "publisher": "microsoft",
+    "category": "windows",
+    "subcategory": "windows-7",
+    "platforms": [
+      "Windows"
+    ],
+    "architecture": "32-bit / 64-bit",
+    "edition": "Home Premium",
+    "kind": "licence",
+    "shortDescription": "Windows 7 Home Premium; 32-bit and 64-bit media.",
+    "description": "Windows 7 Home Premium is the mainstream consumer edition of Windows 7, with Aero, media features and home networking. The listing covers both 32-bit and 64-bit versions. Microsoft ended support for Windows 7 on 14 January 2020. Licence terms, eligibility and delivery have not been confirmed for LicenseHub.",
+    "features": [
+      "Aero desktop experience",
+      "Windows Media Center",
+      "HomeGroup home networking"
+    ],
+    "included": [],
+    "requirements": {
+      "general": [],
+      "minimum": [
+        "1 GHz or faster 32-bit or 64-bit processor",
+        "1 GB RAM (32-bit) or 2 GB RAM (64-bit)",
+        "16 GB (32-bit) or 20 GB (64-bit) available disk space"
+      ],
+      "recommended": []
+    },
+    "activation": null,
+    "licenceType": null,
+    "termMonths": null,
+    "region": null,
+    "regionNote": null,
+    "devices": null,
+    "users": null,
+    "priceCents": null,
+    "priceBasis": null,
+    "listPriceCents": null,
+    "grossPriceCents": null,
+    "vatClass": "unknown",
+    "currency": "EUR",
+    "availability": {
+      "status": "unknown",
+      "quantity": null,
+      "text": "Publisher reference listing. Supply and pricing from LicenseHub have not been confirmed.",
+      "delivery": null
+    },
+    "images": [],
+    "relations": {
+      "related": [
+        "ms-windows-7-pro",
+        "ms-windows-7-ultimate"
+      ],
+      "recommended": [],
+      "bundles": [],
+      "upgrades": []
+    },
+    "featured": false,
+    "badges": [],
+    "source": {
+      "name": "Reference catalogue listing (product identity only)",
+      "id": null,
+      "url": "https://mrkeyshop.com/en/18-windows-7",
+      "importedAt": "2026-10-26T00:00:00.000Z"
+    },
+    "provenance": {
+      "identity": {
+        "source": "Reference catalogue listing (product identity only)",
+        "url": "https://mrkeyshop.com/en/18-windows-7",
+        "verified": false,
+        "checkedAt": null,
+        "note": "Product identity only (which edition / upgrade / bundle exists). Not a supplier, price or stock source."
+      },
+      "requirements": {
+        "source": "Microsoft Support: Windows 7 system requirements",
+        "url": "https://products.support.services.microsoft.com/en-us/windows/windows-7-system-requirements-df0900f2-3513-a851-13e7-0d50bc24e15f",
+        "verified": true,
+        "checkedAt": "2026-10-27",
+        "note": "Processor, RAM and disk match the page. The graphics requirement is omitted because the page could not be read in full."
+      },
+      "commercial": {
+        "source": null,
+        "url": null,
+        "verified": false,
+        "checkedAt": null,
+        "note": "None. No LicenseHub price, stock, supplier, SKU or delivery terms exist for this record."
+      },
+      "images": {
+        "source": null,
+        "url": null,
+        "verified": false,
+        "checkedAt": null,
+        "note": "No authorised image. The storefront draws category artwork."
+      }
+    }
+  },
+  {
+    "id": "ms-windows-7-ultimate",
+    "familyId": "ms-windows-7-ultimate",
+    "slug": "windows-7-ultimate",
+    "slugAliases": [],
+    "sku": null,
+    "name": "Windows 7 Ultimate",
+    "variantLabel": "32/64-bit",
+    "publisher": "microsoft",
+    "category": "windows",
+    "subcategory": "windows-7",
+    "platforms": [
+      "Windows"
+    ],
+    "architecture": "32-bit / 64-bit",
+    "edition": "Ultimate",
+    "kind": "licence",
+    "shortDescription": "Windows 7 Ultimate; 32-bit and 64-bit media.",
+    "description": "Windows 7 Ultimate is the most complete edition of Windows 7, combining the Professional features with BitLocker and language packs. The listing covers both 32-bit and 64-bit versions. Microsoft ended support for Windows 7 on 14 January 2020. Licence terms, eligibility and delivery have not been confirmed for LicenseHub.",
+    "features": [
+      "Everything in Windows 7 Professional",
+      "BitLocker drive encryption",
+      "Multilingual user interface"
+    ],
+    "included": [],
+    "requirements": {
+      "general": [],
+      "minimum": [
+        "1 GHz or faster 32-bit or 64-bit processor",
+        "1 GB RAM (32-bit) or 2 GB RAM (64-bit)",
+        "16 GB (32-bit) or 20 GB (64-bit) available disk space"
+      ],
+      "recommended": []
+    },
+    "activation": null,
+    "licenceType": null,
+    "termMonths": null,
+    "region": null,
+    "regionNote": null,
+    "devices": null,
+    "users": null,
+    "priceCents": null,
+    "priceBasis": null,
+    "listPriceCents": null,
+    "grossPriceCents": null,
+    "vatClass": "unknown",
+    "currency": "EUR",
+    "availability": {
+      "status": "unknown",
+      "quantity": null,
+      "text": "Publisher reference listing. Supply and pricing from LicenseHub have not been confirmed.",
+      "delivery": null
+    },
+    "images": [],
+    "relations": {
+      "related": [
+        "ms-windows-7-pro",
+        "ms-windows-7-home-premium"
+      ],
+      "recommended": [],
+      "bundles": [],
+      "upgrades": []
+    },
+    "featured": false,
+    "badges": [],
+    "source": {
+      "name": "Reference catalogue listing (product identity only)",
+      "id": null,
+      "url": "https://mrkeyshop.com/en/18-windows-7",
+      "importedAt": "2026-10-26T00:00:00.000Z"
+    },
+    "provenance": {
+      "identity": {
+        "source": "Reference catalogue listing (product identity only)",
+        "url": "https://mrkeyshop.com/en/18-windows-7",
+        "verified": false,
+        "checkedAt": null,
+        "note": "Product identity only (which edition / upgrade / bundle exists). Not a supplier, price or stock source."
+      },
+      "requirements": {
+        "source": "Microsoft Support: Windows 7 system requirements",
+        "url": "https://products.support.services.microsoft.com/en-us/windows/windows-7-system-requirements-df0900f2-3513-a851-13e7-0d50bc24e15f",
+        "verified": true,
+        "checkedAt": "2026-10-27",
+        "note": "Processor, RAM and disk match the page. The graphics requirement is omitted because the page could not be read in full."
+      },
+      "commercial": {
+        "source": null,
+        "url": null,
+        "verified": false,
+        "checkedAt": null,
+        "note": "None. No LicenseHub price, stock, supplier, SKU or delivery terms exist for this record."
+      },
+      "images": {
+        "source": null,
+        "url": null,
+        "verified": false,
+        "checkedAt": null,
+        "note": "No authorised image. The storefront draws category artwork."
+      }
+    }
+  },
+  {
+    "id": "ms-windows-server-2025-standard",
+    "familyId": "ms-windows-server-2025-standard",
+    "slug": "windows-server-2025-standard",
+    "slugAliases": [],
+    "sku": null,
+    "name": "Windows Server 2025 Standard",
+    "variantLabel": null,
+    "publisher": "microsoft",
+    "category": "operating-systems",
+    "subcategory": "windows-server",
+    "platforms": [
+      "Windows Server"
+    ],
+    "architecture": null,
+    "edition": null,
+    "kind": "licence",
+    "shortDescription": "Server operating system for physical or lightly virtualised environments.",
+    "description": "Windows Server 2025 Standard is Microsoft's server operating system for file, print, identity and application workloads. It is licensed per physical core, and access by users or devices needs Client Access Licences, which are licensed separately. Datacenter is the edition for heavily virtualised environments.",
+    "features": [
+      "Active Directory, file and print services",
+      "Hyper-V virtualisation with limited virtual machine rights",
+      "Licensed by physical core",
+      "Client Access Licences sold separately"
+    ],
+    "included": [],
+    "requirements": {
+      "general": [],
+      "minimum": [],
+      "recommended": []
+    },
+    "activation": null,
+    "licenceType": "perpetual",
+    "termMonths": null,
+    "region": null,
+    "regionNote": null,
+    "devices": null,
+    "users": null,
+    "priceCents": null,
+    "priceBasis": null,
+    "listPriceCents": null,
+    "grossPriceCents": null,
+    "vatClass": "unknown",
+    "currency": "EUR",
+    "availability": {
+      "status": "unknown",
+      "quantity": null,
+      "text": "Publisher reference listing. Supply and pricing from LicenseHub have not been confirmed.",
+      "delivery": null
+    },
+    "images": [],
+    "relations": {
+      "related": [],
+      "recommended": [],
+      "bundles": [],
+      "upgrades": []
+    },
+    "featured": false,
+    "badges": [],
+    "source": {
+      "name": "Microsoft product pages",
+      "id": null,
+      "url": "https://www.microsoft.com/en-us/windows-server",
+      "importedAt": "2026-10-26T00:00:00.000Z"
+    },
+    "provenance": {
+      "identity": {
+        "source": "Microsoft product pages",
+        "url": "https://www.microsoft.com/en-us/windows-server",
+        "verified": false,
+        "checkedAt": null,
+        "note": "Product identity only (which edition / upgrade / bundle exists). Not a supplier, price or stock source."
+      },
+      "commercial": {
+        "source": null,
+        "url": null,
+        "verified": false,
+        "checkedAt": null,
+        "note": "None. No LicenseHub price, stock, supplier, SKU or delivery terms exist for this record."
+      },
+      "images": {
+        "source": null,
+        "url": null,
+        "verified": false,
+        "checkedAt": null,
+        "note": "No authorised image. The storefront draws category artwork."
+      }
+    }
+  },
+  {
+    "id": "ms-365-personal",
+    "familyId": "microsoft-365",
+    "slug": "microsoft-365-personal",
+    "slugAliases": [],
+    "sku": null,
+    "name": "Microsoft 365 Personal",
+    "variantLabel": "Personal · 1 person",
+    "publisher": "microsoft",
+    "category": "productivity",
+    "subcategory": "microsoft-365",
+    "platforms": [
+      "Windows",
+      "macOS",
+      "iOS",
+      "Android"
+    ],
+    "architecture": null,
+    "edition": null,
+    "kind": "licence",
+    "shortDescription": "Microsoft 365 apps and cloud storage for one person.",
+    "description": "Microsoft 365 Personal is a subscription for one person. It includes the Office applications (Word, Excel, PowerPoint, Outlook), OneDrive cloud storage, and Microsoft's security and AI features as published for the plan. Apps are used on a mix of PCs, Macs, tablets and phones, and stay up to date for as long as the subscription is active.",
+    "features": [
+      "Word, Excel, PowerPoint and Outlook",
+      "OneDrive cloud storage",
+      "Desktop, web and mobile apps",
+      "Updates included while subscribed"
+    ],
+    "included": [],
+    "requirements": {
+      "general": [],
+      "minimum": [],
+      "recommended": []
+    },
+    "activation": null,
+    "licenceType": "subscription",
+    "termMonths": null,
+    "region": null,
+    "regionNote": null,
+    "devices": null,
+    "users": 1,
+    "priceCents": null,
+    "priceBasis": null,
+    "listPriceCents": null,
+    "grossPriceCents": null,
+    "vatClass": "unknown",
+    "currency": "EUR",
+    "availability": {
+      "status": "unknown",
+      "quantity": null,
+      "text": "Publisher reference listing. Supply and pricing from LicenseHub have not been confirmed.",
+      "delivery": null
+    },
+    "images": [],
+    "relations": {
+      "related": [
+        "ms-365-family",
+        "ms-office-home-2024"
+      ],
+      "recommended": [],
+      "bundles": [],
+      "upgrades": []
+    },
+    "featured": true,
+    "badges": [],
+    "source": {
+      "name": "Microsoft product pages",
+      "id": null,
+      "url": "https://www.microsoft.com/en-us/microsoft-365/personal",
+      "importedAt": "2026-10-26T00:00:00.000Z"
+    },
+    "provenance": {
+      "identity": {
+        "source": "Microsoft product pages",
+        "url": "https://www.microsoft.com/en-us/microsoft-365/personal",
+        "verified": false,
+        "checkedAt": null,
+        "note": "Product identity only (which edition / upgrade / bundle exists). Not a supplier, price or stock source."
+      },
+      "commercial": {
+        "source": null,
+        "url": null,
+        "verified": false,
+        "checkedAt": null,
+        "note": "None. No LicenseHub price, stock, supplier, SKU or delivery terms exist for this record."
+      },
+      "images": {
+        "source": null,
+        "url": null,
+        "verified": false,
+        "checkedAt": null,
+        "note": "No authorised image. The storefront draws category artwork."
+      }
+    }
+  },
+  {
+    "id": "ms-365-family",
+    "familyId": "microsoft-365",
+    "slug": "microsoft-365-family",
+    "slugAliases": [],
+    "sku": null,
+    "name": "Microsoft 365 Family",
+    "variantLabel": "Family · up to 6 people",
+    "publisher": "microsoft",
+    "category": "productivity",
+    "subcategory": "microsoft-365",
+    "platforms": [
+      "Windows",
+      "macOS",
+      "iOS",
+      "Android"
+    ],
+    "architecture": null,
+    "edition": null,
+    "kind": "licence",
+    "shortDescription": "Microsoft 365 apps and cloud storage shared by up to six people.",
+    "description": "Microsoft 365 Family covers the same Office applications and cloud services as Personal for up to six people in one household, each with their own account and storage. The subscription owner can add and remove members.",
+    "features": [
+      "Word, Excel, PowerPoint and Outlook",
+      "Separate OneDrive storage for each person",
+      "Up to six people",
+      "Desktop, web and mobile apps"
+    ],
+    "included": [],
+    "requirements": {
+      "general": [],
+      "minimum": [],
+      "recommended": []
+    },
+    "activation": null,
+    "licenceType": "subscription",
+    "termMonths": null,
+    "region": null,
+    "regionNote": null,
+    "devices": null,
+    "users": 6,
+    "priceCents": null,
+    "priceBasis": null,
+    "listPriceCents": null,
+    "grossPriceCents": null,
+    "vatClass": "unknown",
+    "currency": "EUR",
+    "availability": {
+      "status": "unknown",
+      "quantity": null,
+      "text": "Publisher reference listing. Supply and pricing from LicenseHub have not been confirmed.",
+      "delivery": null
+    },
+    "images": [],
+    "relations": {
+      "related": [
+        "ms-365-personal",
+        "ms-office-home-2024"
+      ],
+      "recommended": [],
+      "bundles": [],
+      "upgrades": []
+    },
+    "featured": true,
+    "badges": [],
+    "source": {
+      "name": "Microsoft product pages",
+      "id": null,
+      "url": "https://www.microsoft.com/en-us/microsoft-365/family",
+      "importedAt": "2026-10-26T00:00:00.000Z"
+    },
+    "provenance": {
+      "identity": {
+        "source": "Microsoft product pages",
+        "url": "https://www.microsoft.com/en-us/microsoft-365/family",
+        "verified": false,
+        "checkedAt": null,
+        "note": "Product identity only (which edition / upgrade / bundle exists). Not a supplier, price or stock source."
+      },
+      "commercial": {
+        "source": null,
+        "url": null,
+        "verified": false,
+        "checkedAt": null,
+        "note": "None. No LicenseHub price, stock, supplier, SKU or delivery terms exist for this record."
+      },
+      "images": {
+        "source": null,
+        "url": null,
+        "verified": false,
+        "checkedAt": null,
+        "note": "No authorised image. The storefront draws category artwork."
+      }
+    }
+  },
+  {
+    "id": "ms-365-business-basic",
+    "familyId": "microsoft-365-business",
+    "slug": "microsoft-365-business-basic",
+    "slugAliases": [],
+    "sku": null,
+    "name": "Microsoft 365 Business Basic",
+    "variantLabel": "Business Basic",
+    "publisher": "microsoft",
+    "category": "productivity",
+    "subcategory": "microsoft-365",
+    "platforms": [
+      "Web",
+      "Windows",
+      "macOS",
+      "iOS",
+      "Android"
+    ],
+    "architecture": null,
+    "edition": null,
+    "kind": "licence",
+    "shortDescription": "Cloud services and web and mobile Office apps for small and medium businesses.",
+    "description": "Microsoft 365 Business Basic is a per-user subscription for organisations. It includes Teams, Exchange email, SharePoint and OneDrive, with the Office apps available on the web and mobile but not as desktop installs. The desktop apps are part of Business Standard.",
+    "features": [
+      "Microsoft Teams and Exchange email",
+      "SharePoint and OneDrive",
+      "Web and mobile Office apps",
+      "Per-user licensing"
+    ],
+    "included": [],
+    "requirements": {
+      "general": [],
+      "minimum": [],
+      "recommended": []
+    },
+    "activation": null,
+    "licenceType": "subscription",
+    "termMonths": null,
+    "region": null,
+    "regionNote": null,
+    "devices": null,
+    "users": null,
+    "priceCents": null,
+    "priceBasis": null,
+    "listPriceCents": null,
+    "grossPriceCents": null,
+    "vatClass": "unknown",
+    "currency": "EUR",
+    "availability": {
+      "status": "unknown",
+      "quantity": null,
+      "text": "Publisher reference listing. Supply and pricing from LicenseHub have not been confirmed.",
+      "delivery": null
+    },
+    "images": [],
+    "relations": {
+      "related": [
+        "ms-365-business-standard"
+      ],
+      "recommended": [],
+      "bundles": [],
+      "upgrades": [
+        "ms-365-business-standard"
+      ]
+    },
+    "featured": false,
+    "badges": [],
+    "source": {
+      "name": "Microsoft product pages",
+      "id": null,
+      "url": "https://www.microsoft.com/en-us/microsoft-365/business",
+      "importedAt": "2026-10-26T00:00:00.000Z"
+    },
+    "provenance": {
+      "identity": {
+        "source": "Microsoft product pages",
+        "url": "https://www.microsoft.com/en-us/microsoft-365/business",
+        "verified": false,
+        "checkedAt": null,
+        "note": "Product identity only (which edition / upgrade / bundle exists). Not a supplier, price or stock source."
+      },
+      "commercial": {
+        "source": null,
+        "url": null,
+        "verified": false,
+        "checkedAt": null,
+        "note": "None. No LicenseHub price, stock, supplier, SKU or delivery terms exist for this record."
+      },
+      "images": {
+        "source": null,
+        "url": null,
+        "verified": false,
+        "checkedAt": null,
+        "note": "No authorised image. The storefront draws category artwork."
+      }
+    }
+  },
+  {
+    "id": "ms-365-business-standard",
+    "familyId": "microsoft-365-business",
+    "slug": "microsoft-365-business-standard",
+    "slugAliases": [],
+    "sku": null,
+    "name": "Microsoft 365 Business Standard",
+    "variantLabel": "Business Standard",
+    "publisher": "microsoft",
+    "category": "productivity",
+    "subcategory": "microsoft-365",
+    "platforms": [
+      "Windows",
+      "macOS",
+      "Web",
+      "iOS",
+      "Android"
+    ],
+    "architecture": null,
+    "edition": null,
+    "kind": "licence",
+    "shortDescription": "Business Basic services plus the desktop Office apps.",
+    "description": "Microsoft 365 Business Standard adds the installed desktop versions of Word, Excel, PowerPoint and Outlook to the cloud services in Business Basic. It is licensed per user for organisations.",
+    "features": [
+      "Everything in Business Basic",
+      "Desktop Office apps for Windows and Mac",
+      "Teams, Exchange, SharePoint and OneDrive",
+      "Per-user licensing"
+    ],
+    "included": [],
+    "requirements": {
+      "general": [],
+      "minimum": [],
+      "recommended": []
+    },
+    "activation": null,
+    "licenceType": "subscription",
+    "termMonths": null,
+    "region": null,
+    "regionNote": null,
+    "devices": null,
+    "users": null,
+    "priceCents": null,
+    "priceBasis": null,
+    "listPriceCents": null,
+    "grossPriceCents": null,
+    "vatClass": "unknown",
+    "currency": "EUR",
+    "availability": {
+      "status": "unknown",
+      "quantity": null,
+      "text": "Publisher reference listing. Supply and pricing from LicenseHub have not been confirmed.",
+      "delivery": null
+    },
+    "images": [],
+    "relations": {
+      "related": [
+        "ms-365-business-basic"
+      ],
+      "recommended": [],
+      "bundles": [],
+      "upgrades": []
+    },
+    "featured": false,
+    "badges": [],
+    "source": {
+      "name": "Microsoft product pages",
+      "id": null,
+      "url": "https://www.microsoft.com/en-us/microsoft-365/business",
+      "importedAt": "2026-10-26T00:00:00.000Z"
+    },
+    "provenance": {
+      "identity": {
+        "source": "Microsoft product pages",
+        "url": "https://www.microsoft.com/en-us/microsoft-365/business",
+        "verified": false,
+        "checkedAt": null,
+        "note": "Product identity only (which edition / upgrade / bundle exists). Not a supplier, price or stock source."
+      },
+      "commercial": {
+        "source": null,
+        "url": null,
+        "verified": false,
+        "checkedAt": null,
+        "note": "None. No LicenseHub price, stock, supplier, SKU or delivery terms exist for this record."
+      },
+      "images": {
+        "source": null,
+        "url": null,
+        "verified": false,
+        "checkedAt": null,
+        "note": "No authorised image. The storefront draws category artwork."
+      }
+    }
+  },
+  {
+    "id": "ms-365-business-premium",
+    "familyId": "microsoft-365-business",
+    "slug": "microsoft-365-business-premium",
+    "slugAliases": [],
+    "sku": null,
+    "name": "Microsoft 365 Business Premium",
+    "variantLabel": "Business Premium",
+    "publisher": "microsoft",
+    "category": "productivity",
+    "subcategory": "microsoft-365",
+    "platforms": [
+      "Windows",
+      "macOS",
+      "Web",
+      "iOS",
+      "Android"
+    ],
+    "architecture": null,
+    "edition": null,
+    "kind": "licence",
+    "shortDescription": "Business Standard plus advanced security and device management.",
+    "description": "Microsoft 365 Business Premium combines the Business Standard apps and services with identity, threat-protection and device-management tools, such as Microsoft Defender for Business and Intune, for organisations that manage their own devices.",
+    "features": [
+      "Everything in Business Standard",
+      "Microsoft Defender for Business",
+      "Microsoft Intune device management",
+      "Per-user licensing"
+    ],
+    "included": [],
+    "requirements": {
+      "general": [],
+      "minimum": [],
+      "recommended": []
+    },
+    "activation": null,
+    "licenceType": "subscription",
+    "termMonths": null,
+    "region": null,
+    "regionNote": null,
+    "devices": null,
+    "users": null,
+    "priceCents": null,
+    "priceBasis": null,
+    "listPriceCents": null,
+    "grossPriceCents": null,
+    "vatClass": "unknown",
+    "currency": "EUR",
+    "availability": {
+      "status": "unknown",
+      "quantity": null,
+      "text": "Publisher reference listing. Supply and pricing from LicenseHub have not been confirmed.",
+      "delivery": null
+    },
+    "images": [],
+    "relations": {
+      "related": [
+        "ms-365-business-standard"
+      ],
+      "recommended": [],
+      "bundles": [],
+      "upgrades": []
+    },
+    "featured": false,
+    "badges": [],
+    "source": {
+      "name": "Microsoft product pages",
+      "id": null,
+      "url": "https://www.microsoft.com/en-us/microsoft-365/business",
+      "importedAt": "2026-10-26T00:00:00.000Z"
+    },
+    "provenance": {
+      "identity": {
+        "source": "Microsoft product pages",
+        "url": "https://www.microsoft.com/en-us/microsoft-365/business",
+        "verified": false,
+        "checkedAt": null,
+        "note": "Product identity only (which edition / upgrade / bundle exists). Not a supplier, price or stock source."
+      },
+      "commercial": {
+        "source": null,
+        "url": null,
+        "verified": false,
+        "checkedAt": null,
+        "note": "None. No LicenseHub price, stock, supplier, SKU or delivery terms exist for this record."
+      },
+      "images": {
+        "source": null,
+        "url": null,
+        "verified": false,
+        "checkedAt": null,
+        "note": "No authorised image. The storefront draws category artwork."
+      }
+    }
+  },
+  {
+    "id": "ms-office-home-2024",
+    "familyId": "ms-office-home-2024",
+    "slug": "office-home-2024",
+    "slugAliases": [],
+    "sku": null,
+    "name": "Microsoft Office Home 2024",
+    "variantLabel": null,
+    "publisher": "microsoft",
+    "category": "productivity",
+    "subcategory": "office-apps",
+    "platforms": [
+      "Windows",
+      "macOS"
+    ],
+    "architecture": null,
+    "edition": null,
+    "kind": "licence",
+    "shortDescription": "Word, Excel and PowerPoint as a one-time purchase for one PC or Mac.",
+    "description": "Office Home 2024 is the one-time-purchase edition of the classic Office apps Word, Excel and PowerPoint for a single PC or Mac. It does not receive new features after purchase and does not include a cloud-storage plan. Microsoft 365 is the subscription alternative with continuous updates.",
+    "features": [
+      "Word, Excel and PowerPoint",
+      "One-time purchase, no subscription",
+      "One PC or Mac",
+      "No feature updates after purchase"
+    ],
+    "included": [],
+    "requirements": {
+      "general": [],
+      "minimum": [],
+      "recommended": []
+    },
+    "activation": null,
+    "licenceType": "perpetual",
+    "termMonths": null,
+    "region": null,
+    "regionNote": null,
+    "devices": 1,
+    "users": 1,
+    "priceCents": null,
+    "priceBasis": null,
+    "listPriceCents": null,
+    "grossPriceCents": null,
+    "vatClass": "unknown",
+    "currency": "EUR",
+    "availability": {
+      "status": "unknown",
+      "quantity": null,
+      "text": "Publisher reference listing. Supply and pricing from LicenseHub have not been confirmed.",
+      "delivery": null
+    },
+    "images": [],
+    "relations": {
+      "related": [
+        "ms-office-home-business-2024",
+        "ms-365-personal"
+      ],
+      "recommended": [],
+      "bundles": [],
+      "upgrades": [
+        "ms-office-home-business-2024"
+      ]
+    },
+    "featured": false,
+    "badges": [],
+    "source": {
+      "name": "Microsoft product pages",
+      "id": null,
+      "url": "https://www.microsoft.com/en-us/microsoft-365/microsoft-office",
+      "importedAt": "2026-10-26T00:00:00.000Z"
+    },
+    "provenance": {
+      "identity": {
+        "source": "Microsoft product pages",
+        "url": "https://www.microsoft.com/en-us/microsoft-365/microsoft-office",
+        "verified": false,
+        "checkedAt": null,
+        "note": "Product identity only (which edition / upgrade / bundle exists). Not a supplier, price or stock source."
+      },
+      "commercial": {
+        "source": null,
+        "url": null,
+        "verified": false,
+        "checkedAt": null,
+        "note": "None. No LicenseHub price, stock, supplier, SKU or delivery terms exist for this record."
+      },
+      "images": {
+        "source": null,
+        "url": null,
+        "verified": false,
+        "checkedAt": null,
+        "note": "No authorised image. The storefront draws category artwork."
+      }
+    }
+  },
+  {
+    "id": "ms-office-home-business-2024",
+    "familyId": "ms-office-home-business-2024",
+    "slug": "office-home-and-business-2024",
+    "slugAliases": [],
+    "sku": null,
+    "name": "Microsoft Office Home & Business 2024",
+    "variantLabel": null,
+    "publisher": "microsoft",
+    "category": "productivity",
+    "subcategory": "office-apps",
+    "platforms": [
+      "Windows",
+      "macOS"
+    ],
+    "architecture": null,
+    "edition": null,
+    "kind": "licence",
+    "shortDescription": "Office Home 2024 plus Outlook, with a licence for business use.",
+    "description": "Office Home & Business 2024 adds Outlook to Word, Excel and PowerPoint and includes rights to use the software for commercial purposes. It is a one-time purchase for a single PC or Mac.",
+    "features": [
+      "Word, Excel, PowerPoint and Outlook",
+      "Commercial use rights",
+      "One-time purchase, no subscription",
+      "One PC or Mac"
+    ],
+    "included": [],
+    "requirements": {
+      "general": [],
+      "minimum": [],
+      "recommended": []
+    },
+    "activation": null,
+    "licenceType": "perpetual",
+    "termMonths": null,
+    "region": null,
+    "regionNote": null,
+    "devices": 1,
+    "users": 1,
+    "priceCents": null,
+    "priceBasis": null,
+    "listPriceCents": null,
+    "grossPriceCents": null,
+    "vatClass": "unknown",
+    "currency": "EUR",
+    "availability": {
+      "status": "unknown",
+      "quantity": null,
+      "text": "Publisher reference listing. Supply and pricing from LicenseHub have not been confirmed.",
+      "delivery": null
+    },
+    "images": [],
+    "relations": {
+      "related": [
+        "ms-office-home-2024",
+        "ms-365-business-standard"
+      ],
+      "recommended": [],
+      "bundles": [],
+      "upgrades": []
+    },
+    "featured": false,
+    "badges": [],
+    "source": {
+      "name": "Microsoft product pages",
+      "id": null,
+      "url": "https://www.microsoft.com/en-us/microsoft-365/microsoft-office",
+      "importedAt": "2026-10-26T00:00:00.000Z"
+    },
+    "provenance": {
+      "identity": {
+        "source": "Microsoft product pages",
+        "url": "https://www.microsoft.com/en-us/microsoft-365/microsoft-office",
+        "verified": false,
+        "checkedAt": null,
+        "note": "Product identity only (which edition / upgrade / bundle exists). Not a supplier, price or stock source."
+      },
+      "commercial": {
+        "source": null,
+        "url": null,
+        "verified": false,
+        "checkedAt": null,
+        "note": "None. No LicenseHub price, stock, supplier, SKU or delivery terms exist for this record."
+      },
+      "images": {
+        "source": null,
+        "url": null,
+        "verified": false,
+        "checkedAt": null,
+        "note": "No authorised image. The storefront draws category artwork."
+      }
+    }
+  },
+  {
+    "id": "adobe-photoshop",
+    "familyId": "adobe-photoshop",
+    "slug": "adobe-photoshop",
+    "slugAliases": [],
+    "sku": null,
+    "name": "Adobe Photoshop",
+    "variantLabel": null,
+    "publisher": "adobe",
+    "category": "design-creative",
+    "subcategory": "photo-imaging",
+    "platforms": [
+      "Windows",
+      "macOS"
+    ],
+    "architecture": null,
+    "edition": null,
+    "kind": "licence",
+    "shortDescription": "Photo editing, compositing and digital painting.",
+    "description": "Photoshop is Adobe's image-editing application, used for retouching, compositing, digital painting and preparing images for print and web. It works with layers, masks and adjustment tools, and includes generative AI features that run on Adobe's cloud services.",
+    "features": [
+      "Layers, masks and adjustment layers",
+      "Retouching and compositing tools",
+      "Generative AI features via Adobe cloud services",
+      "Part of Creative Cloud"
+    ],
+    "included": [],
+    "requirements": {
+      "general": [],
+      "minimum": [],
+      "recommended": []
+    },
+    "activation": null,
+    "licenceType": "subscription",
+    "termMonths": null,
+    "region": null,
+    "regionNote": null,
+    "devices": null,
+    "users": null,
+    "priceCents": null,
+    "priceBasis": null,
+    "listPriceCents": null,
+    "grossPriceCents": null,
+    "vatClass": "unknown",
+    "currency": "EUR",
+    "availability": {
+      "status": "unknown",
+      "quantity": null,
+      "text": "Publisher reference listing. Supply and pricing from LicenseHub have not been confirmed.",
+      "delivery": null
+    },
+    "images": [],
+    "relations": {
+      "related": [
+        "adobe-lightroom",
+        "adobe-illustrator",
+        "adobe-creative-cloud-pro"
+      ],
+      "recommended": [],
+      "bundles": [],
+      "upgrades": []
+    },
+    "featured": true,
+    "badges": [],
+    "source": {
+      "name": "Adobe product pages",
+      "id": null,
+      "url": "https://www.adobe.com/products/photoshop.html",
+      "importedAt": "2026-10-26T00:00:00.000Z"
+    },
+    "provenance": {
+      "identity": {
+        "source": "Adobe product pages",
+        "url": "https://www.adobe.com/products/photoshop.html",
+        "verified": false,
+        "checkedAt": null,
+        "note": "Product identity only (which edition / upgrade / bundle exists). Not a supplier, price or stock source."
+      },
+      "commercial": {
+        "source": null,
+        "url": null,
+        "verified": false,
+        "checkedAt": null,
+        "note": "None. No LicenseHub price, stock, supplier, SKU or delivery terms exist for this record."
+      },
+      "images": {
+        "source": null,
+        "url": null,
+        "verified": false,
+        "checkedAt": null,
+        "note": "No authorised image. The storefront draws category artwork."
+      }
+    }
+  },
+  {
+    "id": "adobe-lightroom",
+    "familyId": "adobe-lightroom",
+    "slug": "adobe-lightroom",
+    "slugAliases": [],
+    "sku": null,
+    "name": "Adobe Lightroom",
+    "variantLabel": null,
+    "publisher": "adobe",
+    "category": "design-creative",
+    "subcategory": "photo-imaging",
+    "platforms": [
+      "Windows",
+      "macOS"
+    ],
+    "architecture": null,
+    "edition": null,
+    "kind": "licence",
+    "shortDescription": "Photo organising, editing and sharing across desktop, mobile and web.",
+    "description": "Lightroom is Adobe's photo workflow application for importing, organising and editing photographs, including RAW files. Edits sync across desktop, mobile and web through Adobe's cloud storage, with a separate Lightroom Classic desktop edition available for file-based workflows.",
+    "features": [
+      "RAW photo editing",
+      "Presets and masking tools",
+      "Cloud sync across devices",
+      "Photo organising and sharing"
+    ],
+    "included": [],
+    "requirements": {
+      "general": [],
+      "minimum": [],
+      "recommended": []
+    },
+    "activation": null,
+    "licenceType": "subscription",
+    "termMonths": null,
+    "region": null,
+    "regionNote": null,
+    "devices": null,
+    "users": null,
+    "priceCents": null,
+    "priceBasis": null,
+    "listPriceCents": null,
+    "grossPriceCents": null,
+    "vatClass": "unknown",
+    "currency": "EUR",
+    "availability": {
+      "status": "unknown",
+      "quantity": null,
+      "text": "Publisher reference listing. Supply and pricing from LicenseHub have not been confirmed.",
+      "delivery": null
+    },
+    "images": [],
+    "relations": {
+      "related": [
+        "adobe-photoshop"
+      ],
+      "recommended": [],
+      "bundles": [],
+      "upgrades": []
+    },
+    "featured": false,
+    "badges": [],
+    "source": {
+      "name": "Adobe product pages",
+      "id": null,
+      "url": "https://www.adobe.com/products/photoshop-lightroom.html",
+      "importedAt": "2026-10-26T00:00:00.000Z"
+    },
+    "provenance": {
+      "identity": {
+        "source": "Adobe product pages",
+        "url": "https://www.adobe.com/products/photoshop-lightroom.html",
+        "verified": false,
+        "checkedAt": null,
+        "note": "Product identity only (which edition / upgrade / bundle exists). Not a supplier, price or stock source."
+      },
+      "commercial": {
+        "source": null,
+        "url": null,
+        "verified": false,
+        "checkedAt": null,
+        "note": "None. No LicenseHub price, stock, supplier, SKU or delivery terms exist for this record."
+      },
+      "images": {
+        "source": null,
+        "url": null,
+        "verified": false,
+        "checkedAt": null,
+        "note": "No authorised image. The storefront draws category artwork."
+      }
+    }
+  },
+  {
+    "id": "adobe-illustrator",
+    "familyId": "adobe-illustrator",
+    "slug": "adobe-illustrator",
+    "slugAliases": [],
+    "sku": null,
+    "name": "Adobe Illustrator",
+    "variantLabel": null,
+    "publisher": "adobe",
+    "category": "design-creative",
+    "subcategory": "graphics-layout",
+    "platforms": [
+      "Windows",
+      "macOS"
+    ],
+    "architecture": null,
+    "edition": null,
+    "kind": "licence",
+    "shortDescription": "Vector graphics for logos, icons, illustration and print.",
+    "description": "Illustrator is Adobe's vector-graphics application. Artwork is built from paths and shapes, so it scales to any size, which suits logos, icons, illustrations and typography for print and screen.",
+    "features": [
+      "Vector paths, shapes and type",
+      "Artboards for multi-size artwork",
+      "Export for web, print and app design",
+      "Part of Creative Cloud"
+    ],
+    "included": [],
+    "requirements": {
+      "general": [],
+      "minimum": [],
+      "recommended": []
+    },
+    "activation": null,
+    "licenceType": "subscription",
+    "termMonths": null,
+    "region": null,
+    "regionNote": null,
+    "devices": null,
+    "users": null,
+    "priceCents": null,
+    "priceBasis": null,
+    "listPriceCents": null,
+    "grossPriceCents": null,
+    "vatClass": "unknown",
+    "currency": "EUR",
+    "availability": {
+      "status": "unknown",
+      "quantity": null,
+      "text": "Publisher reference listing. Supply and pricing from LicenseHub have not been confirmed.",
+      "delivery": null
+    },
+    "images": [],
+    "relations": {
+      "related": [
+        "adobe-photoshop",
+        "adobe-indesign"
+      ],
+      "recommended": [],
+      "bundles": [],
+      "upgrades": []
+    },
+    "featured": false,
+    "badges": [],
+    "source": {
+      "name": "Adobe product pages",
+      "id": null,
+      "url": "https://www.adobe.com/products/illustrator.html",
+      "importedAt": "2026-10-26T00:00:00.000Z"
+    },
+    "provenance": {
+      "identity": {
+        "source": "Adobe product pages",
+        "url": "https://www.adobe.com/products/illustrator.html",
+        "verified": false,
+        "checkedAt": null,
+        "note": "Product identity only (which edition / upgrade / bundle exists). Not a supplier, price or stock source."
+      },
+      "commercial": {
+        "source": null,
+        "url": null,
+        "verified": false,
+        "checkedAt": null,
+        "note": "None. No LicenseHub price, stock, supplier, SKU or delivery terms exist for this record."
+      },
+      "images": {
+        "source": null,
+        "url": null,
+        "verified": false,
+        "checkedAt": null,
+        "note": "No authorised image. The storefront draws category artwork."
+      }
+    }
+  },
+  {
+    "id": "adobe-indesign",
+    "familyId": "adobe-indesign",
+    "slug": "adobe-indesign",
+    "slugAliases": [],
+    "sku": null,
+    "name": "Adobe InDesign",
+    "variantLabel": null,
+    "publisher": "adobe",
+    "category": "design-creative",
+    "subcategory": "graphics-layout",
+    "platforms": [
+      "Windows",
+      "macOS"
+    ],
+    "architecture": null,
+    "edition": null,
+    "kind": "licence",
+    "shortDescription": "Page layout for print and digital publications.",
+    "description": "InDesign is Adobe's page-layout application for brochures, magazines, books and interactive PDFs. It handles multi-page documents with master pages, styles and precise typographic control.",
+    "features": [
+      "Multi-page layout with master pages",
+      "Paragraph and character styles",
+      "Interactive PDF and digital publishing export",
+      "Part of Creative Cloud"
+    ],
+    "included": [],
+    "requirements": {
+      "general": [],
+      "minimum": [],
+      "recommended": []
+    },
+    "activation": null,
+    "licenceType": "subscription",
+    "termMonths": null,
+    "region": null,
+    "regionNote": null,
+    "devices": null,
+    "users": null,
+    "priceCents": null,
+    "priceBasis": null,
+    "listPriceCents": null,
+    "grossPriceCents": null,
+    "vatClass": "unknown",
+    "currency": "EUR",
+    "availability": {
+      "status": "unknown",
+      "quantity": null,
+      "text": "Publisher reference listing. Supply and pricing from LicenseHub have not been confirmed.",
+      "delivery": null
+    },
+    "images": [],
+    "relations": {
+      "related": [
+        "adobe-illustrator",
+        "adobe-acrobat-pro"
+      ],
+      "recommended": [],
+      "bundles": [],
+      "upgrades": []
+    },
+    "featured": false,
+    "badges": [],
+    "source": {
+      "name": "Adobe product pages",
+      "id": null,
+      "url": "https://www.adobe.com/products/indesign.html",
+      "importedAt": "2026-10-26T00:00:00.000Z"
+    },
+    "provenance": {
+      "identity": {
+        "source": "Adobe product pages",
+        "url": "https://www.adobe.com/products/indesign.html",
+        "verified": false,
+        "checkedAt": null,
+        "note": "Product identity only (which edition / upgrade / bundle exists). Not a supplier, price or stock source."
+      },
+      "commercial": {
+        "source": null,
+        "url": null,
+        "verified": false,
+        "checkedAt": null,
+        "note": "None. No LicenseHub price, stock, supplier, SKU or delivery terms exist for this record."
+      },
+      "images": {
+        "source": null,
+        "url": null,
+        "verified": false,
+        "checkedAt": null,
+        "note": "No authorised image. The storefront draws category artwork."
+      }
+    }
+  },
+  {
+    "id": "adobe-premiere-pro",
+    "familyId": "adobe-premiere-pro",
+    "slug": "adobe-premiere-pro",
+    "slugAliases": [],
+    "sku": null,
+    "name": "Adobe Premiere Pro",
+    "variantLabel": null,
+    "publisher": "adobe",
+    "category": "design-creative",
+    "subcategory": "video-motion",
+    "platforms": [
+      "Windows",
+      "macOS"
+    ],
+    "architecture": null,
+    "edition": null,
+    "kind": "licence",
+    "shortDescription": "Professional video editing for film, broadcast and online video.",
+    "description": "Premiere Pro is Adobe's timeline-based video editor. It covers editing, colour correction, audio clean-up and titling, and works closely with After Effects for motion graphics.",
+    "features": [
+      "Multi-track timeline editing",
+      "Colour and audio tools",
+      "Titles and captions",
+      "Integration with After Effects"
+    ],
+    "included": [],
+    "requirements": {
+      "general": [],
+      "minimum": [],
+      "recommended": []
+    },
+    "activation": null,
+    "licenceType": "subscription",
+    "termMonths": null,
+    "region": null,
+    "regionNote": null,
+    "devices": null,
+    "users": null,
+    "priceCents": null,
+    "priceBasis": null,
+    "listPriceCents": null,
+    "grossPriceCents": null,
+    "vatClass": "unknown",
+    "currency": "EUR",
+    "availability": {
+      "status": "unknown",
+      "quantity": null,
+      "text": "Publisher reference listing. Supply and pricing from LicenseHub have not been confirmed.",
+      "delivery": null
+    },
+    "images": [],
+    "relations": {
+      "related": [
+        "adobe-after-effects"
+      ],
+      "recommended": [],
+      "bundles": [],
+      "upgrades": []
+    },
+    "featured": false,
+    "badges": [],
+    "source": {
+      "name": "Adobe product pages",
+      "id": null,
+      "url": "https://www.adobe.com/products/premiere.html",
+      "importedAt": "2026-10-26T00:00:00.000Z"
+    },
+    "provenance": {
+      "identity": {
+        "source": "Adobe product pages",
+        "url": "https://www.adobe.com/products/premiere.html",
+        "verified": false,
+        "checkedAt": null,
+        "note": "Product identity only (which edition / upgrade / bundle exists). Not a supplier, price or stock source."
+      },
+      "commercial": {
+        "source": null,
+        "url": null,
+        "verified": false,
+        "checkedAt": null,
+        "note": "None. No LicenseHub price, stock, supplier, SKU or delivery terms exist for this record."
+      },
+      "images": {
+        "source": null,
+        "url": null,
+        "verified": false,
+        "checkedAt": null,
+        "note": "No authorised image. The storefront draws category artwork."
+      }
+    }
+  },
+  {
+    "id": "adobe-after-effects",
+    "familyId": "adobe-after-effects",
+    "slug": "adobe-after-effects",
+    "slugAliases": [],
+    "sku": null,
+    "name": "Adobe After Effects",
+    "variantLabel": null,
+    "publisher": "adobe",
+    "category": "design-creative",
+    "subcategory": "video-motion",
+    "platforms": [
+      "Windows",
+      "macOS"
+    ],
+    "architecture": null,
+    "edition": null,
+    "kind": "licence",
+    "shortDescription": "Motion graphics and visual effects.",
+    "description": "After Effects is Adobe's application for motion graphics, compositing and visual effects. It is used to animate titles and graphics and to add effects to footage, often alongside Premiere Pro.",
+    "features": [
+      "Keyframe animation and motion graphics",
+      "Compositing and visual effects",
+      "Expressions and scripting",
+      "Integration with Premiere Pro"
+    ],
+    "included": [],
+    "requirements": {
+      "general": [],
+      "minimum": [],
+      "recommended": []
+    },
+    "activation": null,
+    "licenceType": "subscription",
+    "termMonths": null,
+    "region": null,
+    "regionNote": null,
+    "devices": null,
+    "users": null,
+    "priceCents": null,
+    "priceBasis": null,
+    "listPriceCents": null,
+    "grossPriceCents": null,
+    "vatClass": "unknown",
+    "currency": "EUR",
+    "availability": {
+      "status": "unknown",
+      "quantity": null,
+      "text": "Publisher reference listing. Supply and pricing from LicenseHub have not been confirmed.",
+      "delivery": null
+    },
+    "images": [],
+    "relations": {
+      "related": [
+        "adobe-premiere-pro"
+      ],
+      "recommended": [],
+      "bundles": [],
+      "upgrades": []
+    },
+    "featured": false,
+    "badges": [],
+    "source": {
+      "name": "Adobe product pages",
+      "id": null,
+      "url": "https://www.adobe.com/products/aftereffects.html",
+      "importedAt": "2026-10-26T00:00:00.000Z"
+    },
+    "provenance": {
+      "identity": {
+        "source": "Adobe product pages",
+        "url": "https://www.adobe.com/products/aftereffects.html",
+        "verified": false,
+        "checkedAt": null,
+        "note": "Product identity only (which edition / upgrade / bundle exists). Not a supplier, price or stock source."
+      },
+      "commercial": {
+        "source": null,
+        "url": null,
+        "verified": false,
+        "checkedAt": null,
+        "note": "None. No LicenseHub price, stock, supplier, SKU or delivery terms exist for this record."
+      },
+      "images": {
+        "source": null,
+        "url": null,
+        "verified": false,
+        "checkedAt": null,
+        "note": "No authorised image. The storefront draws category artwork."
+      }
+    }
+  },
+  {
+    "id": "adobe-acrobat-pro",
+    "familyId": "adobe-acrobat-pro",
+    "slug": "adobe-acrobat-pro",
+    "slugAliases": [],
+    "sku": null,
+    "name": "Adobe Acrobat Pro",
+    "variantLabel": null,
+    "publisher": "adobe",
+    "category": "design-creative",
+    "subcategory": "pdf-documents",
+    "platforms": [
+      "Windows",
+      "macOS"
+    ],
+    "architecture": null,
+    "edition": null,
+    "kind": "licence",
+    "shortDescription": "Create, edit, sign and share PDF documents.",
+    "description": "Acrobat Pro is Adobe's PDF application. It creates and edits PDFs, combines and organises pages, collects e-signatures and fills forms, and adds AI assistant features for working with document content.",
+    "features": [
+      "Edit text and images in PDFs",
+      "Combine, split and reorganise pages",
+      "Fill, sign and request signatures",
+      "Create and convert PDFs"
+    ],
+    "included": [],
+    "requirements": {
+      "general": [],
+      "minimum": [],
+      "recommended": []
+    },
+    "activation": null,
+    "licenceType": "subscription",
+    "termMonths": null,
+    "region": null,
+    "regionNote": null,
+    "devices": null,
+    "users": null,
+    "priceCents": null,
+    "priceBasis": null,
+    "listPriceCents": null,
+    "grossPriceCents": null,
+    "vatClass": "unknown",
+    "currency": "EUR",
+    "availability": {
+      "status": "unknown",
+      "quantity": null,
+      "text": "Publisher reference listing. Supply and pricing from LicenseHub have not been confirmed.",
+      "delivery": null
+    },
+    "images": [],
+    "relations": {
+      "related": [
+        "adobe-indesign",
+        "adobe-creative-cloud-pro"
+      ],
+      "recommended": [],
+      "bundles": [],
+      "upgrades": []
+    },
+    "featured": false,
+    "badges": [],
+    "source": {
+      "name": "Adobe product pages",
+      "id": null,
+      "url": "https://www.adobe.com/acrobat/acrobat-pro.html",
+      "importedAt": "2026-10-26T00:00:00.000Z"
+    },
+    "provenance": {
+      "identity": {
+        "source": "Adobe product pages",
+        "url": "https://www.adobe.com/acrobat/acrobat-pro.html",
+        "verified": false,
+        "checkedAt": null,
+        "note": "Product identity only (which edition / upgrade / bundle exists). Not a supplier, price or stock source."
+      },
+      "commercial": {
+        "source": null,
+        "url": null,
+        "verified": false,
+        "checkedAt": null,
+        "note": "None. No LicenseHub price, stock, supplier, SKU or delivery terms exist for this record."
+      },
+      "images": {
+        "source": null,
+        "url": null,
+        "verified": false,
+        "checkedAt": null,
+        "note": "No authorised image. The storefront draws category artwork."
+      }
+    }
+  },
+  {
+    "id": "adobe-creative-cloud-pro",
+    "familyId": "adobe-creative-cloud-pro",
+    "slug": "adobe-creative-cloud-pro",
+    "slugAliases": [],
+    "sku": null,
+    "name": "Adobe Creative Cloud Pro",
+    "variantLabel": null,
+    "publisher": "adobe",
+    "category": "design-creative",
+    "subcategory": "creative-suites",
+    "platforms": [
+      "Windows",
+      "macOS"
+    ],
+    "architecture": null,
+    "edition": null,
+    "kind": "licence",
+    "shortDescription": "Adobe's full set of creative apps in one subscription.",
+    "description": "Creative Cloud Pro is the all-apps plan: it bundles Adobe's creative applications, among them Photoshop, Illustrator, InDesign, Premiere Pro, After Effects and Acrobat Pro, with cloud storage and generative AI credits as published for the plan. Adobe also sells individual apps as single-app plans.",
+    "features": [
+      "Photoshop, Illustrator, InDesign and more",
+      "Premiere Pro and After Effects",
+      "Acrobat Pro",
+      "Cloud storage and fonts included"
+    ],
+    "included": [],
+    "requirements": {
+      "general": [],
+      "minimum": [],
+      "recommended": []
+    },
+    "activation": null,
+    "licenceType": "subscription",
+    "termMonths": null,
+    "region": null,
+    "regionNote": null,
+    "devices": null,
+    "users": null,
+    "priceCents": null,
+    "priceBasis": null,
+    "listPriceCents": null,
+    "grossPriceCents": null,
+    "vatClass": "unknown",
+    "currency": "EUR",
+    "availability": {
+      "status": "unknown",
+      "quantity": null,
+      "text": "Publisher reference listing. Supply and pricing from LicenseHub have not been confirmed.",
+      "delivery": null
+    },
+    "images": [],
+    "relations": {
+      "related": [
+        "adobe-photoshop",
+        "adobe-lightroom"
+      ],
+      "recommended": [],
+      "bundles": [
+        "adobe-photoshop",
+        "adobe-illustrator",
+        "adobe-indesign",
+        "adobe-premiere-pro",
+        "adobe-after-effects",
+        "adobe-acrobat-pro"
+      ],
+      "upgrades": []
+    },
+    "featured": true,
+    "badges": [],
+    "source": {
+      "name": "Adobe product pages",
+      "id": null,
+      "url": "https://www.adobe.com/creativecloud.html",
+      "importedAt": "2026-10-26T00:00:00.000Z"
+    },
+    "provenance": {
+      "identity": {
+        "source": "Adobe product pages",
+        "url": "https://www.adobe.com/creativecloud.html",
+        "verified": false,
+        "checkedAt": null,
+        "note": "Product identity only (which edition / upgrade / bundle exists). Not a supplier, price or stock source."
+      },
+      "commercial": {
+        "source": null,
+        "url": null,
+        "verified": false,
+        "checkedAt": null,
+        "note": "None. No LicenseHub price, stock, supplier, SKU or delivery terms exist for this record."
+      },
+      "images": {
+        "source": null,
+        "url": null,
+        "verified": false,
+        "checkedAt": null,
+        "note": "No authorised image. The storefront draws category artwork."
+      }
+    }
+  },
+  {
+    "id": "autodesk-autocad-annual",
+    "familyId": "autocad",
+    "slug": "autodesk-autocad-annual",
+    "slugAliases": [],
+    "sku": null,
+    "name": "Autodesk AutoCAD",
+    "variantLabel": "Annual subscription",
+    "publisher": "autodesk",
+    "category": "design-engineering",
+    "subcategory": "cad-drafting",
+    "platforms": [
+      "Windows",
+      "macOS"
+    ],
+    "architecture": null,
+    "edition": null,
+    "kind": "licence",
+    "shortDescription": "2D and 3D CAD for drafting, design and documentation.",
+    "description": "AutoCAD is Autodesk's CAD application for 2D drafting and 3D modelling across architecture, engineering and construction. The subscription includes the industry toolsets Autodesk publishes for AutoCAD, such as Architecture, Mechanical and Electrical, plus web and mobile apps.",
+    "features": [
+      "2D drafting and annotation",
+      "3D modelling and visualisation",
+      "Industry-specific toolsets included",
+      "AutoCAD web and mobile apps"
+    ],
+    "included": [],
+    "requirements": {
+      "general": [],
+      "minimum": [],
+      "recommended": []
+    },
+    "activation": null,
+    "licenceType": "subscription",
+    "termMonths": 12,
+    "region": null,
+    "regionNote": null,
+    "devices": null,
+    "users": 1,
+    "priceCents": null,
+    "priceBasis": null,
+    "listPriceCents": null,
+    "grossPriceCents": null,
+    "vatClass": "unknown",
+    "currency": "EUR",
+    "availability": {
+      "status": "unknown",
+      "quantity": null,
+      "text": "Publisher reference listing. Supply and pricing from LicenseHub have not been confirmed.",
+      "delivery": null
+    },
+    "images": [],
+    "relations": {
+      "related": [
+        "autodesk-autocad-lt",
+        "autodesk-revit"
+      ],
+      "recommended": [],
+      "bundles": [],
+      "upgrades": []
+    },
+    "featured": true,
+    "badges": [],
+    "source": {
+      "name": "Autodesk product pages",
+      "id": null,
+      "url": "https://www.autodesk.com/products/autocad/overview",
+      "importedAt": "2026-10-26T00:00:00.000Z"
+    },
+    "provenance": {
+      "identity": {
+        "source": "Autodesk product pages",
+        "url": "https://www.autodesk.com/products/autocad/overview",
+        "verified": false,
+        "checkedAt": null,
+        "note": "Product identity only (which edition / upgrade / bundle exists). Not a supplier, price or stock source."
+      },
+      "commercial": {
+        "source": null,
+        "url": null,
+        "verified": false,
+        "checkedAt": null,
+        "note": "None. No LicenseHub price, stock, supplier, SKU or delivery terms exist for this record."
+      },
+      "images": {
+        "source": null,
+        "url": null,
+        "verified": false,
+        "checkedAt": null,
+        "note": "No authorised image. The storefront draws category artwork."
+      }
+    }
+  },
+  {
+    "id": "autodesk-autocad-monthly",
+    "familyId": "autocad",
+    "slug": "autodesk-autocad-monthly",
+    "slugAliases": [],
+    "sku": null,
+    "name": "Autodesk AutoCAD",
+    "variantLabel": "Monthly subscription",
+    "publisher": "autodesk",
+    "category": "design-engineering",
+    "subcategory": "cad-drafting",
+    "platforms": [
+      "Windows",
+      "macOS"
+    ],
+    "architecture": null,
+    "edition": null,
+    "kind": "licence",
+    "shortDescription": "2D and 3D CAD for drafting, design and documentation, billed monthly.",
+    "description": "The same AutoCAD product as the annual subscription, on a month-to-month term. Autodesk publishes monthly and annual terms for AutoCAD; which terms are offered can differ by region and reseller.",
+    "features": [
+      "2D drafting and annotation",
+      "3D modelling and visualisation",
+      "Industry-specific toolsets included",
+      "AutoCAD web and mobile apps"
+    ],
+    "included": [],
+    "requirements": {
+      "general": [],
+      "minimum": [],
+      "recommended": []
+    },
+    "activation": null,
+    "licenceType": "subscription",
+    "termMonths": 1,
+    "region": null,
+    "regionNote": null,
+    "devices": null,
+    "users": 1,
+    "priceCents": null,
+    "priceBasis": null,
+    "listPriceCents": null,
+    "grossPriceCents": null,
+    "vatClass": "unknown",
+    "currency": "EUR",
+    "availability": {
+      "status": "unknown",
+      "quantity": null,
+      "text": "Publisher reference listing. Supply and pricing from LicenseHub have not been confirmed.",
+      "delivery": null
+    },
+    "images": [],
+    "relations": {
+      "related": [
+        "autodesk-autocad-lt",
+        "autodesk-revit"
+      ],
+      "recommended": [],
+      "bundles": [],
+      "upgrades": []
+    },
+    "featured": false,
+    "badges": [],
+    "source": {
+      "name": "Autodesk product pages",
+      "id": null,
+      "url": "https://www.autodesk.com/products/autocad/overview",
+      "importedAt": "2026-10-26T00:00:00.000Z"
+    },
+    "provenance": {
+      "identity": {
+        "source": "Autodesk product pages",
+        "url": "https://www.autodesk.com/products/autocad/overview",
+        "verified": false,
+        "checkedAt": null,
+        "note": "Product identity only (which edition / upgrade / bundle exists). Not a supplier, price or stock source."
+      },
+      "commercial": {
+        "source": null,
+        "url": null,
+        "verified": false,
+        "checkedAt": null,
+        "note": "None. No LicenseHub price, stock, supplier, SKU or delivery terms exist for this record."
+      },
+      "images": {
+        "source": null,
+        "url": null,
+        "verified": false,
+        "checkedAt": null,
+        "note": "No authorised image. The storefront draws category artwork."
+      }
+    }
+  },
+  {
+    "id": "autodesk-autocad-lt",
+    "familyId": "autodesk-autocad-lt",
+    "slug": "autodesk-autocad-lt",
+    "slugAliases": [],
+    "sku": null,
+    "name": "Autodesk AutoCAD LT",
+    "variantLabel": null,
+    "publisher": "autodesk",
+    "category": "design-engineering",
+    "subcategory": "cad-drafting",
+    "platforms": [
+      "Windows",
+      "macOS"
+    ],
+    "architecture": null,
+    "edition": null,
+    "kind": "licence",
+    "shortDescription": "2D drafting and documentation without 3D modelling.",
+    "description": "AutoCAD LT is the 2D-focused edition of AutoCAD. It covers drafting, annotation and documentation, but omits the 3D modelling tools and the industry toolsets that come with full AutoCAD.",
+    "features": [
+      "2D drafting and documentation",
+      "DWG file compatibility",
+      "Customisable commands and tool palettes",
+      "Lower scope than full AutoCAD"
+    ],
+    "included": [],
+    "requirements": {
+      "general": [],
+      "minimum": [],
+      "recommended": []
+    },
+    "activation": null,
+    "licenceType": "subscription",
+    "termMonths": null,
+    "region": null,
+    "regionNote": null,
+    "devices": null,
+    "users": 1,
+    "priceCents": null,
+    "priceBasis": null,
+    "listPriceCents": null,
+    "grossPriceCents": null,
+    "vatClass": "unknown",
+    "currency": "EUR",
+    "availability": {
+      "status": "unknown",
+      "quantity": null,
+      "text": "Publisher reference listing. Supply and pricing from LicenseHub have not been confirmed.",
+      "delivery": null
+    },
+    "images": [],
+    "relations": {
+      "related": [
+        "autodesk-autocad-annual"
+      ],
+      "recommended": [],
+      "bundles": [],
+      "upgrades": [
+        "autodesk-autocad-annual"
+      ]
+    },
+    "featured": false,
+    "badges": [],
+    "source": {
+      "name": "Autodesk product pages",
+      "id": null,
+      "url": "https://www.autodesk.com/products/autocad-lt/overview",
+      "importedAt": "2026-10-26T00:00:00.000Z"
+    },
+    "provenance": {
+      "identity": {
+        "source": "Autodesk product pages",
+        "url": "https://www.autodesk.com/products/autocad-lt/overview",
+        "verified": false,
+        "checkedAt": null,
+        "note": "Product identity only (which edition / upgrade / bundle exists). Not a supplier, price or stock source."
+      },
+      "commercial": {
+        "source": null,
+        "url": null,
+        "verified": false,
+        "checkedAt": null,
+        "note": "None. No LicenseHub price, stock, supplier, SKU or delivery terms exist for this record."
+      },
+      "images": {
+        "source": null,
+        "url": null,
+        "verified": false,
+        "checkedAt": null,
+        "note": "No authorised image. The storefront draws category artwork."
+      }
+    }
+  },
+  {
+    "id": "autodesk-revit",
+    "familyId": "autodesk-revit",
+    "slug": "autodesk-revit",
+    "slugAliases": [],
+    "sku": null,
+    "name": "Autodesk Revit",
+    "variantLabel": null,
+    "publisher": "autodesk",
+    "category": "design-engineering",
+    "subcategory": "building-design",
+    "platforms": [
+      "Windows"
+    ],
+    "architecture": null,
+    "edition": null,
+    "kind": "licence",
+    "shortDescription": "Building information modelling for architecture, engineering and construction.",
+    "description": "Revit is Autodesk's BIM application. Architects, structural and MEP engineers and contractors model buildings as coordinated, data-rich 3D models, so plans, sections and schedules stay consistent as the design changes.",
+    "features": [
+      "Parametric building modelling",
+      "Architecture, structure and MEP in one model",
+      "Automatic plans, sections and schedules",
+      "Multi-discipline collaboration"
+    ],
+    "included": [],
+    "requirements": {
+      "general": [],
+      "minimum": [],
+      "recommended": []
+    },
+    "activation": null,
+    "licenceType": "subscription",
+    "termMonths": null,
+    "region": null,
+    "regionNote": null,
+    "devices": null,
+    "users": 1,
+    "priceCents": null,
+    "priceBasis": null,
+    "listPriceCents": null,
+    "grossPriceCents": null,
+    "vatClass": "unknown",
+    "currency": "EUR",
+    "availability": {
+      "status": "unknown",
+      "quantity": null,
+      "text": "Publisher reference listing. Supply and pricing from LicenseHub have not been confirmed.",
+      "delivery": null
+    },
+    "images": [],
+    "relations": {
+      "related": [
+        "autodesk-autocad-annual",
+        "autodesk-aec-collection"
+      ],
+      "recommended": [],
+      "bundles": [],
+      "upgrades": []
+    },
+    "featured": false,
+    "badges": [],
+    "source": {
+      "name": "Autodesk product pages",
+      "id": null,
+      "url": "https://www.autodesk.com/products/revit/overview",
+      "importedAt": "2026-10-26T00:00:00.000Z"
+    },
+    "provenance": {
+      "identity": {
+        "source": "Autodesk product pages",
+        "url": "https://www.autodesk.com/products/revit/overview",
+        "verified": false,
+        "checkedAt": null,
+        "note": "Product identity only (which edition / upgrade / bundle exists). Not a supplier, price or stock source."
+      },
+      "commercial": {
+        "source": null,
+        "url": null,
+        "verified": false,
+        "checkedAt": null,
+        "note": "None. No LicenseHub price, stock, supplier, SKU or delivery terms exist for this record."
+      },
+      "images": {
+        "source": null,
+        "url": null,
+        "verified": false,
+        "checkedAt": null,
+        "note": "No authorised image. The storefront draws category artwork."
+      }
+    }
+  },
+  {
+    "id": "autodesk-aec-collection",
+    "familyId": "autodesk-aec-collection",
+    "slug": "autodesk-architecture-engineering-construction-collection",
+    "slugAliases": [],
+    "sku": null,
+    "name": "Autodesk Architecture, Engineering & Construction Collection",
+    "variantLabel": null,
+    "publisher": "autodesk",
+    "category": "design-engineering",
+    "subcategory": "building-design",
+    "platforms": [
+      "Windows"
+    ],
+    "architecture": null,
+    "edition": null,
+    "kind": "licence",
+    "shortDescription": "A bundle of Autodesk building and infrastructure tools in one subscription.",
+    "description": "The AEC Collection groups Autodesk's software for building and infrastructure projects, including Revit, AutoCAD and Civil 3D, under a single subscription. The exact list of included products is set by Autodesk and changes over time.",
+    "features": [
+      "Revit, AutoCAD and Civil 3D among others",
+      "One subscription for several products",
+      "Covers design, documentation and construction workflows"
+    ],
+    "included": [],
+    "requirements": {
+      "general": [],
+      "minimum": [],
+      "recommended": []
+    },
+    "activation": null,
+    "licenceType": "subscription",
+    "termMonths": null,
+    "region": null,
+    "regionNote": null,
+    "devices": null,
+    "users": 1,
+    "priceCents": null,
+    "priceBasis": null,
+    "listPriceCents": null,
+    "grossPriceCents": null,
+    "vatClass": "unknown",
+    "currency": "EUR",
+    "availability": {
+      "status": "unknown",
+      "quantity": null,
+      "text": "Publisher reference listing. Supply and pricing from LicenseHub have not been confirmed.",
+      "delivery": null
+    },
+    "images": [],
+    "relations": {
+      "related": [
+        "autodesk-revit"
+      ],
+      "recommended": [],
+      "bundles": [
+        "autodesk-revit",
+        "autodesk-autocad-annual"
+      ],
+      "upgrades": []
+    },
+    "featured": false,
+    "badges": [],
+    "source": {
+      "name": "Autodesk product pages",
+      "id": null,
+      "url": "https://www.autodesk.com/collections/architecture-engineering-construction/overview",
+      "importedAt": "2026-10-26T00:00:00.000Z"
+    },
+    "provenance": {
+      "identity": {
+        "source": "Autodesk product pages",
+        "url": "https://www.autodesk.com/collections/architecture-engineering-construction/overview",
+        "verified": false,
+        "checkedAt": null,
+        "note": "Product identity only (which edition / upgrade / bundle exists). Not a supplier, price or stock source."
+      },
+      "commercial": {
+        "source": null,
+        "url": null,
+        "verified": false,
+        "checkedAt": null,
+        "note": "None. No LicenseHub price, stock, supplier, SKU or delivery terms exist for this record."
+      },
+      "images": {
+        "source": null,
+        "url": null,
+        "verified": false,
+        "checkedAt": null,
+        "note": "No authorised image. The storefront draws category artwork."
+      }
+    }
+  },
+  {
+    "id": "autodesk-inventor",
+    "familyId": "autodesk-inventor",
+    "slug": "autodesk-inventor",
+    "slugAliases": [],
+    "sku": null,
+    "name": "Autodesk Inventor",
+    "variantLabel": null,
+    "publisher": "autodesk",
+    "category": "design-engineering",
+    "subcategory": "product-design",
+    "platforms": [
+      "Windows"
+    ],
+    "architecture": null,
+    "edition": null,
+    "kind": "licence",
+    "shortDescription": "3D mechanical design, simulation and documentation.",
+    "description": "Inventor is Autodesk's 3D mechanical CAD application for product design and engineering. It supports parametric part and assembly modelling, simulation and manufacturing documentation.",
+    "features": [
+      "Parametric part and assembly modelling",
+      "Simulation and analysis",
+      "Drawings and documentation",
+      "Works with AutoCAD DWG files"
+    ],
+    "included": [],
+    "requirements": {
+      "general": [],
+      "minimum": [],
+      "recommended": []
+    },
+    "activation": null,
+    "licenceType": "subscription",
+    "termMonths": null,
+    "region": null,
+    "regionNote": null,
+    "devices": null,
+    "users": 1,
+    "priceCents": null,
+    "priceBasis": null,
+    "listPriceCents": null,
+    "grossPriceCents": null,
+    "vatClass": "unknown",
+    "currency": "EUR",
+    "availability": {
+      "status": "unknown",
+      "quantity": null,
+      "text": "Publisher reference listing. Supply and pricing from LicenseHub have not been confirmed.",
+      "delivery": null
+    },
+    "images": [],
+    "relations": {
+      "related": [
+        "autodesk-fusion",
+        "autodesk-autocad-annual"
+      ],
+      "recommended": [],
+      "bundles": [],
+      "upgrades": []
+    },
+    "featured": false,
+    "badges": [],
+    "source": {
+      "name": "Autodesk product pages",
+      "id": null,
+      "url": "https://www.autodesk.com/products/inventor/overview",
+      "importedAt": "2026-10-26T00:00:00.000Z"
+    },
+    "provenance": {
+      "identity": {
+        "source": "Autodesk product pages",
+        "url": "https://www.autodesk.com/products/inventor/overview",
+        "verified": false,
+        "checkedAt": null,
+        "note": "Product identity only (which edition / upgrade / bundle exists). Not a supplier, price or stock source."
+      },
+      "commercial": {
+        "source": null,
+        "url": null,
+        "verified": false,
+        "checkedAt": null,
+        "note": "None. No LicenseHub price, stock, supplier, SKU or delivery terms exist for this record."
+      },
+      "images": {
+        "source": null,
+        "url": null,
+        "verified": false,
+        "checkedAt": null,
+        "note": "No authorised image. The storefront draws category artwork."
+      }
+    }
+  },
+  {
+    "id": "autodesk-fusion",
+    "familyId": "autodesk-fusion",
+    "slug": "autodesk-fusion",
+    "slugAliases": [],
+    "sku": null,
+    "name": "Autodesk Fusion",
+    "variantLabel": null,
+    "publisher": "autodesk",
+    "category": "design-engineering",
+    "subcategory": "product-design",
+    "platforms": [
+      "Windows",
+      "macOS"
+    ],
+    "architecture": null,
+    "edition": null,
+    "kind": "licence",
+    "shortDescription": "Cloud-connected CAD, CAM and simulation for product design.",
+    "description": "Fusion combines 3D CAD, CAM, simulation and electronics design in a single cloud-connected application for product development and manufacturing. Autodesk also publishes a free personal-use offering with a restricted feature set.",
+    "features": [
+      "Parametric and freeform 3D modelling",
+      "CAM toolpaths for machining",
+      "Simulation and electronics design",
+      "Cloud collaboration"
+    ],
+    "included": [],
+    "requirements": {
+      "general": [],
+      "minimum": [],
+      "recommended": []
+    },
+    "activation": null,
+    "licenceType": "subscription",
+    "termMonths": null,
+    "region": null,
+    "regionNote": null,
+    "devices": null,
+    "users": 1,
+    "priceCents": null,
+    "priceBasis": null,
+    "listPriceCents": null,
+    "grossPriceCents": null,
+    "vatClass": "unknown",
+    "currency": "EUR",
+    "availability": {
+      "status": "unknown",
+      "quantity": null,
+      "text": "Publisher reference listing. Supply and pricing from LicenseHub have not been confirmed.",
+      "delivery": null
+    },
+    "images": [],
+    "relations": {
+      "related": [
+        "autodesk-inventor"
+      ],
+      "recommended": [],
+      "bundles": [],
+      "upgrades": []
+    },
+    "featured": false,
+    "badges": [],
+    "source": {
+      "name": "Autodesk product pages",
+      "id": null,
+      "url": "https://www.autodesk.com/products/fusion-360/overview",
+      "importedAt": "2026-10-26T00:00:00.000Z"
+    },
+    "provenance": {
+      "identity": {
+        "source": "Autodesk product pages",
+        "url": "https://www.autodesk.com/products/fusion-360/overview",
+        "verified": false,
+        "checkedAt": null,
+        "note": "Product identity only (which edition / upgrade / bundle exists). Not a supplier, price or stock source."
+      },
+      "commercial": {
+        "source": null,
+        "url": null,
+        "verified": false,
+        "checkedAt": null,
+        "note": "None. No LicenseHub price, stock, supplier, SKU or delivery terms exist for this record."
+      },
+      "images": {
+        "source": null,
+        "url": null,
+        "verified": false,
+        "checkedAt": null,
+        "note": "No authorised image. The storefront draws category artwork."
+      }
+    }
+  },
+  {
+    "id": "autodesk-maya",
+    "familyId": "autodesk-maya",
+    "slug": "autodesk-maya",
+    "slugAliases": [],
+    "sku": null,
+    "name": "Autodesk Maya",
+    "variantLabel": null,
+    "publisher": "autodesk",
+    "category": "design-engineering",
+    "subcategory": "3d-animation",
+    "platforms": [
+      "Windows",
+      "macOS",
+      "Linux"
+    ],
+    "architecture": null,
+    "edition": null,
+    "kind": "licence",
+    "shortDescription": "3D animation, modelling, simulation and rendering.",
+    "description": "Maya is Autodesk's 3D application for animation, modelling, simulation and rendering, widely used for film, television, games and visual effects.",
+    "features": [
+      "Character and keyframe animation",
+      "Modelling and sculpting",
+      "Simulation and effects",
+      "Rendering with Arnold"
+    ],
+    "included": [],
+    "requirements": {
+      "general": [],
+      "minimum": [],
+      "recommended": []
+    },
+    "activation": null,
+    "licenceType": "subscription",
+    "termMonths": null,
+    "region": null,
+    "regionNote": null,
+    "devices": null,
+    "users": 1,
+    "priceCents": null,
+    "priceBasis": null,
+    "listPriceCents": null,
+    "grossPriceCents": null,
+    "vatClass": "unknown",
+    "currency": "EUR",
+    "availability": {
+      "status": "unknown",
+      "quantity": null,
+      "text": "Publisher reference listing. Supply and pricing from LicenseHub have not been confirmed.",
+      "delivery": null
+    },
+    "images": [],
+    "relations": {
+      "related": [
+        "autodesk-3ds-max"
+      ],
+      "recommended": [],
+      "bundles": [],
+      "upgrades": []
+    },
+    "featured": false,
+    "badges": [],
+    "source": {
+      "name": "Autodesk product pages",
+      "id": null,
+      "url": "https://www.autodesk.com/products/maya/overview",
+      "importedAt": "2026-10-26T00:00:00.000Z"
+    },
+    "provenance": {
+      "identity": {
+        "source": "Autodesk product pages",
+        "url": "https://www.autodesk.com/products/maya/overview",
+        "verified": false,
+        "checkedAt": null,
+        "note": "Product identity only (which edition / upgrade / bundle exists). Not a supplier, price or stock source."
+      },
+      "commercial": {
+        "source": null,
+        "url": null,
+        "verified": false,
+        "checkedAt": null,
+        "note": "None. No LicenseHub price, stock, supplier, SKU or delivery terms exist for this record."
+      },
+      "images": {
+        "source": null,
+        "url": null,
+        "verified": false,
+        "checkedAt": null,
+        "note": "No authorised image. The storefront draws category artwork."
+      }
+    }
+  },
+  {
+    "id": "autodesk-3ds-max",
+    "familyId": "autodesk-3ds-max",
+    "slug": "autodesk-3ds-max",
+    "slugAliases": [],
+    "sku": null,
+    "name": "Autodesk 3ds Max",
+    "variantLabel": null,
+    "publisher": "autodesk",
+    "category": "design-engineering",
+    "subcategory": "3d-animation",
+    "platforms": [
+      "Windows"
+    ],
+    "architecture": null,
+    "edition": null,
+    "kind": "licence",
+    "shortDescription": "3D modelling, animation and rendering for games and visualisation.",
+    "description": "3ds Max is Autodesk's 3D modelling and rendering application, used for game assets, design visualisation and animation.",
+    "features": [
+      "Polygon and spline modelling",
+      "Animation and rigging",
+      "Rendering with Arnold",
+      "Scripting and plug-in support"
+    ],
+    "included": [],
+    "requirements": {
+      "general": [],
+      "minimum": [],
+      "recommended": []
+    },
+    "activation": null,
+    "licenceType": "subscription",
+    "termMonths": null,
+    "region": null,
+    "regionNote": null,
+    "devices": null,
+    "users": 1,
+    "priceCents": null,
+    "priceBasis": null,
+    "listPriceCents": null,
+    "grossPriceCents": null,
+    "vatClass": "unknown",
+    "currency": "EUR",
+    "availability": {
+      "status": "unknown",
+      "quantity": null,
+      "text": "Publisher reference listing. Supply and pricing from LicenseHub have not been confirmed.",
+      "delivery": null
+    },
+    "images": [],
+    "relations": {
+      "related": [
+        "autodesk-maya"
+      ],
+      "recommended": [],
+      "bundles": [],
+      "upgrades": []
+    },
+    "featured": false,
+    "badges": [],
+    "source": {
+      "name": "Autodesk product pages",
+      "id": null,
+      "url": "https://www.autodesk.com/products/3ds-max/overview",
+      "importedAt": "2026-10-26T00:00:00.000Z"
+    },
+    "provenance": {
+      "identity": {
+        "source": "Autodesk product pages",
+        "url": "https://www.autodesk.com/products/3ds-max/overview",
+        "verified": false,
+        "checkedAt": null,
+        "note": "Product identity only (which edition / upgrade / bundle exists). Not a supplier, price or stock source."
+      },
+      "commercial": {
+        "source": null,
+        "url": null,
+        "verified": false,
+        "checkedAt": null,
+        "note": "None. No LicenseHub price, stock, supplier, SKU or delivery terms exist for this record."
+      },
+      "images": {
+        "source": null,
+        "url": null,
+        "verified": false,
+        "checkedAt": null,
+        "note": "No authorised image. The storefront draws category artwork."
+      }
+    }
+  },
+  {
+    "id": "jb-intellij-idea-ultimate",
+    "familyId": "jb-intellij-idea-ultimate",
+    "slug": "intellij-idea-ultimate",
+    "slugAliases": [],
+    "sku": null,
+    "name": "IntelliJ IDEA Ultimate",
+    "variantLabel": null,
+    "publisher": "jetbrains",
+    "category": "developer-tools",
+    "subcategory": "ides",
+    "platforms": [
+      "Windows",
+      "macOS",
+      "Linux"
+    ],
+    "architecture": null,
+    "edition": null,
+    "kind": "licence",
+    "shortDescription": "Java and Kotlin IDE with web, enterprise and database tooling.",
+    "description": "IntelliJ IDEA Ultimate is JetBrains' IDE for JVM development. It adds full support for enterprise frameworks such as Spring and Jakarta EE, web technologies and the built-in database tools to the core Java and Kotlin editing, refactoring and debugging. JetBrains subscriptions include a perpetual fallback licence for the version available when the subscription started, under JetBrains' published terms.",
+    "features": [
+      "Java and Kotlin editing and refactoring",
+      "Spring and Jakarta EE support",
+      "Built-in database tools",
+      "Integrated debugger, profiler and version control"
+    ],
+    "included": [],
+    "requirements": {
+      "general": [],
+      "minimum": [],
+      "recommended": []
+    },
+    "activation": null,
+    "licenceType": "subscription",
+    "termMonths": null,
+    "region": null,
+    "regionNote": null,
+    "devices": null,
+    "users": null,
+    "priceCents": null,
+    "priceBasis": null,
+    "listPriceCents": null,
+    "grossPriceCents": null,
+    "vatClass": "unknown",
+    "currency": "EUR",
+    "availability": {
+      "status": "unknown",
+      "quantity": null,
+      "text": "Publisher reference listing. Supply and pricing from LicenseHub have not been confirmed.",
+      "delivery": null
+    },
+    "images": [],
+    "relations": {
+      "related": [
+        "jb-pycharm",
+        "jb-webstorm"
+      ],
+      "recommended": [],
+      "bundles": [],
+      "upgrades": [
+        "jb-all-products-pack"
+      ]
+    },
+    "featured": true,
+    "badges": [],
+    "source": {
+      "name": "JetBrains product pages",
+      "id": null,
+      "url": "https://www.jetbrains.com/idea/",
+      "importedAt": "2026-10-26T00:00:00.000Z"
+    },
+    "provenance": {
+      "identity": {
+        "source": "JetBrains product pages",
+        "url": "https://www.jetbrains.com/idea/",
+        "verified": false,
+        "checkedAt": null,
+        "note": "Product identity only (which edition / upgrade / bundle exists). Not a supplier, price or stock source."
+      },
+      "commercial": {
+        "source": null,
+        "url": null,
+        "verified": false,
+        "checkedAt": null,
+        "note": "None. No LicenseHub price, stock, supplier, SKU or delivery terms exist for this record."
+      },
+      "images": {
+        "source": null,
+        "url": null,
+        "verified": false,
+        "checkedAt": null,
+        "note": "No authorised image. The storefront draws category artwork."
+      }
+    }
+  },
+  {
+    "id": "jb-webstorm",
+    "familyId": "jb-webstorm",
+    "slug": "webstorm",
+    "slugAliases": [],
+    "sku": null,
+    "name": "WebStorm",
+    "variantLabel": null,
+    "publisher": "jetbrains",
+    "category": "developer-tools",
+    "subcategory": "ides",
+    "platforms": [
+      "Windows",
+      "macOS",
+      "Linux"
+    ],
+    "architecture": null,
+    "edition": null,
+    "kind": "licence",
+    "shortDescription": "IDE for JavaScript and TypeScript development.",
+    "description": "WebStorm is JetBrains' IDE for JavaScript and TypeScript. It supports React, Angular and Vue, with refactoring, debugging, testing and tooling for Node.js projects built in. JetBrains subscriptions include a perpetual fallback licence for the version available when the subscription started, under JetBrains' published terms.",
+    "features": [
+      "JavaScript and TypeScript support",
+      "React, Angular and Vue tooling",
+      "Integrated debugger and test runner",
+      "Built-in version control"
+    ],
+    "included": [],
+    "requirements": {
+      "general": [],
+      "minimum": [],
+      "recommended": []
+    },
+    "activation": null,
+    "licenceType": "subscription",
+    "termMonths": null,
+    "region": null,
+    "regionNote": null,
+    "devices": null,
+    "users": null,
+    "priceCents": null,
+    "priceBasis": null,
+    "listPriceCents": null,
+    "grossPriceCents": null,
+    "vatClass": "unknown",
+    "currency": "EUR",
+    "availability": {
+      "status": "unknown",
+      "quantity": null,
+      "text": "Publisher reference listing. Supply and pricing from LicenseHub have not been confirmed.",
+      "delivery": null
+    },
+    "images": [],
+    "relations": {
+      "related": [
+        "jb-phpstorm",
+        "jb-intellij-idea-ultimate"
+      ],
+      "recommended": [],
+      "bundles": [],
+      "upgrades": [
+        "jb-all-products-pack"
+      ]
+    },
+    "featured": false,
+    "badges": [],
+    "source": {
+      "name": "JetBrains product pages",
+      "id": null,
+      "url": "https://www.jetbrains.com/webstorm/",
+      "importedAt": "2026-10-26T00:00:00.000Z"
+    },
+    "provenance": {
+      "identity": {
+        "source": "JetBrains product pages",
+        "url": "https://www.jetbrains.com/webstorm/",
+        "verified": false,
+        "checkedAt": null,
+        "note": "Product identity only (which edition / upgrade / bundle exists). Not a supplier, price or stock source."
+      },
+      "commercial": {
+        "source": null,
+        "url": null,
+        "verified": false,
+        "checkedAt": null,
+        "note": "None. No LicenseHub price, stock, supplier, SKU or delivery terms exist for this record."
+      },
+      "images": {
+        "source": null,
+        "url": null,
+        "verified": false,
+        "checkedAt": null,
+        "note": "No authorised image. The storefront draws category artwork."
+      }
+    }
+  },
+  {
+    "id": "jb-pycharm",
+    "familyId": "jb-pycharm",
+    "slug": "pycharm",
+    "slugAliases": [],
+    "sku": null,
+    "name": "PyCharm",
+    "variantLabel": null,
+    "publisher": "jetbrains",
+    "category": "developer-tools",
+    "subcategory": "ides",
+    "platforms": [
+      "Windows",
+      "macOS",
+      "Linux"
+    ],
+    "architecture": null,
+    "edition": null,
+    "kind": "licence",
+    "shortDescription": "IDE for Python development.",
+    "description": "PyCharm is JetBrains' Python IDE, with code completion, inspections, debugging, testing and environment management. Its paid tier adds web-framework, scientific and database tooling; check JetBrains' current plan details for what each licence covers. JetBrains subscriptions include a perpetual fallback licence for the version available when the subscription started, under JetBrains' published terms.",
+    "features": [
+      "Python editing, completion and refactoring",
+      "Debugger and test runner",
+      "Virtual environment management",
+      "Scientific and database tools in the paid tier"
+    ],
+    "included": [],
+    "requirements": {
+      "general": [],
+      "minimum": [],
+      "recommended": []
+    },
+    "activation": null,
+    "licenceType": "subscription",
+    "termMonths": null,
+    "region": null,
+    "regionNote": null,
+    "devices": null,
+    "users": null,
+    "priceCents": null,
+    "priceBasis": null,
+    "listPriceCents": null,
+    "grossPriceCents": null,
+    "vatClass": "unknown",
+    "currency": "EUR",
+    "availability": {
+      "status": "unknown",
+      "quantity": null,
+      "text": "Publisher reference listing. Supply and pricing from LicenseHub have not been confirmed.",
+      "delivery": null
+    },
+    "images": [],
+    "relations": {
+      "related": [
+        "jb-intellij-idea-ultimate",
+        "jb-datagrip"
+      ],
+      "recommended": [],
+      "bundles": [],
+      "upgrades": [
+        "jb-all-products-pack"
+      ]
+    },
+    "featured": false,
+    "badges": [],
+    "source": {
+      "name": "JetBrains product pages",
+      "id": null,
+      "url": "https://www.jetbrains.com/pycharm/",
+      "importedAt": "2026-10-26T00:00:00.000Z"
+    },
+    "provenance": {
+      "identity": {
+        "source": "JetBrains product pages",
+        "url": "https://www.jetbrains.com/pycharm/",
+        "verified": false,
+        "checkedAt": null,
+        "note": "Product identity only (which edition / upgrade / bundle exists). Not a supplier, price or stock source."
+      },
+      "commercial": {
+        "source": null,
+        "url": null,
+        "verified": false,
+        "checkedAt": null,
+        "note": "None. No LicenseHub price, stock, supplier, SKU or delivery terms exist for this record."
+      },
+      "images": {
+        "source": null,
+        "url": null,
+        "verified": false,
+        "checkedAt": null,
+        "note": "No authorised image. The storefront draws category artwork."
+      }
+    }
+  },
+  {
+    "id": "jb-rider",
+    "familyId": "jb-rider",
+    "slug": "rider",
+    "slugAliases": [],
+    "sku": null,
+    "name": "JetBrains Rider",
+    "variantLabel": null,
+    "publisher": "jetbrains",
+    "category": "developer-tools",
+    "subcategory": "ides",
+    "platforms": [
+      "Windows",
+      "macOS",
+      "Linux"
+    ],
+    "architecture": null,
+    "edition": null,
+    "kind": "licence",
+    "shortDescription": ".NET and game-development IDE.",
+    "description": "Rider is JetBrains' cross-platform IDE for .NET development, including ASP.NET, Unity and Unreal Engine projects, built on the ReSharper code-analysis engine. JetBrains subscriptions include a perpetual fallback licence for the version available when the subscription started, under JetBrains' published terms.",
+    "features": [
+      "C#, F# and VB.NET support",
+      "Unity and Unreal Engine tooling",
+      "ReSharper-based code analysis",
+      "Runs on Windows, macOS and Linux"
+    ],
+    "included": [],
+    "requirements": {
+      "general": [],
+      "minimum": [],
+      "recommended": []
+    },
+    "activation": null,
+    "licenceType": "subscription",
+    "termMonths": null,
+    "region": null,
+    "regionNote": null,
+    "devices": null,
+    "users": null,
+    "priceCents": null,
+    "priceBasis": null,
+    "listPriceCents": null,
+    "grossPriceCents": null,
+    "vatClass": "unknown",
+    "currency": "EUR",
+    "availability": {
+      "status": "unknown",
+      "quantity": null,
+      "text": "Publisher reference listing. Supply and pricing from LicenseHub have not been confirmed.",
+      "delivery": null
+    },
+    "images": [],
+    "relations": {
+      "related": [
+        "jb-all-products-pack"
+      ],
+      "recommended": [],
+      "bundles": [],
+      "upgrades": [
+        "jb-all-products-pack"
+      ]
+    },
+    "featured": false,
+    "badges": [],
+    "source": {
+      "name": "JetBrains product pages",
+      "id": null,
+      "url": "https://www.jetbrains.com/rider/",
+      "importedAt": "2026-10-26T00:00:00.000Z"
+    },
+    "provenance": {
+      "identity": {
+        "source": "JetBrains product pages",
+        "url": "https://www.jetbrains.com/rider/",
+        "verified": false,
+        "checkedAt": null,
+        "note": "Product identity only (which edition / upgrade / bundle exists). Not a supplier, price or stock source."
+      },
+      "commercial": {
+        "source": null,
+        "url": null,
+        "verified": false,
+        "checkedAt": null,
+        "note": "None. No LicenseHub price, stock, supplier, SKU or delivery terms exist for this record."
+      },
+      "images": {
+        "source": null,
+        "url": null,
+        "verified": false,
+        "checkedAt": null,
+        "note": "No authorised image. The storefront draws category artwork."
+      }
+    }
+  },
+  {
+    "id": "jb-goland",
+    "familyId": "jb-goland",
+    "slug": "goland",
+    "slugAliases": [],
+    "sku": null,
+    "name": "GoLand",
+    "variantLabel": null,
+    "publisher": "jetbrains",
+    "category": "developer-tools",
+    "subcategory": "ides",
+    "platforms": [
+      "Windows",
+      "macOS",
+      "Linux"
+    ],
+    "architecture": null,
+    "edition": null,
+    "kind": "licence",
+    "shortDescription": "IDE for Go development.",
+    "description": "GoLand is JetBrains' IDE for the Go language, with code completion, refactoring, debugging, testing and built-in tools for working with web services and databases. JetBrains subscriptions include a perpetual fallback licence for the version available when the subscription started, under JetBrains' published terms.",
+    "features": [
+      "Go editing and refactoring",
+      "Debugger and test runner",
+      "Built-in terminal and version control",
+      "Database tools"
+    ],
+    "included": [],
+    "requirements": {
+      "general": [],
+      "minimum": [],
+      "recommended": []
+    },
+    "activation": null,
+    "licenceType": "subscription",
+    "termMonths": null,
+    "region": null,
+    "regionNote": null,
+    "devices": null,
+    "users": null,
+    "priceCents": null,
+    "priceBasis": null,
+    "listPriceCents": null,
+    "grossPriceCents": null,
+    "vatClass": "unknown",
+    "currency": "EUR",
+    "availability": {
+      "status": "unknown",
+      "quantity": null,
+      "text": "Publisher reference listing. Supply and pricing from LicenseHub have not been confirmed.",
+      "delivery": null
+    },
+    "images": [],
+    "relations": {
+      "related": [
+        "jb-intellij-idea-ultimate"
+      ],
+      "recommended": [],
+      "bundles": [],
+      "upgrades": [
+        "jb-all-products-pack"
+      ]
+    },
+    "featured": false,
+    "badges": [],
+    "source": {
+      "name": "JetBrains product pages",
+      "id": null,
+      "url": "https://www.jetbrains.com/go/",
+      "importedAt": "2026-10-26T00:00:00.000Z"
+    },
+    "provenance": {
+      "identity": {
+        "source": "JetBrains product pages",
+        "url": "https://www.jetbrains.com/go/",
+        "verified": false,
+        "checkedAt": null,
+        "note": "Product identity only (which edition / upgrade / bundle exists). Not a supplier, price or stock source."
+      },
+      "commercial": {
+        "source": null,
+        "url": null,
+        "verified": false,
+        "checkedAt": null,
+        "note": "None. No LicenseHub price, stock, supplier, SKU or delivery terms exist for this record."
+      },
+      "images": {
+        "source": null,
+        "url": null,
+        "verified": false,
+        "checkedAt": null,
+        "note": "No authorised image. The storefront draws category artwork."
+      }
+    }
+  },
+  {
+    "id": "jb-clion",
+    "familyId": "jb-clion",
+    "slug": "clion",
+    "slugAliases": [],
+    "sku": null,
+    "name": "CLion",
+    "variantLabel": null,
+    "publisher": "jetbrains",
+    "category": "developer-tools",
+    "subcategory": "ides",
+    "platforms": [
+      "Windows",
+      "macOS",
+      "Linux"
+    ],
+    "architecture": null,
+    "edition": null,
+    "kind": "licence",
+    "shortDescription": "IDE for C and C++ development.",
+    "description": "CLion is JetBrains' cross-platform IDE for C and C++, with CMake support, a debugger, code analysis and refactoring, and support for embedded development. JetBrains subscriptions include a perpetual fallback licence for the version available when the subscription started, under JetBrains' published terms.",
+    "features": [
+      "C and C++ code analysis and refactoring",
+      "CMake project support",
+      "Debugger and profiler integration",
+      "Embedded development tools"
+    ],
+    "included": [],
+    "requirements": {
+      "general": [],
+      "minimum": [],
+      "recommended": []
+    },
+    "activation": null,
+    "licenceType": "subscription",
+    "termMonths": null,
+    "region": null,
+    "regionNote": null,
+    "devices": null,
+    "users": null,
+    "priceCents": null,
+    "priceBasis": null,
+    "listPriceCents": null,
+    "grossPriceCents": null,
+    "vatClass": "unknown",
+    "currency": "EUR",
+    "availability": {
+      "status": "unknown",
+      "quantity": null,
+      "text": "Publisher reference listing. Supply and pricing from LicenseHub have not been confirmed.",
+      "delivery": null
+    },
+    "images": [],
+    "relations": {
+      "related": [
+        "jb-rustrover"
+      ],
+      "recommended": [],
+      "bundles": [],
+      "upgrades": [
+        "jb-all-products-pack"
+      ]
+    },
+    "featured": false,
+    "badges": [],
+    "source": {
+      "name": "JetBrains product pages",
+      "id": null,
+      "url": "https://www.jetbrains.com/clion/",
+      "importedAt": "2026-10-26T00:00:00.000Z"
+    },
+    "provenance": {
+      "identity": {
+        "source": "JetBrains product pages",
+        "url": "https://www.jetbrains.com/clion/",
+        "verified": false,
+        "checkedAt": null,
+        "note": "Product identity only (which edition / upgrade / bundle exists). Not a supplier, price or stock source."
+      },
+      "commercial": {
+        "source": null,
+        "url": null,
+        "verified": false,
+        "checkedAt": null,
+        "note": "None. No LicenseHub price, stock, supplier, SKU or delivery terms exist for this record."
+      },
+      "images": {
+        "source": null,
+        "url": null,
+        "verified": false,
+        "checkedAt": null,
+        "note": "No authorised image. The storefront draws category artwork."
+      }
+    }
+  },
+  {
+    "id": "jb-phpstorm",
+    "familyId": "jb-phpstorm",
+    "slug": "phpstorm",
+    "slugAliases": [],
+    "sku": null,
+    "name": "PhpStorm",
+    "variantLabel": null,
+    "publisher": "jetbrains",
+    "category": "developer-tools",
+    "subcategory": "ides",
+    "platforms": [
+      "Windows",
+      "macOS",
+      "Linux"
+    ],
+    "architecture": null,
+    "edition": null,
+    "kind": "licence",
+    "shortDescription": "IDE for PHP development.",
+    "description": "PhpStorm is JetBrains' IDE for PHP and web development, with support for Laravel and Symfony, front-end languages, debugging with Xdebug and built-in database tools. JetBrains subscriptions include a perpetual fallback licence for the version available when the subscription started, under JetBrains' published terms.",
+    "features": [
+      "PHP editing and refactoring",
+      "Laravel and Symfony support",
+      "Xdebug integration",
+      "Front-end and database tools"
+    ],
+    "included": [],
+    "requirements": {
+      "general": [],
+      "minimum": [],
+      "recommended": []
+    },
+    "activation": null,
+    "licenceType": "subscription",
+    "termMonths": null,
+    "region": null,
+    "regionNote": null,
+    "devices": null,
+    "users": null,
+    "priceCents": null,
+    "priceBasis": null,
+    "listPriceCents": null,
+    "grossPriceCents": null,
+    "vatClass": "unknown",
+    "currency": "EUR",
+    "availability": {
+      "status": "unknown",
+      "quantity": null,
+      "text": "Publisher reference listing. Supply and pricing from LicenseHub have not been confirmed.",
+      "delivery": null
+    },
+    "images": [],
+    "relations": {
+      "related": [
+        "jb-webstorm"
+      ],
+      "recommended": [],
+      "bundles": [],
+      "upgrades": [
+        "jb-all-products-pack"
+      ]
+    },
+    "featured": false,
+    "badges": [],
+    "source": {
+      "name": "JetBrains product pages",
+      "id": null,
+      "url": "https://www.jetbrains.com/phpstorm/",
+      "importedAt": "2026-10-26T00:00:00.000Z"
+    },
+    "provenance": {
+      "identity": {
+        "source": "JetBrains product pages",
+        "url": "https://www.jetbrains.com/phpstorm/",
+        "verified": false,
+        "checkedAt": null,
+        "note": "Product identity only (which edition / upgrade / bundle exists). Not a supplier, price or stock source."
+      },
+      "commercial": {
+        "source": null,
+        "url": null,
+        "verified": false,
+        "checkedAt": null,
+        "note": "None. No LicenseHub price, stock, supplier, SKU or delivery terms exist for this record."
+      },
+      "images": {
+        "source": null,
+        "url": null,
+        "verified": false,
+        "checkedAt": null,
+        "note": "No authorised image. The storefront draws category artwork."
+      }
+    }
+  },
+  {
+    "id": "jb-rubymine",
+    "familyId": "jb-rubymine",
+    "slug": "rubymine",
+    "slugAliases": [],
+    "sku": null,
+    "name": "RubyMine",
+    "variantLabel": null,
+    "publisher": "jetbrains",
+    "category": "developer-tools",
+    "subcategory": "ides",
+    "platforms": [
+      "Windows",
+      "macOS",
+      "Linux"
+    ],
+    "architecture": null,
+    "edition": null,
+    "kind": "licence",
+    "shortDescription": "IDE for Ruby and Rails development.",
+    "description": "RubyMine is JetBrains' IDE for Ruby and Ruby on Rails, with code navigation, refactoring, debugging, testing and web-development support. JetBrains subscriptions include a perpetual fallback licence for the version available when the subscription started, under JetBrains' published terms.",
+    "features": [
+      "Ruby and Rails support",
+      "Debugger and test runner",
+      "Front-end language support",
+      "Built-in version control"
+    ],
+    "included": [],
+    "requirements": {
+      "general": [],
+      "minimum": [],
+      "recommended": []
+    },
+    "activation": null,
+    "licenceType": "subscription",
+    "termMonths": null,
+    "region": null,
+    "regionNote": null,
+    "devices": null,
+    "users": null,
+    "priceCents": null,
+    "priceBasis": null,
+    "listPriceCents": null,
+    "grossPriceCents": null,
+    "vatClass": "unknown",
+    "currency": "EUR",
+    "availability": {
+      "status": "unknown",
+      "quantity": null,
+      "text": "Publisher reference listing. Supply and pricing from LicenseHub have not been confirmed.",
+      "delivery": null
+    },
+    "images": [],
+    "relations": {
+      "related": [
+        "jb-webstorm"
+      ],
+      "recommended": [],
+      "bundles": [],
+      "upgrades": [
+        "jb-all-products-pack"
+      ]
+    },
+    "featured": false,
+    "badges": [],
+    "source": {
+      "name": "JetBrains product pages",
+      "id": null,
+      "url": "https://www.jetbrains.com/ruby/",
+      "importedAt": "2026-10-26T00:00:00.000Z"
+    },
+    "provenance": {
+      "identity": {
+        "source": "JetBrains product pages",
+        "url": "https://www.jetbrains.com/ruby/",
+        "verified": false,
+        "checkedAt": null,
+        "note": "Product identity only (which edition / upgrade / bundle exists). Not a supplier, price or stock source."
+      },
+      "commercial": {
+        "source": null,
+        "url": null,
+        "verified": false,
+        "checkedAt": null,
+        "note": "None. No LicenseHub price, stock, supplier, SKU or delivery terms exist for this record."
+      },
+      "images": {
+        "source": null,
+        "url": null,
+        "verified": false,
+        "checkedAt": null,
+        "note": "No authorised image. The storefront draws category artwork."
+      }
+    }
+  },
+  {
+    "id": "jb-rustrover",
+    "familyId": "jb-rustrover",
+    "slug": "rustrover",
+    "slugAliases": [],
+    "sku": null,
+    "name": "RustRover",
+    "variantLabel": null,
+    "publisher": "jetbrains",
+    "category": "developer-tools",
+    "subcategory": "ides",
+    "platforms": [
+      "Windows",
+      "macOS",
+      "Linux"
+    ],
+    "architecture": null,
+    "edition": null,
+    "kind": "licence",
+    "shortDescription": "IDE for Rust development.",
+    "description": "RustRover is JetBrains' IDE for Rust, with Cargo integration, code analysis, a debugger and refactoring tools. JetBrains subscriptions include a perpetual fallback licence for the version available when the subscription started, under JetBrains' published terms.",
+    "features": [
+      "Rust editing and code analysis",
+      "Cargo integration",
+      "Debugger",
+      "Built-in version control"
+    ],
+    "included": [],
+    "requirements": {
+      "general": [],
+      "minimum": [],
+      "recommended": []
+    },
+    "activation": null,
+    "licenceType": "subscription",
+    "termMonths": null,
+    "region": null,
+    "regionNote": null,
+    "devices": null,
+    "users": null,
+    "priceCents": null,
+    "priceBasis": null,
+    "listPriceCents": null,
+    "grossPriceCents": null,
+    "vatClass": "unknown",
+    "currency": "EUR",
+    "availability": {
+      "status": "unknown",
+      "quantity": null,
+      "text": "Publisher reference listing. Supply and pricing from LicenseHub have not been confirmed.",
+      "delivery": null
+    },
+    "images": [],
+    "relations": {
+      "related": [
+        "jb-clion"
+      ],
+      "recommended": [],
+      "bundles": [],
+      "upgrades": [
+        "jb-all-products-pack"
+      ]
+    },
+    "featured": false,
+    "badges": [],
+    "source": {
+      "name": "JetBrains product pages",
+      "id": null,
+      "url": "https://www.jetbrains.com/rust/",
+      "importedAt": "2026-10-26T00:00:00.000Z"
+    },
+    "provenance": {
+      "identity": {
+        "source": "JetBrains product pages",
+        "url": "https://www.jetbrains.com/rust/",
+        "verified": false,
+        "checkedAt": null,
+        "note": "Product identity only (which edition / upgrade / bundle exists). Not a supplier, price or stock source."
+      },
+      "commercial": {
+        "source": null,
+        "url": null,
+        "verified": false,
+        "checkedAt": null,
+        "note": "None. No LicenseHub price, stock, supplier, SKU or delivery terms exist for this record."
+      },
+      "images": {
+        "source": null,
+        "url": null,
+        "verified": false,
+        "checkedAt": null,
+        "note": "No authorised image. The storefront draws category artwork."
+      }
+    }
+  },
+  {
+    "id": "jb-datagrip",
+    "familyId": "jb-datagrip",
+    "slug": "datagrip",
+    "slugAliases": [],
+    "sku": null,
+    "name": "DataGrip",
+    "variantLabel": null,
+    "publisher": "jetbrains",
+    "category": "developer-tools",
+    "subcategory": "database-tools",
+    "platforms": [
+      "Windows",
+      "macOS",
+      "Linux"
+    ],
+    "architecture": null,
+    "edition": null,
+    "kind": "licence",
+    "shortDescription": "Database IDE for SQL and multiple database engines.",
+    "description": "DataGrip is JetBrains' database IDE. It connects to a range of relational and NoSQL databases and offers SQL completion, a query console, schema navigation and refactoring. JetBrains subscriptions include a perpetual fallback licence for the version available when the subscription started, under JetBrains' published terms.",
+    "features": [
+      "SQL completion and refactoring",
+      "Query console and data editor",
+      "Schema navigation",
+      "Connects to many database engines"
+    ],
+    "included": [],
+    "requirements": {
+      "general": [],
+      "minimum": [],
+      "recommended": []
+    },
+    "activation": null,
+    "licenceType": "subscription",
+    "termMonths": null,
+    "region": null,
+    "regionNote": null,
+    "devices": null,
+    "users": null,
+    "priceCents": null,
+    "priceBasis": null,
+    "listPriceCents": null,
+    "grossPriceCents": null,
+    "vatClass": "unknown",
+    "currency": "EUR",
+    "availability": {
+      "status": "unknown",
+      "quantity": null,
+      "text": "Publisher reference listing. Supply and pricing from LicenseHub have not been confirmed.",
+      "delivery": null
+    },
+    "images": [],
+    "relations": {
+      "related": [
+        "jb-pycharm",
+        "jb-intellij-idea-ultimate"
+      ],
+      "recommended": [],
+      "bundles": [],
+      "upgrades": [
+        "jb-all-products-pack"
+      ]
+    },
+    "featured": false,
+    "badges": [],
+    "source": {
+      "name": "JetBrains product pages",
+      "id": null,
+      "url": "https://www.jetbrains.com/datagrip/",
+      "importedAt": "2026-10-26T00:00:00.000Z"
+    },
+    "provenance": {
+      "identity": {
+        "source": "JetBrains product pages",
+        "url": "https://www.jetbrains.com/datagrip/",
+        "verified": false,
+        "checkedAt": null,
+        "note": "Product identity only (which edition / upgrade / bundle exists). Not a supplier, price or stock source."
+      },
+      "commercial": {
+        "source": null,
+        "url": null,
+        "verified": false,
+        "checkedAt": null,
+        "note": "None. No LicenseHub price, stock, supplier, SKU or delivery terms exist for this record."
+      },
+      "images": {
+        "source": null,
+        "url": null,
+        "verified": false,
+        "checkedAt": null,
+        "note": "No authorised image. The storefront draws category artwork."
+      }
+    }
+  },
+  {
+    "id": "jb-all-products-pack",
+    "familyId": "jb-all-products-pack",
+    "slug": "jetbrains-all-products-pack",
+    "slugAliases": [],
+    "sku": null,
+    "name": "JetBrains All Products Pack",
+    "variantLabel": null,
+    "publisher": "jetbrains",
+    "category": "developer-tools",
+    "subcategory": "bundles",
+    "platforms": [
+      "Windows",
+      "macOS",
+      "Linux"
+    ],
+    "architecture": null,
+    "edition": null,
+    "kind": "licence",
+    "shortDescription": "One subscription covering JetBrains' IDEs and .NET and language tools.",
+    "description": "The All Products Pack is a single JetBrains subscription that covers the company's desktop IDEs, such as IntelliJ IDEA Ultimate, PyCharm, WebStorm, Rider, GoLand and CLion, plus tools like DataGrip and the .NET tools. The exact contents are defined by JetBrains. JetBrains subscriptions include a perpetual fallback licence for the version available when the subscription started, under JetBrains' published terms.",
+    "features": [
+      "IntelliJ IDEA Ultimate, PyCharm, WebStorm and more",
+      "Rider, GoLand, CLion, DataGrip and others",
+      "One subscription for the whole range"
+    ],
+    "included": [],
+    "requirements": {
+      "general": [],
+      "minimum": [],
+      "recommended": []
+    },
+    "activation": null,
+    "licenceType": "subscription",
+    "termMonths": null,
+    "region": null,
+    "regionNote": null,
+    "devices": null,
+    "users": null,
+    "priceCents": null,
+    "priceBasis": null,
+    "listPriceCents": null,
+    "grossPriceCents": null,
+    "vatClass": "unknown",
+    "currency": "EUR",
+    "availability": {
+      "status": "unknown",
+      "quantity": null,
+      "text": "Publisher reference listing. Supply and pricing from LicenseHub have not been confirmed.",
+      "delivery": null
+    },
+    "images": [],
+    "relations": {
+      "related": [
+        "jb-intellij-idea-ultimate"
+      ],
+      "recommended": [],
+      "bundles": [
+        "jb-intellij-idea-ultimate",
+        "jb-pycharm",
+        "jb-webstorm",
+        "jb-rider",
+        "jb-goland",
+        "jb-clion",
+        "jb-phpstorm",
+        "jb-rubymine",
+        "jb-rustrover",
+        "jb-datagrip"
+      ],
+      "upgrades": []
+    },
+    "featured": true,
+    "badges": [],
+    "source": {
+      "name": "JetBrains product pages",
+      "id": null,
+      "url": "https://www.jetbrains.com/all/",
+      "importedAt": "2026-10-26T00:00:00.000Z"
+    },
+    "provenance": {
+      "identity": {
+        "source": "JetBrains product pages",
+        "url": "https://www.jetbrains.com/all/",
+        "verified": false,
+        "checkedAt": null,
+        "note": "Product identity only (which edition / upgrade / bundle exists). Not a supplier, price or stock source."
+      },
+      "commercial": {
+        "source": null,
+        "url": null,
+        "verified": false,
+        "checkedAt": null,
+        "note": "None. No LicenseHub price, stock, supplier, SKU or delivery terms exist for this record."
+      },
+      "images": {
+        "source": null,
+        "url": null,
+        "verified": false,
+        "checkedAt": null,
+        "note": "No authorised image. The storefront draws category artwork."
+      }
+    }
+  }
+]

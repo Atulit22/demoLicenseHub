@@ -1,6 +1,7 @@
-// SAMPLE product detail copy, keyed by product slug. Placeholder content for the demo;
-// replaced together with sample-catalogue.ts when the client catalogue is loaded.
-// Operating systems are described generically on purpose (no third-party trademarks).
+// TEMPORARY DEVELOPMENT DATA. The per-category "included" and "requirements" below are generic
+// boilerplate, not product facts. sample-adapter.ts copies them onto each sample product so the
+// storefront reads them from the product; they are not a source of truth and must not be reused
+// for a real catalogue. Operating systems are described generically on purpose.
 
 export const featuresBySlug: Record<string, string[]> = {
   "demosoft-office-suite": ["Word processor with style and grammar hints", "Spreadsheet with pivot tables and charts", "Presentation designer with reusable templates", "Opens and saves common document formats"],

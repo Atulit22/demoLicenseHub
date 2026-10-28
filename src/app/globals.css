@@ -26,7 +26,7 @@
   --on-dark-muted: #cbd5e1;
 
   /*
-   * TresBizz brand spectrum, one continuous run: orange → ember → magenta → deep channel → blue.
+   * LicenseHub brand spectrum, one continuous run: orange → ember → magenta → deep channel → blue.
    * Orange is the commerce/action colour, blue the link/trust colour; the rest are supporting accents.
    */
   --tb-orange: #f29400;
@@ -41,6 +41,10 @@
   --action-hover: #dd8600;
   --on-action: #111827;
   --action-ink: #a85f00;
+  /* "Add" pill on the home shelf: cream fill, dark-orange text (>= 4.5:1), the same in both themes. */
+  --add-bg: #f9ebd0;
+  --add-bg-hover: #f4dcae;
+  --add-ink: #8f5000;
   /* link / trust (blue) */
   --brand-trust-blue: var(--tb-blue);
   --brand-trust-blue-hover: #0068ad;
@@ -59,6 +63,9 @@
   --cat-utilities: #b45309;
   --cat-business: #15803d;
   --cat-education: #c2410c;
+  --cat-operating-systems: #1d4ed8;
+  --cat-windows: #1d4ed8;
+  --cat-design-engineering: #0e7490;
   --accent: var(--brand-trust-blue);
 
   /* semantic: status colours are never replaced by brand colours */
@@ -135,6 +142,9 @@
   --color-action-hover: var(--action-hover);
   --color-on-action: var(--on-action);
   --color-action-ink: var(--action-ink);
+  --color-add: var(--add-bg);
+  --color-add-hover: var(--add-bg-hover);
+  --color-add-ink: var(--add-ink);
   --color-action-soft: color-mix(in srgb, var(--action) 16%, var(--store-surface));
   --color-dark: var(--dark-surface);
   --color-dark-strip: var(--dark-strip);
@@ -158,6 +168,9 @@
   --color-cat-utilities: var(--cat-utilities);
   --color-cat-business: var(--cat-business);
   --color-cat-education: var(--cat-education);
+  --color-cat-operating-systems: var(--cat-operating-systems);
+  --color-cat-windows: var(--cat-windows);
+  --color-cat-design-engineering: var(--cat-design-engineering);
 
   --color-success: var(--success);
   --color-success-soft: var(--success-soft);
@@ -210,6 +223,9 @@
   [data-cat="design-creative"] { --accent: var(--cat-design-creative); --visual-from: #fff0e4; --visual-to: #f8c3da; --visual-line: rgb(190 24 93 / 0.12); }
   [data-cat="utilities"] { --accent: var(--cat-utilities); --visual-from: #fff6e3; --visual-to: #f8d9a0; --visual-line: rgb(180 83 9 / 0.14); }
   [data-cat="business"] { --accent: var(--cat-business); --visual-from: #eaf7ee; --visual-to: #bfe5cb; --visual-line: rgb(21 128 61 / 0.14); }
+  [data-cat="windows"] { --accent: var(--cat-windows); --visual-from: #e8f0fe; --visual-to: #b6cdf8; --visual-line: rgb(29 78 216 / 0.14); }
+  [data-cat="operating-systems"] { --accent: var(--cat-operating-systems); --visual-from: #e8f0fe; --visual-to: #b6cdf8; --visual-line: rgb(29 78 216 / 0.14); }
+  [data-cat="design-engineering"] { --accent: var(--cat-design-engineering); --visual-from: #e3f5f9; --visual-to: #a8dbe6; --visual-line: rgb(14 116 144 / 0.14); }
   [data-cat="education"] { --accent: var(--cat-education); --visual-from: #fff0e8; --visual-to: #f9ccb0; --visual-line: rgb(194 65 12 / 0.13); }
 
   /* Very subtle grid for section backgrounds. */
@@ -250,7 +266,7 @@
     background-size: 20px 20px;
   }
 
-  /* The TresBizz spectrum is a brand accent only: thin rules, the wordmark, small markers. */
+  /* The LicenseHub spectrum is a brand accent only: thin rules, the wordmark, small markers. */
   .brand-gradient-bg,
   .header-gradient-bg {
     background: var(--tb-spectrum);
@@ -263,7 +279,15 @@
   }
 }
 
+/* Home shelf: the product row eases in when the tab changes. */
+@keyframes shelf-in {
+  from { opacity: 0; transform: translateY(4px); }
+  to { opacity: 1; transform: none; }
+}
+.shelf-in { animation: shelf-in 180ms ease-out; }
+
 @media (prefers-reduced-motion: reduce) {
+  .shelf-in { animation: none; }
   *,
   *::before,
   *::after {

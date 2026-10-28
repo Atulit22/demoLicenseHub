@@ -1,0 +1,151 @@
+// Shared plumbing for the commerce API routes. Server-only; no framework imports, so handlers are plain
+// `(Request) => Promise<Response>` functions that tests call directly.
+//
+// Every route runs the same gates, in this order:
+//   1. request shape     JSON content type and a size cap (mutating methods)
+//   2. origin            state-changing requests must come from NEXT_PUBLIC_SITE_URL (CSRF defence, in
+//                        addition to the SameSite attribute on the session cookies)
+//   3. authentication    the session comes from a server-validated cookie (auth/authenticate.ts); routes that
+//                        need a customer or admin refuse anonymous callers (401)
+//   4. authorization     wrong identity class or missing permission -> 403 (auth/authorization.ts); this runs
+//                        BEFORE the body is read, so a caller who may not use a route learns nothing from it
+//   5. validation        strict body parsing; server-owned fields (price, total, tax, status...) are rejected
+//   6. commerce switch   503 `commerce_disabled` unless config.enabled (see config.ts). Account routes (sign-in,
+//                        profile, addresses, admin) set `commerce: "open"`: they are not commerce
+//   7. the operation     runs against the repositories; failures are mapped to a stable error code and
+//                        never leak SQL, Prisma messages, stack traces or secrets (see errors.ts)
+//
+// Rate limiting is intentionally not implemented here (a later phase); docs/AUTHENTICATION.md lists where it
+// is required.
+
+import { authenticateRequest } from "../auth/authenticate";
+import { authorize, type AuthLevel } from "../auth/authorization";
+import { defaultEmailSender, type EmailSender } from "../auth/email";
+import type { Audience, Permission, Session } from "../auth/types";
+import { loadConfig, type CommerceConfig } from "./config";
+import { fail, ok, type Result } from "./validation";
+import { errorResponse } from "./errors";
+import type { PrismaClient } from "../db/prisma";
+
+export type { AuthLevel } from "../auth/authorization";
+export type { Session } from "../auth/types";
+
+export function jsonError(status: number, code: string, message?: string, details?: string[]): Response {
+  return Response.json({ error: { code, ...(message ? { message } : {}), ...(details ? { details } : {}) } }, { status, headers: { "Cache-Control": "no-store" } });
+}
+
+export function jsonOk(body: unknown, status = 200, cookies: readonly string[] = []): Response {
+  const headers = new Headers({ "Cache-Control": "no-store" });
+  for (const c of cookies) headers.append("Set-Cookie", c);
+  return Response.json(body, { status, headers });
+}
+
+const MAX_BODY_BYTES = 16 * 1024;
+
+export async function readJson(request: Request): Promise<Result<unknown>> {
+  const type = request.headers.get("content-type") ?? "";
+  if (!/^application\/json(\s*;|$)/i.test(type)) return fail("content-type must be application/json");
+  const text = await request.text();
+  if (new TextEncoder().encode(text).length > MAX_BODY_BYTES) return fail("body is too large");
+  try {
+    return ok(JSON.parse(text));
+  } catch {
+    return fail("body is not valid JSON");
+  }
+}
+
+/** True when the request's Origin is the site's own. A missing Origin on a mutating request is refused. */
+export function originAllowed(request: Request, config: CommerceConfig): boolean {
+  const origin = request.headers.get("origin");
+  if (!origin || !config.siteUrl) return false;
+  try {
+    return new URL(origin).origin === new URL(config.siteUrl).origin;
+  } catch {
+    return false;
+  }
+}
+
+type Env = Record<string, string | undefined>;
+
+/** Everything a handler needs from outside, injectable so tests run the real handlers against a test database. */
+export interface ApiDeps {
+  env: Env;
+  /** Overridable in tests. The default validates the session cookie against the database. */
+  authenticate?: (request: Request, audience: Audience) => Promise<Session | null>;
+  email: EmailSender;
+  db: () => Promise<PrismaClient>;
+  now: () => Date;
+}
+
+export function defaultDeps(): ApiDeps {
+  return {
+    env: process.env,
+    email: defaultEmailSender(),
+    db: async () => (await import("../db/prisma")).getDb(),
+    now: () => new Date(),
+  };
+}
+
+export interface RouteContext<T> {
+  request: Request;
+  config: CommerceConfig;
+  email: EmailSender;
+  session: Session | null;
+  input: T;
+  db: PrismaClient;
+  now: Date;
+  params: Record<string, string>;
+}
+
+export interface RouteSpec<T> {
+  method: "GET" | "POST" | "PATCH" | "DELETE";
+  auth: AuthLevel;
+  /** For admin routes: the permission the administrator's role must hold (auth/permissions.ts). */
+  permission?: Permission;
+  /** "open" = not a commerce operation, so the commerce switch does not apply (accounts, admin, sign-in). Default: gated. */
+  commerce?: "gated" | "open";
+  /** Strict body parser for mutating routes. */
+  parse?: (body: unknown) => Result<T>;
+  /** The operation, reached only when every gate passes. */
+  run?: (ctx: RouteContext<T>) => Promise<Response>;
+}
+
+export type Handler = (request: Request, ctx?: { params: Promise<Record<string, string | string[]>> }) => Promise<Response>;
+
+/** Catch-all segments arrive as arrays; a handler sees them joined with "/". */
+const flattenParams = (p: Record<string, string | string[]>): Record<string, string> => Object.fromEntries(Object.entries(p).map(([k, v]) => [k, Array.isArray(v) ? v.join("/") : v]));
+
+export function route<T = undefined>(spec: RouteSpec<T>, deps: Partial<ApiDeps> = {}): Handler {
+  const resolved = (): ApiDeps => ({ ...defaultDeps(), ...deps });
+  return async (request, ctx) => {
+    const d = resolved();
+    const config = loadConfig(d.env);
+    if (request.method !== spec.method) return jsonError(405, "method_not_allowed");
+    const mutating = spec.method !== "GET";
+
+    if (mutating && !originAllowed(request, config)) return jsonError(403, "origin_not_allowed");
+
+    // 3-4. authentication, then authorization, both before the body is touched
+    const authenticate = d.authenticate ?? ((req, audience) => authenticateRequest(req, audience, { db: d.db, now: d.now, secureCookies: config.secureCookies }));
+    const session = await authenticate(request, spec.auth === "admin" ? "admin" : "customer"); // for auth "none" this is optional: lets a signed-in customer use their own cart
+    const verdict = authorize(session, spec);
+    if (!verdict.ok) return jsonError(verdict.status, verdict.code, verdict.status === 401 ? "Sign in to continue." : "You do not have permission to perform this action.");
+
+    let input = undefined as T;
+    if (mutating && spec.parse) {
+      const body = await readJson(request);
+      if (!body.ok) return jsonError(400, "invalid_request", undefined, body.errors);
+      const parsed = spec.parse(body.value);
+      if (!parsed.ok) return jsonError(400, "invalid_request", undefined, parsed.errors);
+      input = parsed.value;
+    }
+
+    if (spec.commerce !== "open" && !config.enabled) return jsonError(503, "commerce_disabled", "Ordering is not open.");
+    if (!spec.run) return jsonError(501, "not_implemented", "This operation is not available.");
+    try {
+      return await spec.run({ request, config, email: d.email, session, input, db: await d.db(), now: d.now(), params: ctx?.params ? flattenParams(await ctx.params) : {} });
+    } catch (e) {
+      return errorResponse(e, `${spec.method} ${new URL(request.url).pathname}`);
+    }
+  };
+}

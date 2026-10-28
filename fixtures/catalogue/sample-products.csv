@@ -1,0 +1,4 @@
+Product Name;Publisher;Category;Subcategory;Price;Original Price;Currency;Licence Duration;Devices;Region;Image URL;Description;Product URL
+TEST FIXTURE Vault Backup;Test Fixture Cloud;Fixture Storage;Fixture Backup;"1.234,56 EUR";;;1 year;5 devices;Europe;https://example.test/img/fixture-vault.png;"TEST FIXTURE; description with ""quotes"" and a semicolon";https://example.test/products/fixture-vault
+TEST FIXTURE Vault Backup Lite;Test Fixture Cloud;Fixture Storage;Fixture Backup;19.9;29.9;EUR;12 months;1 device;EU;;;https://example.test/products/fixture-vault-lite
+TEST FIXTURE Broken Price Tool;Test Fixture Cloud;Fixture Storage;;not a price;;EUR;Lifetime;1;Worldwide;;Row with an unreadable price: must be rejected.;https://example.test/products/fixture-broken

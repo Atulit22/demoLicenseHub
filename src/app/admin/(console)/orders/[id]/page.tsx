@@ -1,0 +1,142 @@
+import Link from "next/link";
+import { notFound } from "next/navigation";
+import { Suspense } from "react";
+import { EmptyState, KV, Mono, Notice, PageHead, Panel, StatusBadge, Td, TableSkeleton, TableWrap, Th, tableClass, trClass } from "@/components/admin/ui";
+import { formatBps, formatDateTime, formatMoney, humanize } from "@/lib/admin/format";
+import { can } from "@/server/admin/pageAuth";
+import * as q from "@/server/admin/queries";
+import { guard, idOf, type IdParams } from "../../_lib/guard";
+
+export const metadata = { title: "Order" };
+
+export default function OrderPage({ params }: { params: IdParams }) {
+  return (
+    <Suspense fallback={<TableSkeleton rows={6} label="Loading the order" />}>
+      <Content params={params} />
+    </Suspense>
+  );
+}
+
+/** An address snapshot stored on the order. Read defensively: it is JSON written long ago and must never break the page. */
+function Address({ value }: { value: unknown }) {
+  if (!value || typeof value !== "object") return <span className="text-fg-subtle">None</span>;
+  const a = value as Record<string, unknown>;
+  const s = (k: string) => (typeof a[k] === "string" && a[k] ? (a[k] as string) : null);
+  const lines = [s("name"), s("company"), s("line1"), s("line2"), [s("postalCode"), s("city")].filter(Boolean).join(" ") || null, s("region"), s("countryCode"), s("vatId") ? `VAT ID ${s("vatId")}` : null].filter(Boolean);
+  return <address className="not-italic leading-relaxed">{lines.map((l) => <span key={l} className="block">{l}</span>)}</address>;
+}
+
+async function Content({ params }: { params: IdParams }) {
+  const id = await idOf(params);
+  return guard("orders:read", async (ctx) => {
+    const o = await q.orderDetail(ctx, id);
+    if (!o) notFound();
+    const canPayments = can(ctx, "payments:read");
+    const canLicences = can(ctx, "licences:read");
+    return (
+      <>
+        <PageHead
+          back={{ href: "/admin/orders", label: "Orders" }}
+          title={`Order ${o.orderNumber}`}
+          description={<span className="flex flex-wrap items-center gap-1.5"><StatusBadge value={o.status} /><StatusBadge value={o.paymentStatus} label={`Payment: ${humanize(o.paymentStatus)}`} /><StatusBadge value={o.fulfilmentStatus} label={`Fulfilment: ${humanize(o.fulfilmentStatus)}`} /></span>}
+        />
+        <div className="mb-4">
+          <Notice tone="info">This is the order as it was sold. Line items, prices, tax and addresses are copies taken at order time, so they do not change when the catalogue does. This screen has no way to edit them.</Notice>
+        </div>
+        <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_22rem]">
+          <div className="space-y-4">
+            <Panel title="Line items" flush>
+              <TableWrap label="Order line items">
+                <table className={tableClass}>
+                  <thead>
+                    <tr><Th>Product (as sold)</Th><Th>SKU</Th><Th align="right">Qty</Th><Th align="right">Unit price</Th><Th align="right">Tax rate</Th><Th align="right">Tax</Th><Th align="right">Line total</Th>{canLicences && <Th align="right">Licences</Th>}</tr>
+                  </thead>
+                  <tbody>
+                    {o.items.map((i) => (
+                      <tr key={i.id} className={trClass}>
+                        <Td>{i.productName}{i.variantLabel && <span className="text-fg-muted"> · {i.variantLabel}</span>}<div className="text-xs text-fg-muted">{i.publisherName}</div></Td>
+                        <Td mono>{i.sku ?? <span className="font-sans text-fg-subtle">None</span>}</Td>
+                        <Td align="right">{i.quantity}</Td>
+                        <Td align="right">{formatMoney(i.unitPriceCents, o.currency)}</Td>
+                        <Td align="right">{formatBps(i.taxRateBps)}</Td>
+                        <Td align="right">{formatMoney(i.taxCents, o.currency)}</Td>
+                        <Td align="right">{formatMoney(i.totalCents, o.currency)}</Td>
+                        {canLicences && <Td align="right">{i.licencesAssigned}</Td>}
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </TableWrap>
+              <dl className="ml-auto grid max-w-xs gap-1 border-t border-line px-4 py-3 text-[13px]">
+                <div className="flex justify-between"><dt className="text-fg-muted">Subtotal</dt><dd className="tabular-nums">{formatMoney(o.subtotalCents, o.currency)}</dd></div>
+                {o.discountCents > 0 && <div className="flex justify-between"><dt className="text-fg-muted">Discount</dt><dd className="tabular-nums">−{formatMoney(o.discountCents, o.currency)}</dd></div>}
+                <div className="flex justify-between"><dt className="text-fg-muted">Tax <span className="text-[11px]">({o.taxBasis})</span></dt><dd className="tabular-nums">{formatMoney(o.taxCents, o.currency)}</dd></div>
+                <div className="flex justify-between border-t border-line pt-1 font-semibold"><dt>Total</dt><dd className="tabular-nums">{formatMoney(o.totalCents, o.currency)}</dd></div>
+              </dl>
+            </Panel>
+
+            <Panel title="Status history" flush>
+              {o.events.length === 0 ? (
+                <EmptyState title="No status events" />
+              ) : (
+                <TableWrap label="Order status history">
+                  <table className={tableClass}>
+                    <thead><tr><Th>When</Th><Th>From</Th><Th>To</Th><Th>By</Th><Th>Reason</Th></tr></thead>
+                    <tbody>
+                      {o.events.map((e) => (
+                        <tr key={`${e.createdAt.toISOString()}-${e.toStatus}`} className={trClass}>
+                          <Td className="whitespace-nowrap text-fg-muted">{formatDateTime(e.createdAt)}</Td>
+                          <Td>{e.fromStatus ? <StatusBadge value={e.fromStatus} /> : "—"}</Td>
+                          <Td><StatusBadge value={e.toStatus} /></Td>
+                          <Td>{e.actor}</Td>
+                          <Td>{e.reason ?? "—"}</Td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </TableWrap>
+              )}
+            </Panel>
+
+            {canPayments && (
+              <Panel title="Payments" flush>
+                {o.payments.length === 0 ? (
+                  <EmptyState title="No payment attempts" />
+                ) : (
+                  <TableWrap label="Payments for this order">
+                    <table className={tableClass}>
+                      <thead><tr><Th>Created</Th><Th>Provider</Th><Th>Reference</Th><Th align="right">Amount</Th><Th>Status</Th></tr></thead>
+                      <tbody>
+                        {o.payments.map((p) => (
+                          <tr key={p.id} className={trClass}>
+                            <Td className="whitespace-nowrap text-fg-muted">{formatDateTime(p.createdAt)}</Td>
+                            <Td>{p.provider}</Td>
+                            <Td mono>{p.providerPaymentId ?? "—"}</Td>
+                            <Td align="right">{formatMoney(p.amountCents, p.currency)}</Td>
+                            <Td><StatusBadge value={p.status} />{p.failureCode && <span className="ml-1 text-xs text-fg-muted">{p.failureCode}</span>}</Td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </TableWrap>
+                )}
+              </Panel>
+            )}
+          </div>
+
+          <div className="space-y-4">
+            <Panel title="Customer">
+              <KV columns={1} items={[{ label: "Account", value: <Link href={`/admin/customers/${o.customer.id}`} className="text-primary hover:underline">{o.customer.email}</Link> }, { label: "Name", value: o.customer.name ?? "—" }]} />
+              <p className="mt-2 text-xs text-fg-muted">The current account. The addresses below are the copies this order used.</p>
+            </Panel>
+            <Panel title="Billing address (as at order time)"><Address value={o.billingAddress} /></Panel>
+            <Panel title="Shipping address (as at order time)"><Address value={o.shippingAddress} /></Panel>
+            <Panel title="Order">
+              <KV columns={1} items={[{ label: "Order number", value: <Mono>{o.orderNumber}</Mono> }, { label: "Placed", value: o.placedAt ? formatDateTime(o.placedAt) : "Not placed" }, { label: "Created", value: formatDateTime(o.createdAt) }, { label: "Currency", value: o.currency }]} />
+            </Panel>
+          </div>
+        </div>
+      </>
+    );
+  });
+}

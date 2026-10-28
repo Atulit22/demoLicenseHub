@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { useId, type ReactNode } from "react";
 
 // Generic software-box packaging, drawn locally as SVG. One colourway and glyph per catalogue category;
 // the publisher's name is printed on the box. Nothing depicts a real product or brand.
@@ -70,6 +70,9 @@ const STYLES: Record<string, Style> = {
   "developer-tools": { from: "#5b6b86", to: "#1f2638", glyph: code },
   "backup-storage": { from: "#27a8e8", to: "#0a4f8a", glyph: cloud },
   "design-creative": { from: "#c0348a", to: "#5a1a6e", glyph: palette },
+  "operating-systems": { from: "#2f78e8", to: "#12307a", glyph: grid },
+  windows: { from: "#2f78e8", to: "#12307a", glyph: grid },
+  "design-engineering": { from: "#2a8fa8", to: "#0f4258", glyph: gear },
   utilities: { from: "#f29400", to: "#c05c42", glyph: gear },
   business: { from: "#2fb06a", to: "#136640", glyph: bars },
   education: { from: "#e8742f", to: "#a63a22", glyph: book },
@@ -82,7 +85,7 @@ const BOX = { x: 22, y: 36, w: 128, h: 180, dx: 30, dy: 20 };
 export function ProductBoxArt({ category, publisher, className }: { category: string; publisher: string; className?: string }) {
   const s = STYLES[category] ?? FALLBACK;
   const { x, y, w, h, dx, dy } = BOX;
-  const id = `box-${category}`;
+  const id = `box-${useId().replace(/:/g, "")}`;
   return (
     <svg viewBox="0 0 210 250" className={className} aria-hidden>
       <defs>
@@ -103,9 +106,45 @@ export function ProductBoxArt({ category, publisher, className }: { category: st
         {publisher}
       </text>
       <rect x={x + 16} y={y + 38} width="54" height="4" rx="2" fill="#fff" opacity=".45" />
+      <LicenseHubMark x={x + w - 12} y={y + 10} id={id} />
       {s.glyph(x + w / 2, y + 108)}
       <rect x={x} y={y + h - 22} width={w} height="22" fill="#000" opacity=".22" />
       <rect x={x + 16} y={y + h - 13} width="46" height="4" rx="2" fill="#fff" opacity=".7" />
     </svg>
+  );
+}
+
+/**
+ * The LicenseHub logo as printed on the box: the same mark as the site header (rounded #3d5184 square, the Lucide
+ * "key-round" glyph, the brand spectrum along its foot) with the wordmark under it. Drawn inside the box SVG, so it
+ * sits on the front face in the box's own coordinates. `x` is the right edge, `y` the top. It stays smaller than the
+ * publisher name, and clear of it on the left.
+ */
+function LicenseHubMark({ x, y, id }: { x: number; y: number; id: string }) {
+  const S = 16;
+  const left = x - S;
+  const spectrum = `${id}-spectrum`;
+  return (
+    <g aria-hidden opacity=".92">
+      <defs>
+        <linearGradient id={spectrum} x1="0" y1="0" x2="1" y2="0">
+          <stop offset="0" stopColor="#f29400" />
+          <stop offset=".25" stopColor="#c05c42" />
+          <stop offset=".5" stopColor="#8a2992" />
+          <stop offset=".75" stopColor="#3d5184" />
+          <stop offset="1" stopColor="#0078c6" />
+        </linearGradient>
+      </defs>
+      <rect x={left} y={y} width={S} height={S} rx="3" fill="#3d5184" />
+      <rect x={left} y={y} width={S} height={S} rx="3" fill="none" stroke="#fff" strokeOpacity=".55" strokeWidth=".6" />
+      <g transform={`translate(${left + 2.5} ${y + 2}) scale(${(S - 5) / 24})`} fill="none" stroke="#fff" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+        <path d="M2.586 17.414A2 2 0 0 0 2 18.828V21a1 1 0 0 0 1 1h3a1 1 0 0 0 1-1v-1a1 1 0 0 1 1-1h1a1 1 0 0 0 1-1v-1a1 1 0 0 1 1-1h.172a2 2 0 0 0 1.414-.586l.814-.814a6.5 6.5 0 1 0-4-4z" />
+        <circle cx="16.5" cy="7.5" r=".5" fill="#fff" />
+      </g>
+      <rect x={left + 1} y={y + S - 1.4} width={S - 2} height="1.4" fill={`url(#${spectrum})`} />
+      <text x={x} y={y + S + 8} textAnchor="end" fontSize="6.5" fontWeight="700" fill="#fff" fontFamily="var(--font-plex-sans), sans-serif">
+        License<tspan fill="#ffc266">Hub</tspan>
+      </text>
+    </g>
   );
 }

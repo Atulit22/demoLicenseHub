@@ -3,23 +3,24 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, useSyncExternalStore, type ReactNode } from "react";
 import { basketStore } from "@/lib/basket/browserStore";
 import { priceBasket, type BasketLine } from "@/lib/basket/pricing";
-import { EMPTY_BASKET, getItemQuantity as quantityIn } from "@/lib/basket/store";
+import { EMPTY_BASKET, getItemCount as countIn, getItemQuantity as quantityIn } from "@/lib/basket/store";
+import { toBasketProduct } from "@/lib/format";
+import { useProductLookup } from "@/lib/useProductLookup";
 import type { BasketProduct } from "@/types/catalogue";
 
 /**
  * React binding for the basket. All rules live in lib/basket; this file only connects them to
- * React (useSyncExternalStore), joins the stored references to catalogue products, and holds the
- * drawer's open/closed UI state. Components talk to useBasket() and never to storage.
+ * React (useSyncExternalStore), resolves the stored product ids to catalogue products through the
+ * server lookup (the browser never holds the whole catalogue), and holds the drawer's open/closed UI state. Components talk to useBasket() and never to storage.
  */
 export interface BasketApi {
-  /** False during server rendering and hydration; true once the stored basket has been read. */
+  /** False during server rendering and hydration, and until the products in the basket have been looked up. */
   ready: boolean;
   lines: BasketLine<BasketProduct>[];
   itemCount: number;
+  /** Excluding VAT. VAT is worked out at checkout, which is a later phase. */
   subtotalCents: number;
-  vatCents: number;
-  totalCents: number;
-  addItem(productId: string): void;
+  addItem(productId: string, quantity?: number): void;
   removeItem(productId: string): void;
   updateQuantity(productId: string, quantity: number): void;
   clearBasket(): void;
@@ -35,16 +36,23 @@ const BasketContext = createContext<BasketApi | null>(null);
 
 const noopSubscribe = () => () => {};
 
-export function BasketProvider({ products, children }: { products: BasketProduct[]; children: ReactNode }) {
-  const catalogue = useMemo(() => new Map(products.map((p) => [p.id, p])), [products]);
+export function BasketProvider({ children }: { children: ReactNode }) {
   const state = useSyncExternalStore(basketStore.subscribe, basketStore.getState, () => EMPTY_BASKET);
-  const ready = useSyncExternalStore(noopSubscribe, () => true, () => false);
+  const hydrated = useSyncExternalStore(noopSubscribe, () => true, () => false);
   const [isOpen, setOpen] = useState(false);
 
-  // Forget products that no longer exist in the catalogue.
+  const ids = useMemo(() => state.items.map((i) => i.productId), [state]);
+  const { products, settled } = useProductLookup(ids);
+  // Only orderable products can sit in the basket: a saved line for something that cannot be ordered
+  // (unpriced, unconfirmed or out of stock) is dropped like an unknown id, never totalled at 0.
+  const catalogue = useMemo(() => new Map<string, BasketProduct>(products.map(toBasketProduct).filter((p) => p.purchasable).map((p) => [p.id, p])), [products]);
+  const ready = hydrated && settled;
+
+  // Forget products the server says no longer exist. Only after a complete answer: a failed or
+  // pending lookup must never empty the basket.
   useEffect(() => {
-    basketStore.prune(new Set(catalogue.keys()));
-  }, [catalogue]);
+    if (settled && ids.length > 0) basketStore.prune(new Set(catalogue.keys()));
+  }, [settled, ids, catalogue]);
 
   const priced = useMemo(() => priceBasket(state, catalogue), [state, catalogue]);
   const openDrawer = useCallback(() => setOpen(true), []);
@@ -54,22 +62,21 @@ export function BasketProvider({ products, children }: { products: BasketProduct
     () => ({
       ready,
       lines: priced.lines,
-      itemCount: priced.itemCount,
+      // Until the lookup finishes, count the stored units so the header badge does not flicker to 0.
+      itemCount: settled ? priced.itemCount : countIn(state),
       subtotalCents: priced.subtotalCents,
-      vatCents: priced.vatCents,
-      totalCents: priced.totalCents,
-      addItem: (id) => basketStore.addItem(id),
+      addItem: (id, quantity) => basketStore.addItem(id, quantity),
       removeItem: (id) => basketStore.removeItem(id),
       updateQuantity: (id, q) => basketStore.updateQuantity(id, q),
       clearBasket: () => basketStore.clearBasket(),
       getItemQuantity: (id) => quantityIn(state, id),
-      getItemCount: () => priced.itemCount,
+      getItemCount: () => (settled ? priced.itemCount : countIn(state)),
       getSubtotal: () => priced.subtotalCents,
       isOpen,
       openDrawer,
       closeDrawer,
     }),
-    [ready, priced, state, isOpen, openDrawer, closeDrawer],
+    [ready, settled, priced, state, isOpen, openDrawer, closeDrawer],
   );
 
   return <BasketContext.Provider value={api}>{children}</BasketContext.Provider>;

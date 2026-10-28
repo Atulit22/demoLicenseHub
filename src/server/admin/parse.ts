@@ -1,0 +1,364 @@
+// Strict parsers for admin request bodies and list filters. Unknown keys are refused by name (a client that sends
+// `price`, `origin`, `role` or `total` to an endpoint that does not take it gets an error, not a silent drop), values
+// are bounded, and nothing returned by a parser contains a field the server owns.
+
+import { PRODUCT_STATUSES, CATALOGUE_ORIGINS, ORDER_STATUSES, PAYMENT_STATUSES, FULFILMENT_STATUSES, LICENCE_STATUSES, type ProductStatus } from "../commerce/status";
+import { isId, isRecord, ok, fail, unknownKeys, type Result } from "../commerce/validation";
+import type { Availability, PriceState } from "../commerce/variant";
+import type { MappingStatus, SupplierType } from "../commerce/supplier";
+import { isCents, isCurrency } from "../commerce/money";
+import { MAX_PRICE_CENTS, parsePriceInput, type PriceInput } from "./rules";
+import { dateParam, idParam, one, oneOf, parsePage, searchText, sortDir, type SearchInput } from "./paging";
+import type { ProductFilter, ProductPatch, ProductSort } from "../repositories/adminCatalogue";
+import { PRODUCT_SORTS } from "../repositories/adminCatalogue";
+import type { OrderFilter } from "../repositories/adminCommerce";
+
+// ---------- small building blocks ----------
+
+const SLUG_RE = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
+const SKU_RE = /^[A-Za-z0-9][A-Za-z0-9._\-/]{0,63}$/;
+const NO_CONTROL = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/;
+
+type Errors = string[];
+
+function text(body: Record<string, unknown>, key: string, errors: Errors, o: { min?: number; max: number; required?: boolean }): string | undefined {
+  const v = body[key];
+  if (v === undefined) {
+    if (o.required) errors.push(`${key} is required`);
+    return undefined;
+  }
+  if (typeof v !== "string") {
+    errors.push(`${key} must be text`);
+    return undefined;
+  }
+  const s = v.normalize("NFC").trim();
+  if (s.length < (o.min ?? 1) || s.length > o.max || NO_CONTROL.test(s)) {
+    errors.push(`${key} must be ${o.min ?? 1} to ${o.max} characters`);
+    return undefined;
+  }
+  return s;
+}
+
+/** Optional text where null or an empty string means "none". Undefined means "not provided". */
+function nullableText(body: Record<string, unknown>, key: string, errors: Errors, max: number): string | null | undefined {
+  const v = body[key];
+  if (v === undefined) return undefined;
+  if (v === null || v === "") return null;
+  return text(body, key, errors, { max, required: true }) ?? undefined;
+}
+
+function slug(body: Record<string, unknown>, errors: Errors): string | undefined {
+  const s = text(body, "slug", errors, { min: 2, max: 80, required: true });
+  if (s !== undefined && !SLUG_RE.test(s)) {
+    errors.push("slug may only contain lower-case letters, digits and single hyphens");
+    return undefined;
+  }
+  return s;
+}
+
+function id(body: Record<string, unknown>, key: string, errors: Errors, required: boolean): string | undefined {
+  const v = body[key];
+  if (v === undefined) {
+    if (required) errors.push(`${key} is required`);
+    return undefined;
+  }
+  if (!isId(v)) {
+    errors.push(`${key} is not a valid id`);
+    return undefined;
+  }
+  return v;
+}
+
+const oneOfValue = <T extends string>(v: unknown, allowed: readonly T[]): v is T => typeof v === "string" && (allowed as readonly string[]).includes(v);
+
+function finish<T extends object>(errors: Errors, value: T, requireChange = false): Result<T> {
+  if (errors.length) return fail(...errors);
+  if (requireChange && Object.values(value).every((v) => v === undefined)) return fail("nothing to change");
+  return ok(value);
+}
+
+const asRecord = (body: unknown): Result<Record<string, unknown>> => (isRecord(body) ? ok(body) : fail("body must be a JSON object"));
+
+// ---------- bodies ----------
+
+export const AVAILABILITIES = ["in_stock", "low_stock", "out_of_stock", "unavailable", "unknown"] as const satisfies readonly Availability[];
+export const SUPPLIER_TYPES = ["publisher", "distributor", "supplier", "internal"] as const satisfies readonly SupplierType[];
+export const MAPPING_STATUSES = ["unmapped", "mapped", "rejected"] as const satisfies readonly MappingStatus[];
+const LICENCE_TYPES = ["subscription", "perpetual", "second_hand"] as const;
+const TAX_CLASSES = ["standard", "reduced", "zero", "exempt", "unknown"] as const;
+export const REGIONS = ["EU", "DACH", "UK", "US", "APAC", "WW"] as const;
+
+export function parseNamed(body: unknown, mode: "create" | "update"): Result<{ slug?: string; name?: string; description?: string | null }> {
+  const r = asRecord(body);
+  if (!r.ok) return r;
+  const b = r.value;
+  const errors = unknownKeys(b, mode === "create" ? ["slug", "name", "description"] : ["name", "description"]);
+  const value = {
+    ...(mode === "create" ? { slug: slug(b, errors) } : {}),
+    name: text(b, "name", errors, { max: 120, required: mode === "create" }),
+    description: nullableText(b, "description", errors, 2000),
+  };
+  if (mode === "create" && errors.length === 0) return ok({ ...value, description: value.description ?? null });
+  return finish(errors, value, mode === "update");
+}
+
+export function parseSubcategory(body: unknown, mode: "create" | "update"): Result<{ categoryId?: string; slug?: string; name?: string }> {
+  const r = asRecord(body);
+  if (!r.ok) return r;
+  const b = r.value;
+  const errors = unknownKeys(b, mode === "create" ? ["categoryId", "slug", "name"] : ["name"]);
+  const value = { ...(mode === "create" ? { categoryId: id(b, "categoryId", errors, true), slug: slug(b, errors) } : {}), name: text(b, "name", errors, { max: 120, required: true }) };
+  return finish(errors, value);
+}
+
+export function parseFamilyUpdate(body: unknown): Result<{ publisherId?: string; categoryId?: string; subcategoryId?: string | null }> {
+  const r = asRecord(body);
+  if (!r.ok) return r;
+  const b = r.value;
+  const errors = unknownKeys(b, ["publisherId", "categoryId", "subcategoryId"]);
+  let subcategoryId: string | null | undefined;
+  if (b.subcategoryId === null) subcategoryId = null;
+  else subcategoryId = id(b, "subcategoryId", errors, false);
+  return finish(errors, { publisherId: id(b, "publisherId", errors, false), categoryId: id(b, "categoryId", errors, false), subcategoryId }, true);
+}
+
+function stringList(b: Record<string, unknown>, key: string, errors: Errors, o: { maxItems: number; maxLength: number }): string[] | undefined {
+  const v = b[key];
+  if (v === undefined) return undefined;
+  if (!Array.isArray(v) || v.length > o.maxItems || v.some((x) => typeof x !== "string" || !x.trim() || x.length > o.maxLength || NO_CONTROL.test(x))) {
+    errors.push(`${key} must be a list of up to ${o.maxItems} non-empty texts of at most ${o.maxLength} characters`);
+    return undefined;
+  }
+  return [...new Set(v.map((x: string) => x.normalize("NFC").trim()))];
+}
+
+function nullableInt(b: Record<string, unknown>, key: string, errors: Errors, max: number): number | null | undefined {
+  const v = b[key];
+  if (v === undefined) return undefined;
+  if (v === null) return null;
+  if (typeof v !== "number" || !Number.isSafeInteger(v) || v < 0 || v > max) {
+    errors.push(`${key} must be a whole number from 0 to ${max}, or empty when not stated`);
+    return undefined;
+  }
+  return v;
+}
+
+/**
+ * The editable fields of a product. Deliberately absent: id, slug, origin, prices, availability, stock, source,
+ * images, supplier links. Those are owned by other workflows (or by the server) and are refused by name here.
+ */
+export function parseProductPatch(body: unknown): Result<ProductPatch> {
+  const r = asRecord(body);
+  if (!r.ok) return r;
+  const b = r.value;
+  const errors = unknownKeys(b, ["name", "variantLabel", "sku", "shortDescription", "description", "features", "platforms", "licenceType", "termMonths", "devices", "devicesUnlimited", "users", "region", "taxClass", "bestSeller", "status"]);
+  const patch: ProductPatch = {};
+  const set = <K extends keyof ProductPatch>(k: K, v: ProductPatch[K] | undefined) => {
+    if (v !== undefined) patch[k] = v;
+  };
+  set("name", text(b, "name", errors, { max: 200 }));
+  set("variantLabel", nullableText(b, "variantLabel", errors, 120));
+  set("shortDescription", nullableText(b, "shortDescription", errors, 500));
+  set("description", nullableText(b, "description", errors, 8000));
+  set("features", stringList(b, "features", errors, { maxItems: 40, maxLength: 300 }));
+  set("platforms", stringList(b, "platforms", errors, { maxItems: 20, maxLength: 60 }));
+  if (b.sku !== undefined) {
+    if (b.sku === null || b.sku === "") patch.sku = null;
+    else if (typeof b.sku === "string" && SKU_RE.test(b.sku.trim())) patch.sku = b.sku.trim();
+    else errors.push("sku may contain letters, digits and . _ - / (up to 64 characters), or be empty when none is assigned");
+  }
+  if (b.licenceType !== undefined) {
+    if (b.licenceType === null) patch.licenceType = null;
+    else if (oneOfValue(b.licenceType, LICENCE_TYPES)) patch.licenceType = b.licenceType;
+    else errors.push("licenceType must be subscription, perpetual, second_hand, or empty when not stated");
+  }
+  if (b.region !== undefined) {
+    if (b.region === null) patch.region = null;
+    else if (oneOfValue(b.region, REGIONS)) patch.region = b.region;
+    else errors.push(`region must be one of ${REGIONS.join(", ")}, or empty when not stated`);
+  }
+  if (b.taxClass !== undefined) {
+    if (oneOfValue(b.taxClass, TAX_CLASSES)) patch.taxClass = b.taxClass;
+    else errors.push(`taxClass must be one of ${TAX_CLASSES.join(", ")}`);
+  }
+  set("termMonths", nullableInt(b, "termMonths", errors, 1200));
+  set("devices", nullableInt(b, "devices", errors, 100_000));
+  set("users", nullableInt(b, "users", errors, 1_000_000));
+  if (b.devicesUnlimited !== undefined) {
+    if (typeof b.devicesUnlimited === "boolean") patch.devicesUnlimited = b.devicesUnlimited;
+    else errors.push("devicesUnlimited must be true or false");
+  }
+  if (patch.devicesUnlimited === true) {
+    if (patch.devices != null) errors.push("devices must be empty when the number of devices is unlimited");
+    patch.devices = null;
+  }
+  if (b.bestSeller !== undefined) {
+    if (typeof b.bestSeller === "boolean") patch.bestSeller = b.bestSeller;
+    else errors.push("bestSeller must be true or false");
+  }
+  if (b.status !== undefined) {
+    if (oneOfValue(b.status, PRODUCT_STATUSES)) patch.status = b.status;
+    else errors.push(`status must be one of ${PRODUCT_STATUSES.join(", ")}`);
+  }
+  return finish(errors, patch, true);
+}
+
+export function parsePrice(body: unknown): Result<PriceInput> {
+  const r = asRecord(body);
+  if (!r.ok) return r;
+  const errors = unknownKeys(r.value, ["currency", "referencePriceCents", "sellingPriceCents", "listPriceCents", "taxInclusive"]);
+  const price = parsePriceInput(r.value);
+  if (!price.ok) errors.push(...price.errors);
+  return errors.length || !price.ok ? fail(...errors) : price;
+}
+
+export function parseAvailability(body: unknown): Result<{ availability: Availability }> {
+  const r = asRecord(body);
+  if (!r.ok) return r;
+  const errors = unknownKeys(r.value, ["availability"]);
+  if (!oneOfValue(r.value.availability, AVAILABILITIES)) errors.push(`availability must be one of ${AVAILABILITIES.join(", ")}`);
+  return errors.length ? fail(...errors) : ok({ availability: r.value.availability as Availability });
+}
+
+export function parseSupplierCreate(body: unknown): Result<{ slug: string; name: string; type: SupplierType }> {
+  const r = asRecord(body);
+  if (!r.ok) return r;
+  const b = r.value;
+  const errors = unknownKeys(b, ["slug", "name", "type"]);
+  const s = slug(b, errors);
+  const name = text(b, "name", errors, { max: 120, required: true });
+  if (!oneOfValue(b.type, SUPPLIER_TYPES)) errors.push(`type must be one of ${SUPPLIER_TYPES.join(", ")}`);
+  return errors.length || !s || !name ? fail(...errors) : ok({ slug: s, name, type: b.type as SupplierType });
+}
+
+export function parseSupplierUpdate(body: unknown): Result<{ name?: string; type?: SupplierType; active?: boolean; agreementConfirmed?: boolean }> {
+  const r = asRecord(body);
+  if (!r.ok) return r;
+  const b = r.value;
+  const errors = unknownKeys(b, ["name", "type", "active", "agreementConfirmed", "attestation"]);
+  const value: { name?: string; type?: SupplierType; active?: boolean; agreementConfirmed?: boolean } = {};
+  const name = text(b, "name", errors, { max: 120 });
+  if (name !== undefined) value.name = name;
+  if (b.type !== undefined) {
+    if (oneOfValue(b.type, SUPPLIER_TYPES)) value.type = b.type;
+    else errors.push(`type must be one of ${SUPPLIER_TYPES.join(", ")}`);
+  }
+  if (b.active !== undefined) {
+    if (typeof b.active === "boolean") value.active = b.active;
+    else errors.push("active must be true or false");
+  }
+  if (b.agreementConfirmed !== undefined) {
+    if (typeof b.agreementConfirmed !== "boolean") errors.push("agreementConfirmed must be true or false");
+    else {
+      value.agreementConfirmed = b.agreementConfirmed;
+      // Saying that a resale agreement exists is an attestation: it has to be made on purpose, in words.
+      if (b.agreementConfirmed && b.attestation !== true) errors.push("confirming an agreement needs attestation: true (you confirm the signed resale agreement is on file)");
+    }
+  }
+  return finish(errors, value, true);
+}
+
+export function parseMappingCreate(body: unknown): Result<{ supplierId: string; supplierSku: string; supplierName: string | null; variantId: string | null; mappingStatus: MappingStatus }> {
+  const r = asRecord(body);
+  if (!r.ok) return r;
+  const b = r.value;
+  const errors = unknownKeys(b, ["supplierId", "supplierSku", "supplierName", "variantId", "mappingStatus"]);
+  const supplierId = id(b, "supplierId", errors, true);
+  const supplierSku = text(b, "supplierSku", errors, { max: 120, required: true });
+  const supplierName = nullableText(b, "supplierName", errors, 200);
+  const variantId = b.variantId === null ? null : id(b, "variantId", errors, false);
+  if (!oneOfValue(b.mappingStatus, MAPPING_STATUSES)) errors.push(`mappingStatus must be one of ${MAPPING_STATUSES.join(", ")}`);
+  if (errors.length || !supplierId || !supplierSku) return fail(...errors);
+  return ok({ supplierId, supplierSku, supplierName: supplierName ?? null, variantId: variantId ?? null, mappingStatus: b.mappingStatus as MappingStatus });
+}
+
+export function parseMappingUpdate(body: unknown): Result<{ supplierName?: string | null; variantId?: string | null; mappingStatus?: MappingStatus }> {
+  const r = asRecord(body);
+  if (!r.ok) return r;
+  const b = r.value;
+  const errors = unknownKeys(b, ["supplierName", "variantId", "mappingStatus"]);
+  const value: { supplierName?: string | null; variantId?: string | null; mappingStatus?: MappingStatus } = {};
+  const supplierName = nullableText(b, "supplierName", errors, 200);
+  if (supplierName !== undefined) value.supplierName = supplierName;
+  if (b.variantId === null) value.variantId = null;
+  else {
+    const v = id(b, "variantId", errors, false);
+    if (v !== undefined) value.variantId = v;
+  }
+  if (b.mappingStatus !== undefined) {
+    if (oneOfValue(b.mappingStatus, MAPPING_STATUSES)) value.mappingStatus = b.mappingStatus;
+    else errors.push(`mappingStatus must be one of ${MAPPING_STATUSES.join(", ")}`);
+  }
+  return finish(errors, value, true);
+}
+
+export function parseCost(body: unknown): Result<{ costCents: number; currency: string }> {
+  const r = asRecord(body);
+  if (!r.ok) return r;
+  const errors = unknownKeys(r.value, ["costCents", "currency"]);
+  if (!isCents(r.value.costCents) || r.value.costCents > MAX_PRICE_CENTS) errors.push(`costCents must be a whole number of cents from 0 to ${MAX_PRICE_CENTS}`);
+  if (!isCurrency(r.value.currency)) errors.push("currency must be a three-letter ISO 4217 code in capitals");
+  return errors.length ? fail(...errors) : ok({ costCents: r.value.costCents as number, currency: r.value.currency as string });
+}
+
+export function parseCustomerStatus(body: unknown): Result<{ status: "active" | "suspended" }> {
+  const r = asRecord(body);
+  if (!r.ok) return r;
+  const errors = unknownKeys(r.value, ["status"]);
+  if (r.value.status !== "active" && r.value.status !== "suspended") errors.push("status must be active or suspended");
+  return errors.length ? fail(...errors) : ok({ status: r.value.status as "active" | "suspended" });
+}
+
+export function parseAdminUserChange(body: unknown): Result<{ role?: "admin" | "super_admin"; status?: "active" | "disabled" }> {
+  const r = asRecord(body);
+  if (!r.ok) return r;
+  const errors = unknownKeys(r.value, ["role", "status"]);
+  const value: { role?: "admin" | "super_admin"; status?: "active" | "disabled" } = {};
+  if (r.value.role !== undefined) {
+    if (r.value.role === "admin" || r.value.role === "super_admin") value.role = r.value.role;
+    else errors.push("role must be admin or super_admin");
+  }
+  if (r.value.status !== undefined) {
+    if (r.value.status === "active" || r.value.status === "disabled") value.status = r.value.status;
+    else errors.push("status must be active or disabled");
+  }
+  return finish(errors, value, true);
+}
+
+// ---------- list filters (query string) ----------
+
+export interface SortSpec<S extends string> {
+  sort: S;
+  dir: "asc" | "desc";
+}
+
+export function productFilter(sp: SearchInput): ProductFilter {
+  return {
+    q: searchText(sp),
+    publisherId: idParam(sp, "publisher"),
+    categoryId: idParam(sp, "category"),
+    subcategoryId: idParam(sp, "subcategory"),
+    familyId: idParam(sp, "family"),
+    status: oneOf(sp, "status", PRODUCT_STATUSES) as ProductStatus | undefined,
+    origin: oneOf(sp, "origin", CATALOGUE_ORIGINS),
+    priceState: oneOf(sp, "price", ["priced", "reference-only", "unpriced"] as const) as PriceState | undefined,
+    availability: oneOf(sp, "availability", AVAILABILITIES),
+  };
+}
+
+export const productSort = (sp: SearchInput): SortSpec<ProductSort> => ({ sort: oneOf(sp, "sort", PRODUCT_SORTS) ?? "name", dir: sortDir(sp, "asc") });
+
+export function orderFilter(sp: SearchInput): OrderFilter {
+  return {
+    q: searchText(sp),
+    status: oneOf(sp, "status", ORDER_STATUSES),
+    paymentStatus: oneOf(sp, "payment", PAYMENT_STATUSES),
+    fulfilmentStatus: oneOf(sp, "fulfilment", FULFILMENT_STATUSES),
+  };
+}
+
+export const licenceStatusParam = (sp: SearchInput) => oneOf(sp, "status", LICENCE_STATUSES);
+export const paymentStatusParam = (sp: SearchInput) => oneOf(sp, "status", PAYMENT_STATUSES);
+
+export const pageOf = parsePage;
+export { dateParam, idParam, one, oneOf, searchText, sortDir };

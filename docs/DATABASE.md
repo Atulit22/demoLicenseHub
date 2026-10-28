@@ -1,0 +1,114 @@
+# Database: create, migrate, seed, reset
+
+PostgreSQL + Prisma 7. The schema is `prisma/schema.prisma`; migrations are in `prisma/migrations`
+(never edit the production schema by hand). The storefront **reads PostgreSQL at runtime** (catalogue pages, search, navigation, product pages), as do the admin and commerce code;
+`data/catalogue/approved` is only the seed/import source (`npm run db:seed`). `npm run db:dev` starts a local database for development.
+
+## Prisma setup
+
+Prisma ORM 7.10.1 with the `pg` driver adapter. The client is generated into `generated/prisma` (git-ignored)
+by `npm run db:generate`, which also runs on `npm install`; the datasource URL is read from `DATABASE_URL` in
+`prisma.config.ts`. Application code uses the single client in `src/server/db/prisma.ts` and only through the
+repositories in `src/server/repositories` (see [PERSISTENCE.md](PERSISTENCE.md)).
+
+## Create a database
+
+Any PostgreSQL 14+ works (a managed service in production). Locally:
+
+```sql
+CREATE DATABASE licensehub_dev;
+```
+
+Copy `.env.example` to `.env` and set (do not commit `.env`):
+
+```
+DATABASE_URL="postgresql://USER:PASSWORD@localhost:5432/licensehub_dev?schema=public"
+```
+
+## Migrations
+
+| Command | Use |
+| --- | --- |
+| `npm run db:migrate` (`prisma migrate deploy`) | apply pending migrations; what CI and production run |
+| `npm run db:migrate:dev` | development only: create a new migration after editing `schema.prisma`, apply it |
+| `npm run db:status` | show applied / pending migrations |
+| `npm run db:generate` | regenerate the Prisma client (also runs on `npm install`) |
+
+Migrations in the repo:
+
+1. `20261026000000_init`: generated from the schema (`prisma migrate diff --from-empty --to-schema ... --script`).
+2. `20261026000100_integrity_checks`: hand-written CHECK constraints and a partial unique index that
+   Prisma's schema language cannot express (price/basis rules, non-negative money, order totals add up,
+   positive quantities, one open cart per customer).
+3. `20261026000200_persistence_support`: additive only. `Order.idempotencyKey` + unique `(customerId, idempotencyKey)`,
+   `LicenceInventory.reservedForOrderItemId` (+ foreign key, index, CHECK that a reservation names its order item
+   and expiry), `Cart(status, expiresAt)` index. Nothing is dropped or rewritten, so it applies to an existing
+   seeded database; manual rollback SQL is in the file's header comment. Never edit an applied migration: add a new one.
+4. `20261027000000_auth_foundation`: administrators, sessions and one-time tokens (`docs/AUTHENTICATION.md`).
+5. `20261028000000_admin_audit`: additive. `AdminAuditLog` (append-only: a trigger refuses UPDATE and DELETE; bounded-text CHECK) and
+   list indexes on `Customer`, `Order`, `Payment` `createdAt` and `LicenceInventory.status`. Starts empty; touches no row.
+   Tested from empty and as an upgrade of a seeded Phase 5 database (`adminUpgrade.integration.ts`); rollback SQL in the header.
+
+6. `20261029000000_storefront_catalogue`: additive only. `ProductVariant`: `edition`, `kind`, `architecture`, `included`, `requirements`, `activation`, `regionNote`,
+   `availabilityText`, `deliveryNote`, `featured`, `badges`, `provenance`; table `ProductRelation` (related / recommended / bundle / upgrade links, ordered);
+   `position` on `Publisher`, `Category`, `Subcategory`. Defaults everywhere, so it applies to an existing seeded database; the seed then fills the new columns
+   (fill-only). Tested as an upgrade of a seeded database. Rollback SQL is in the file header. The Prisma generator enables `relationJoins` (one statement per hydrate).
+
+Changing the schema: edit `schema.prisma`, run `npm run db:migrate:dev -- --name <what>`, review the SQL,
+commit both. In production only `db:migrate` runs, ideally from CI before the new version starts. Take a
+backup first for anything that drops or rewrites data.
+
+## Seed
+
+```
+npm run db:seed -- --dry-run    # show the plan, no database needed
+npm run db:seed                 # write to DATABASE_URL (new rows; existing rows are only completed where fields are empty)
+npm run db:seed -- --refresh    # also re-copy descriptive fields of rows that are still reference-origin (never commercial rows)
+```
+
+Writes the 54 reference products as `reference` / `inactive` / `unknown` availability, with **no** prices,
+stock, SKUs, suppliers, costs or licence keys. Safe to re-run: rows are matched by stable catalogue ids and
+commercial fields of existing rows are not touched. Refuses to run with `NODE_ENV=production` unless
+`--allow-production` is passed.
+
+## Reset development data
+
+```
+npm run db:reset      # prisma migrate reset: drops ALL data in DATABASE_URL, re-applies migrations
+npm run db:seed
+```
+
+`migrate reset` is destructive: run it only against a development database. It never runs automatically.
+
+## Tests and the test database
+
+| Command | What it runs | Database |
+| --- | --- | --- |
+| `npm run catalogue:test` | unit tests: domain rules, catalogue, security, architecture rules, and the migration SQL on in-memory PostgreSQL (PGlite) | none needed |
+| `npm run test:integration` | repositories, transactions, concurrency, constraints, seed, drift and the real API handlers (`src/server/**/*.integration.ts`) | a **throw-away real PostgreSQL per test file** |
+| `npm run test:all` | both | |
+
+Integration tests start their own server with `embedded-postgres` (real PostgreSQL binaries, a temp data
+directory, a free port), apply the real migration files, and delete everything afterwards. They never read
+`DATABASE_URL` and cannot touch a developer or production database. The first run downloads the platform's
+PostgreSQL binaries through npm; startup takes about 8 seconds per file. It will not run as the Unix `root`
+user (a PostgreSQL restriction); use a normal user in CI.
+
+The integration tests also prove: the full migration chain from an empty database; upgrading an
+already-seeded database to the latest migration without data loss; the seed run twice; and that the migrated
+database equals `schema.prisma` (no drift).
+
+To try `prisma migrate deploy` and `npm run db:seed` by hand without installing PostgreSQL, start any
+`embedded-postgres` instance and point `DATABASE_URL` at it.
+
+## Environment variables
+
+Only the variables the code reads are in `.env.example` (a test checks the two match). The database needs
+`DATABASE_URL` (server-only; never `NEXT_PUBLIC_*`). Commerce also needs the rest of the template, and stays off
+unless `COMMERCE_ENABLED=true` **and** all of them are set. Never commit `.env`.
+
+## Upgrading to Prisma 8
+
+Prisma 8 was a release candidate when this was built. When it is stable, follow Prisma's 7 → 8 guide: the
+schema, `prisma.config.ts`, the generated-client import in `src/server/db/prisma.ts` and the adapter are the only
+touch points.
