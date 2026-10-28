@@ -14,7 +14,7 @@ import { getCategoryEntries, getDeals, getFeaturedProducts, getPublisherEntries,
 // Category shelves on the home page: this many categories, this many products each (one row on large screens).
 const SHELVES = 4;
 const SHELF_SIZE = 4;
-const SHELF_GRID = "grid grid-cols-2 gap-3 lg:grid-cols-4";
+const SHELF_GRID = "grid grid-cols-1 gap-5 min-[560px]:grid-cols-2 lg:grid-cols-4";
 
 // The catalogue is read from PostgreSQL per request, so the page streams in under <Suspense>.
 export default function Home() {

@@ -12,6 +12,7 @@ created for this project.
 
 | Item | Where | Notes |
 | --- | --- | --- |
+| Marketplace card artwork (`ProductArtwork`) | `src/components/catalogue/ProductArtwork.tsx` | Per-brand SVG scenes (Windows, Office, Adobe, Autodesk, JetBrains, security, server) in each brand's colour language, with typographic monograms (Ps, Ai, IJ...). Not official logos. Authorised real logos or key art go in via `product.image`, recorded here first. |
 | Product visuals (`ProductVisual`) | `src/components/catalogue/ProductVisual.tsx` | SVG scenes per category, drawn from design tokens. Not based on any real product. |
 | Hero artwork (`HeroVisual`) | `src/components/catalogue/HeroVisual.tsx` | Software boxes, a licence document and price/licence-type labels. Original SVG/HTML; the key row is an abstract placeholder. |
 | Interface fragments (`FinderVisual`) | `src/components/catalogue/FinderVisual.tsx` | Decorative filter and result fragments for the dark section. Not a screenshot. |

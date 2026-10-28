@@ -15,7 +15,7 @@ export interface ShelfTab {
 }
 
 const HIDE_SCROLLBAR = "[scrollbar-width:none] [&::-webkit-scrollbar]:hidden";
-const ARROW = "absolute top-20 z-10 hidden size-10 items-center justify-center rounded-full bg-dark text-white shadow-raised transition-colors hover:bg-dark-raised focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary sm:inline-flex";
+const ARROW = "absolute top-[7rem] z-10 hidden size-11 items-center justify-center rounded-store border border-line-strong bg-surface text-fg shadow-raised transition-colors hover:bg-surface-muted focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary sm:inline-flex";
 const reducedMotion = () => window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
 /**
@@ -108,7 +108,7 @@ export function CatalogueShelf({ tabs }: { tabs: ShelfTab[] }) {
         </div>
       </div>
 
-      <div id="shelf-panel" role="tabpanel" aria-labelledby={`shelf-tab-${tab.id}`} className="relative mt-10">
+      <div id="shelf-panel" role="tabpanel" aria-labelledby={`shelf-tab-${tab.id}`} className="relative mt-8">
         {tab.products.length === 0 ? (
           <div key={tab.id} className="shelf-in flex min-h-80 flex-col items-center justify-center gap-3 rounded-store border border-dashed border-line-strong px-6 py-10 text-center">
             <PackageSearch className="size-8 text-fg-subtle" aria-hidden />
@@ -137,10 +137,10 @@ export function CatalogueShelf({ tabs }: { tabs: ShelfTab[] }) {
               aria-roledescription="carousel"
               aria-label={`${tab.label} products`}
               tabIndex={0}
-              className={cx("overflow-x-auto overscroll-x-contain pb-2 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary", HIDE_SCROLLBAR)}
+              className={cx("overflow-x-auto overscroll-x-contain pb-5 pt-1 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary", HIDE_SCROLLBAR)}
             >
-              {/* --cols is how many cards fit: 1.6 on phones (the next card peeks, so it reads as swipeable), 5 from xl. */}
-              <ul key={tab.id} className="shelf-in flex snap-x snap-mandatory gap-5 [--cols:1.6] sm:[--cols:3.2] lg:[--cols:4] xl:[--cols:5]">
+              {/* --cols is how many cards fit: 1.15 on phones (the next card peeks, so it reads as swipeable), 3.6 from xl. */}
+              <ul key={tab.id} className="shelf-in flex snap-x snap-mandatory gap-5 [--cols:1.15] sm:[--cols:2.2] lg:[--cols:3.2] xl:[--cols:3.6]">
                 {tab.products.map((p, i) => (
                   <li
                     key={p.id}
@@ -175,14 +175,9 @@ export function CatalogueShelfSkeleton() {
   return (
     <div aria-hidden>
       <div className="h-12 w-full border-b border-line-strong" />
-      <ul className="mt-8 flex gap-5 overflow-hidden [--cols:1.6] sm:[--cols:3.2] lg:[--cols:4] xl:[--cols:5]">
+      <ul className="mt-8 flex gap-5 overflow-hidden [--cols:1.15] sm:[--cols:2.2] lg:[--cols:3.2] xl:[--cols:3.6]">
         {Array.from({ length: 5 }, (_, i) => (
-          <li key={i} className="flex w-[calc((100%-(var(--cols)-1)*1.25rem)/var(--cols))] shrink-0 flex-col items-center">
-            <div className="h-44 w-full animate-pulse rounded-store bg-surface-muted sm:h-48" />
-            <div className="mt-4 h-[4.5rem] w-4/5 animate-pulse rounded-store-sm bg-surface-muted" />
-            <div className="mt-2 h-6 w-1/2 animate-pulse rounded-store-sm bg-surface-muted" />
-            <div className="mt-4 h-11 w-44 max-w-full animate-pulse rounded-full bg-surface-muted" />
-          </li>
+          <li key={i} className="w-[calc((100%-(var(--cols)-1)*1.25rem)/var(--cols))] shrink-0"><div className="aspect-[8/5] animate-pulse bg-surface-muted" /><div className="h-40 animate-pulse border border-t-0 border-line bg-surface" /></li>
         ))}
       </ul>
     </div>

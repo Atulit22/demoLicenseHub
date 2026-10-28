@@ -1,8 +1,8 @@
 import type { ProductView } from "@/types/catalogue";
 import { ProductCard } from "./ProductCard";
 
-const GRID = "grid grid-cols-2 gap-3 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5";
-const FEATURED_GRID = "grid grid-cols-2 gap-3 md:grid-cols-3 lg:grid-cols-4";
+const GRID = "grid grid-cols-1 gap-5 min-[560px]:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4";
+const FEATURED_GRID = "grid grid-cols-1 gap-5 min-[560px]:grid-cols-2 lg:grid-cols-4";
 
 export function ProductGrid({ products, className }: { products: ProductView[]; className?: string }) {
   return (
@@ -25,7 +25,7 @@ export function FeaturedGrid({ products }: { products: ProductView[] }) {
   if (!lead) return null;
   return (
     <ul className={FEATURED_GRID}>
-      <li className="col-span-2">
+      <li className="min-[560px]:col-span-2">
         <ProductCard product={lead} variant="feature" />
       </li>
       {rest.map((p) => (

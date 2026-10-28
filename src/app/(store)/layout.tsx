@@ -18,6 +18,7 @@ export default function StoreLayout({ children }: { children: ReactNode }) {
       <BasketProvider>
         <WishlistProvider>
           <CompareProvider>
+            <div data-theme="dark" className="flex flex-1 flex-col bg-bg text-fg">
             <a href="#main" className="sr-only z-50 bg-fg px-4 py-2 text-sm text-bg focus:not-sr-only focus:absolute focus:left-4 focus:top-4">
               Skip to main content
             </a>
@@ -32,6 +33,7 @@ export default function StoreLayout({ children }: { children: ReactNode }) {
             <SiteFooter />
             <BasketDrawer />
             <CompareNotice />
+            </div>
           </CompareProvider>
         </WishlistProvider>
       </BasketProvider>

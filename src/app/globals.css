@@ -93,13 +93,15 @@
   --store-gutter: 1rem;
 }
 
-/* Dark mode is supported by tokens; opt in with <html data-theme="dark">. No toggle yet. */
-:root[data-theme="dark"] {
+/* Dark theme: the storefront opts in with data-theme="dark" on its layout wrapper (the admin console stays light). */
+[data-theme="dark"] {
+  color-scheme: dark;
   --store-background: #0a0a0d;
-  --store-surface: #17191f;
-  --store-surface-muted: #111217;
-  --store-border: #262932;
-  --store-border-strong: #383b46;
+  --store-surface: #15171c;
+  --store-surface-muted: #101116;
+  --store-border: #24272f;
+  --store-border-strong: #363a45;
+  --store-shadow-raised: 0 16px 32px -20px rgb(0 0 0 / 0.8), 0 2px 4px rgb(0 0 0 / 0.3);
   --store-text: #f5f5f3;
   --store-text-muted: #a6a7ad;
   --store-text-subtle: #8d8e95;
