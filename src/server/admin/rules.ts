@@ -150,3 +150,18 @@ export function checkCustomerStatus(current: "active" | "suspended" | "deleted",
   if (current === "deleted") throw new AdminRuleError("not_permitted", "A deleted account cannot be changed.");
   if (current === next) throw new AdminRuleError("conflict", `The account is already ${next}.`);
 }
+
+// ---------- licence keys ----------
+
+/**
+ * An administrator may take a key out of circulation only while it is untouched stock (`available`), by marking it `invalid`
+ * (the existing terminal state for a key that must not be sold). A reserved key belongs to an order in progress; an assigned
+ * or delivered key is already in a customer's hands. Withdrawing one of those (`revoked`) is allowed by the lifecycle table
+ * but needs a replacement/refund flow that does not exist yet, so it is refused here instead of being done silently.
+ */
+export function checkLicenceDisable(status: string): void {
+  if (status === "available") return;
+  if (status === "invalid" || status === "revoked") throw new AdminRuleError("conflict", `This key is already ${status} and cannot be used.`);
+  if (status === "reserved") throw new AdminRuleError("not_permitted", "This key is reserved for an order in progress. Disable it after the order is fulfilled or the reservation lapses.");
+  throw new AdminRuleError("not_permitted", `This key is ${status}: it is already with a customer. Withdrawing a sold key needs a replacement or refund process, which is not available yet.`);
+}

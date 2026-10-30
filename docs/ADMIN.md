@@ -27,9 +27,12 @@ API route file  → buildAdminApi()                src/app/api/admin/**/route.ts
   optimisation only; it never authorises. Pages and endpoints validate the session in the database on every request.
 * The shell is separate from the storefront: `src/app/layout.tsx` is just `<html>`/`<body>`; the storefront chrome is in
   `src/app/(store)/layout.tsx` and the console's in `src/app/admin/(console)/layout.tsx`.
-* Important: the **storefront still reads the approved catalogue files**, not these tables. Editing a product here
-  changes the commerce database (what carts, orders and the admin see). Storefront content still arrives through the
-  catalogue importer (`npm run catalogue:*`). A later phase decides how the two are joined.
+* The **storefront reads the same PostgreSQL tables** as the admin (`src/lib/catalogue/source.ts` →
+  `server/repositories/storefrontCatalogue.ts`; there is no file fallback). An edit here is visible on the storefront on the
+  next request, with no second step. A record is public when it is an un-withdrawn reference listing, or an `active` commercial
+  product; `draft`, `pending_review` and `discontinued` commercial records are not shown. Orderability is a separate rule
+  (`commerce/variant.ts`). The approved catalogue JSON (`data/catalogue/approved`) is only the seed/import source
+  (`npm run db:seed`, `npm run catalogue:*`); `storefront.integration.ts` proves the admin → storefront flow.
 
 ## Routes
 
@@ -49,6 +52,12 @@ Pages (all need a signed-in administrator; the permission is what the *page* nee
 | `/admin/suppliers`, `/new`, `/[id]` · `/admin/supplier-mappings`, `/new`, `/[id]` | `supplier:read` (`/new` pages `supplier:write` / `supplier:map`) |
 | `/admin/customers`, `/admin/customers/[id]` | `customers:read` |
 | `/admin/licences`, `/admin/licences/assignments` | `licences:read` |
+| `/admin/licences/import` | `licences:manage` |
+| `/admin/licences/[id]` (one key's metadata, history, and the Disable action) | `licences:read` (disable `licences:manage`; history shown with `audit:read`) |
+| `/admin/inventory` (stock levels per commercial product; low = 10 or fewer available) | `licences:read` |
+| `/admin/dashboard` (redirects to `/admin`) | `dashboard:read` |
+| `/admin/products/new` | `catalogue:write` |
+| promote / demote / own stock panels on `/admin/products/[id]` | `catalogue:approve` · `supplier:map` + `supplier:write` |
 | `/admin/admin-users` | `admins:read` |
 | `/admin/configuration` | `settings:read` |
 | `/admin/audit` | `audit:read` |
@@ -60,6 +69,12 @@ taken from a valid `x-request-id` header or generated):
 | --- | --- |
 | `GET /api/admin/dashboard` | `dashboard:read` |
 | `GET /api/admin/products`, `GET /api/admin/products/[id]` | `catalogue:read` |
+| `POST /api/admin/products` (new draft), `POST /api/admin/products/[id]/duplicate` | `catalogue:write` |
+| `POST /api/admin/products/[id]/promote`, `.../demote` (body `{ confirm: <slug> }`) | `catalogue:approve` |
+| `POST /api/admin/products/[id]/own-stock` (body `{ attestation: true }`) | `supplier:map` and `supplier:write` |
+| `POST /api/admin/licences/import` (`mode`: `preview` or `commit`; body up to 1.5 MB) | `licences:manage` |
+| `GET /api/admin/licences/[id]` | `licences:read` |
+| `POST /api/admin/licences/[id]/disable` (body `{ confirm: true, reason }`) | `licences:manage` |
 | `PATCH /api/admin/products/[id]` | `catalogue:write` (status `active` also `catalogue:approve`) |
 | `POST /api/admin/products/[id]/price` | `pricing:write` |
 | `POST /api/admin/products/[id]/availability` | `catalogue:write` |
@@ -80,8 +95,8 @@ taken from a valid `x-request-id` header or generated):
 | `GET /api/admin/audit` | `audit:read` |
 
 Unmatched `/api/admin/*` paths answer 401 / 403 first and only then 404 (`adminFallback`). There is **no** endpoint
-that creates an administrator, changes an order, marks a payment paid, creates or assigns a licence key, or changes
-`COMMERCE_ENABLED`.
+that creates an administrator, changes an order, marks a payment paid, assigns a licence key, or changes
+`COMMERCE_ENABLED`. Licence keys can be *added* only through the import below.
 
 ## Permissions and roles
 
@@ -121,9 +136,32 @@ acting administrator's authority is re-read inside the lock; a role or status ch
   commercial product covered by an authorised supplier. Supplier-reported availability is shown separately.
 * **Customers**: suspend / reinstate only (suspending revokes their sessions). Nothing is deleted. Credentials and
   tokens are never selected.
-* **Licences and orders/payments**: read-only. Keys are never selected (neither ciphertext nor fingerprint) and the list
-  shows `••••••••`. There is no add / assign action: stocking comes with the supplier feed; assignment happens only
-  inside the fulfilment transaction.
+* **Create / duplicate a product**: `/admin/products/new` makes a *draft commercial* product: the server fixes origin, status and
+  availability, so it has no price, no SKU and is invisible to the storefront until priced, backed by an authorised supplier and
+  approved. Duplicate copies descriptive content into a new draft in the same family (never SKU, prices, availability, stock,
+  images, supplier links or flags). "Publish" = status `active`, "unpublish" = `inactive`, "archive" = `discontinued`: the row and its
+  history are kept, and the storefront shows only commercial `active` products.
+* **Promote reference → commercial** (`product.promote`): in place, on the same record (same id, slug, aliases, family, details), so there is no second listing. The slug must be typed back as confirmation. The product becomes a commercial *draft* with no price, stock or resale authorisation. **Demote** (`product.demote`) returns it to inactive reference information, only while no order line, licence key, cart line, supplier mapping or LicenseHub price depends on it. "Duplicate" remains a copy into a *new* product.
+* **Own stock** (`stock.own`): one transaction that ensures the internal supplier `licensehub-own-stock` (type `internal`, active, agreement attested under the administrator's name) and maps this commercial product to it. The existing resale rule (`resaleAuthorised`) is then satisfied by existing code; this action decides nothing itself.
+* **Licence key import** (`/admin/licences/import`, `licences:manage`): CSV (`product,license_key,region`) or TXT (one key per line +
+  a product). *Preview* parses and classifies every row (ready / duplicate in file / already stocked / invalid, with line and reason)
+  and stores nothing; *commit* re-runs the same checks against the database, then inserts the ready rows and the audit record in one
+  transaction. If any row would be skipped the commit is refused unless the administrator confirms it (`acceptSkipped`). Products are
+  matched by SKU, slug or unique name; reference products, region mismatches and products with no authorised supply source (a mapped, active supplier with a confirmed agreement, e.g. own stock) are invalid, and every imported key records its supplier and supplier product. Keys are encrypted (AES, `ENCRYPTION_KEY`)
+  and fingerprinted (HMAC, unique) on arrival; responses and the audit record (`licence.import`: counts and product ids) never hold
+  a key, and previews show only the last four characters. Without `ENCRYPTION_KEY` the import answers 503 and stores nothing.
+* **Licence key detail and disable** (`/admin/licences/[id]`): shows safe metadata only (id, product, SKU, status, region, supplier and supplier SKU,
+  stocked/changed times, how it was entered, reservation, order and assignment dates, and the audit history for anyone with `audit:read`). The
+  encrypted key and its fingerprint are not selected by any admin query, and there is no admin way to view a key. **Disable** moves a key
+  `available` -> `invalid` (the lifecycle's existing terminal state for a key that must not be sold; there is no separate "disabled" status),
+  needs `licences:manage`, an explicit `confirm: true` and a 3-200 character reason, runs in one transaction that only updates the row if it is
+  still in the state the rule checked, and writes `licence.disable` (`from`, `to`, `reason`, `variantId`; never the key) to the audit log.
+  Fulfilment selects only `available` keys (or lapsed reservations), so a disabled key can never be reserved. A **reserved** key (an order is in
+  progress) and an **assigned/delivered** key (already with a customer) are refused: the lifecycle table would allow `revoked`, but withdrawing
+  a sold key needs a replacement/refund flow that does not exist yet, so it is not offered. `revoked` is therefore still set only by code.
+* **Licences and orders/payments**: read-only apart from the import and the disable above. Keys are never selected (neither ciphertext nor fingerprint) and
+  the list shows `••••••••`. There is no assign action and no way to reveal a key: assignment happens only inside the fulfilment
+  transaction.
 
 ## Audit log
 
@@ -135,7 +173,7 @@ passed through the logger's secret redaction (password, token, key, secret, auth
 capped at 8 KB. Actions are listed in `server/admin/audit.ts`. **Deployment note**: the trigger does not stop `TRUNCATE`,
 `DROP` or a superuser; the application's database role must not be granted `DELETE`, `TRUNCATE` or `ALTER` on that table.
 
-Audited: publisher / category / subcategory create, update, delete · family update · product update, status, availability ·
+Audited: publisher / category / subcategory create, update, delete · family update · product create, duplicate, promote, demote, update, status, availability · own stock setup · licence import · licence disable ·
 price set / clear · supplier create, update, agreement · mapping create, update · cost add · customer status ·
 admin role, status. Reads are not audited.
 
@@ -154,7 +192,7 @@ admin role, status. Reads are not audited.
 ## Intentionally not in this phase
 
 Supplier credentials (none stored, none shown: "Supplier credentials are not configured"), supplier feeds / import, a payment
-provider, tax rules, adding or assigning licence keys, order or payment changes, editing images and their rights records, the
+provider, tax rules, assigning licence keys, revealing a stored key, order or payment changes, editing images and their rights records, the
 catalogue content fields the schema does not have (included, requirements, activation notes, architecture), product
 aliases editing, bulk edit / export, MFA, admin creation from the UI.
 

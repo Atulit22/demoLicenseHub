@@ -69,8 +69,9 @@ test("a key cannot be stocked twice (whitespace does not hide a duplicate); empt
 
 test("reserve: available keys become reserved for the order item, oldest first; the rest stay available", async () => {
   const v = await createVariant(t.db, { key: "k" });
-  await stock(v.id, 3);
   const order = await paidOrder(v.publicId, 1);
+  // Keys are stocked after the orders exist: an order created while keys are available reserves them at creation.
+  await stock(v.id, 3);
   const item = order.items[0];
   const ids = await inTransaction(t.db, (tx) => reserveInTransaction(tx, [{ orderItemId: item.id, variantId: v.id, quantity: 2 }], NOW, 15 * MIN));
   assert.equal(ids.get(item.id)!.length, 2);
@@ -83,9 +84,10 @@ test("reserve: available keys become reserved for the order item, oldest first; 
 test("reservation is all-or-nothing: a shortage on the second line rolls back the first", async () => {
   const a = await createVariant(t.db, { key: "a" });
   const b = await createVariant(t.db, { key: "b" });
+  const order = await paidOrder(a.publicId, 1);
+  // Keys are stocked after the orders exist: an order created while keys are available reserves them at creation.
   await stock(a.id, 2);
   await stock(b.id, 1);
-  const order = await paidOrder(a.publicId, 1);
   const item = order.items[0];
   await assert.rejects(inTransaction(t.db, (tx) => reserveInTransaction(tx, [{ orderItemId: item.id, variantId: a.id, quantity: 1 }, { orderItemId: item.id, variantId: b.id, quantity: 5 }], NOW, MIN)), (e: unknown) => e instanceof LicenceError && e.code === "insufficient_stock");
   assert.deepEqual(await statuses(), ["available", "available", "available"]);
@@ -93,9 +95,10 @@ test("reservation is all-or-nothing: a shortage on the second line rolls back th
 
 test("expired reservations return to the pool and can be taken by another order; release frees one explicitly", async () => {
   const v = await createVariant(t.db, { key: "k" });
-  await stock(v.id, 1);
   const first = (await paidOrder(v.publicId, 1)).items[0];
   const second = (await paidOrder(v.publicId, 1)).items[0];
+  // Keys are stocked after the orders exist: an order created while keys are available reserves them at creation.
+  await stock(v.id, 1);
   await inTransaction(t.db, (tx) => reserveInTransaction(tx, [{ orderItemId: first.id, variantId: v.id, quantity: 1 }], NOW, MIN));
   const later = new Date(NOW.getTime() + 2 * MIN);
   assert.equal(await countAvailable(t.db, v.id, NOW), 0);
@@ -114,8 +117,9 @@ test("expired reservations return to the pool and can be taken by another order;
 
 test("assign: reserved keys become assigned with one assignment each; assigning again is refused", async () => {
   const v = await createVariant(t.db, { key: "k" });
-  await stock(v.id, 2);
   const item = (await paidOrder(v.publicId, 2)).items[0];
+  // Keys are stocked after the orders exist: an order created while keys are available reserves them at creation.
+  await stock(v.id, 2);
   await inTransaction(t.db, async (tx) => {
     await reserveInTransaction(tx, [{ orderItemId: item.id, variantId: v.id, quantity: 2 }], NOW, MIN);
     await assignInTransaction(tx, item.id, NOW);
@@ -129,9 +133,10 @@ test("assign: reserved keys become assigned with one assignment each; assigning 
 
 test("duplicate assignment is impossible even if code tried: the database refuses a second assignment of one key", async () => {
   const v = await createVariant(t.db, { key: "k" });
-  await stock(v.id, 1);
   const o1 = (await paidOrder(v.publicId, 1)).items[0];
   const o2 = (await paidOrder(v.publicId, 1)).items[0];
+  // Keys are stocked after the orders exist: an order created while keys are available reserves them at creation.
+  await stock(v.id, 1);
   await inTransaction(t.db, async (tx) => {
     await reserveInTransaction(tx, [{ orderItemId: o1.id, variantId: v.id, quantity: 1 }], NOW, MIN);
     await assignInTransaction(tx, o1.id, NOW);
@@ -142,8 +147,9 @@ test("duplicate assignment is impossible even if code tried: the database refuse
 
 test("rollback: if a later line cannot be assigned, no reservation or assignment from earlier lines survives", async () => {
   const a = await createVariant(t.db, { key: "a" });
-  await stock(a.id, 2);
   const order = await paidOrder(a.publicId, 2);
+  // Keys are stocked after the orders exist: an order created while keys are available reserves them at creation.
+  await stock(a.id, 2);
   await t.sql(`CREATE FUNCTION fail_assign() RETURNS trigger AS $$ BEGIN RAISE EXCEPTION 'simulated failure'; END $$ LANGUAGE plpgsql`);
   await t.sql(`CREATE TRIGGER fail_assign BEFORE INSERT ON "LicenceAssignment" FOR EACH ROW EXECUTE FUNCTION fail_assign()`);
   try {
@@ -162,9 +168,10 @@ test("rollback: if a later line cannot be assigned, no reservation or assignment
 
 test("two orders racing for the same single key: exactly one gets it, the other is told there is none", async () => {
   const v = await createVariant(t.db, { key: "k" });
-  await stock(v.id, 1);
   const a = await paidOrder(v.publicId, 1);
   const b = await paidOrder(v.publicId, 1);
+  // Keys are stocked after the orders exist: an order created while keys are available reserves them at creation.
+  await stock(v.id, 1);
   const [ra, rb] = await Promise.all([fulfilOrder(t.db, a.id, { id: "admin:1" }, NOW), fulfilOrder(t.db, b.id, { id: "admin:2" }, NOW)]);
   const outcomes = [ra, rb].map((r) => (r.ok ? "fulfilled" : r.code)).sort();
   assert.deepEqual(outcomes, ["fulfilled", "insufficient_stock"]);
@@ -174,8 +181,9 @@ test("two orders racing for the same single key: exactly one gets it, the other 
 
 test("many orders racing for a few keys: every key is assigned to exactly one order, none twice, none lost", async () => {
   const v = await createVariant(t.db, { key: "k" });
-  await stock(v.id, 4);
   const orders = await Promise.all(Array.from({ length: 6 }, () => paidOrder(v.publicId, 1)));
+  // Keys are stocked after the orders exist: an order created while keys are available reserves them at creation.
+  await stock(v.id, 4);
   const results = await Promise.all(orders.map((o, i) => fulfilOrder(t.db, o.id, { id: `admin:${i}` }, NOW)));
   assert.equal(results.filter((r) => r.ok).length, 4);
   assert.equal(results.filter((r) => !r.ok && r.code === "insufficient_stock").length, 2);

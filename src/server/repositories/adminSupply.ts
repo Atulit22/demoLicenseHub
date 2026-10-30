@@ -295,3 +295,50 @@ export async function listPricing(db: Db, f: ProductFilter, page: PageRequest, s
   });
   return paged(items, total, page);
 }
+
+// =============================== own stock ===============================
+
+export const OWN_STOCK_SLUG = "licensehub-own-stock";
+
+/**
+ * The smallest guided setup for selling keys LicenseHub holds itself: ensure the internal supplier "LicenseHub own stock"
+ * exists (type internal), is active and has its agreement attested, then map this commercial product to it. The existing
+ * resale rule (a mapped supplier product whose supplier is active with a confirmed agreement) is then satisfied by the
+ * existing code; nothing here decides authorisation. `attestation` is the administrator's statement that LicenseHub may
+ * resell this product; it is recorded in the audit log under their name. One transaction, so it is all or nothing.
+ */
+export async function setUpOwnStock(client: PrismaClient, actor: AuditActor, variantId: string, input: { supplierSku: string | null }) {
+  return inTransaction(client, async (tx) => {
+    const variant = await tx.productVariant.findUnique({ where: { id: variantId }, select: { id: true, slug: true, sku: true, name: true, origin: true } });
+    if (!variant) throw notFound("The product");
+    if (variant.origin !== "commercial") throw new AdminRuleError("reference_only", "Promote the product to commercial before setting up stock for it.");
+
+    let supplier = await tx.supplier.findUnique({ where: { slug: OWN_STOCK_SLUG }, select: { id: true, type: true, active: true, agreementConfirmed: true } });
+    if (!supplier) {
+      supplier = await tx.supplier.create({ data: { slug: OWN_STOCK_SLUG, name: "LicenseHub own stock", type: "internal", active: true, agreementConfirmed: true }, select: { id: true, type: true, active: true, agreementConfirmed: true } });
+      await appendAudit(tx, actor, { action: "supplier.create", entityType: "Supplier", entityId: supplier.id, metadata: { slug: OWN_STOCK_SLUG, type: "internal" } });
+      await appendAudit(tx, actor, { action: "supplier.agreement", entityType: "Supplier", entityId: supplier.id, metadata: { from: false, to: true, attestedBy: actor.adminEmail } });
+    } else if (!supplier.active || !supplier.agreementConfirmed) {
+      await tx.supplier.update({ where: { id: supplier.id }, data: { active: true, agreementConfirmed: true }, select: { id: true } });
+      await appendAudit(tx, actor, { action: "supplier.agreement", entityType: "Supplier", entityId: supplier.id, metadata: { from: supplier.agreementConfirmed, to: true, active: true, attestedBy: actor.adminEmail } });
+    }
+
+    const supplierSku = input.supplierSku ?? variant.sku ?? variant.slug;
+    const mapping = { supplierId: supplier.id, supplierSku, variantId, mappingStatus: "mapped" as const };
+    checkMapping(mapping, { origin: variant.origin });
+    const existing = await tx.supplierProduct.findUnique({ where: { supplierId_supplierSku: { supplierId: supplier.id, supplierSku } }, select: { id: true, variantId: true, mappingStatus: true } });
+    let supplierProductId: string;
+    if (!existing) {
+      supplierProductId = (await tx.supplierProduct.create({ data: { supplierId: supplier.id, supplierSku, supplierName: variant.name, variantId, mappingStatus: "mapped" }, select: { id: true } })).id;
+      await appendAudit(tx, actor, { action: "mapping.create", entityType: "SupplierProduct", entityId: supplierProductId, metadata: { supplierId: supplier.id, supplierSku, variantId, mappingStatus: "mapped" } });
+    } else {
+      supplierProductId = existing.id;
+      if (existing.variantId !== variantId || existing.mappingStatus !== "mapped") {
+        await tx.supplierProduct.update({ where: { id: existing.id }, data: { variantId, mappingStatus: "mapped" }, select: { id: true } });
+        await appendAudit(tx, actor, { action: "mapping.update", entityType: "SupplierProduct", entityId: existing.id, metadata: { supplierSku, changes: { variantId: { from: existing.variantId, to: variantId }, mappingStatus: { from: existing.mappingStatus, to: "mapped" } } } });
+      }
+    }
+    await appendAudit(tx, actor, { action: "stock.own", entityType: "ProductVariant", entityId: variantId, metadata: { supplierId: supplier.id, supplierProductId, supplierSku, attestedBy: actor.adminEmail } });
+    return { supplierId: supplier.id, supplierProductId, supplierSku };
+  });
+}

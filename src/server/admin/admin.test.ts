@@ -14,7 +14,7 @@ import { diffFields, safeMetadata } from "./audit";
 import { describeConfig } from "./config";
 import { dateParam, DEFAULT_PAGE_SIZE, MAX_PAGE_SIZE, parsePage, paged } from "./paging";
 import * as parse from "./parse";
-import { AdminRuleError, checkAdminChange, checkAvailabilityChange, checkCustomerStatus, checkMapping, checkPriceChange, checkStatusChange, checkSubcategoryBelongs, parsePriceInput } from "./rules";
+import { AdminRuleError, checkAdminChange, checkAvailabilityChange, checkCustomerStatus, checkLicenceDisable, checkMapping, checkPriceChange, checkStatusChange, checkSubcategoryBelongs, parsePriceInput } from "./rules";
 
 const ROOT = process.cwd();
 const SRC = join(ROOT, "src");
@@ -314,4 +314,18 @@ test("the admin sign-in page and console are never indexable or cacheable", () =
   assert.match(config, /\/api\/admin\/:path\*/);
   assert.match(config, /no-store/);
   assert.match(readFileSync(join(SRC, "proxy.ts"), "utf8"), /\/admin\/login/);
+});
+
+test("only an available licence key can be disabled; reserved and sold keys and repeats are refused with a reason", () => {
+  checkLicenceDisable("available");
+  const code = (s: string) => { try { checkLicenceDisable(s); return "ok"; } catch (e) { return (e as AdminRuleError).code; } };
+  assert.deepEqual(["reserved", "assigned", "delivered"].map(code), ["not_permitted", "not_permitted", "not_permitted"]);
+  assert.deepEqual(["invalid", "revoked"].map(code), ["conflict", "conflict"]);
+});
+
+test("the disable request needs confirm:true and a reason, and refuses anything else", () => {
+  assert.deepEqual(parse.parseLicenceDisable({ confirm: true, reason: "  Recalled by supplier " }), { ok: true, value: { reason: "Recalled by supplier" } });
+  for (const bad of [null, {}, { reason: "abc" }, { confirm: true }, { confirm: "true", reason: "abc" }, { confirm: true, reason: "ab" }, { confirm: true, reason: "abc", key: "x" }, { confirm: true, reason: "a".repeat(201) }]) {
+    assert.equal(parse.parseLicenceDisable(bad).ok, false, JSON.stringify(bad));
+  }
 });

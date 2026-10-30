@@ -1,6 +1,7 @@
-# See https://help.github.com/articles/ignoring-files/ for more about ignoring files.
+# =========================================================
+# Dependencies
+# =========================================================
 
-# dependencies
 /node_modules
 /.pnp
 .pnp.*
@@ -10,44 +11,119 @@
 !.yarn/releases
 !.yarn/versions
 
-# testing
-/coverage
 
-# next.js
+# =========================================================
+# Next.js
+# =========================================================
+
 /.next/
 /out/
-
-# production
 /build
 
-# misc
-.DS_Store
-*.pem
 
-# debug
-npm-debug.log*
-yarn-debug.log*
-yarn-error.log*
-.pnpm-debug.log*
+# =========================================================
+# Testing
+# =========================================================
 
-# env files (can opt-in for committing if needed)
-.env*
+/coverage
 
-# vercel
-.vercel
 
-# typescript
-*.tsbuildinfo
-next-env.d.ts
+# =========================================================
+# Environment Variables / Secrets
+# NEVER commit local environment files or secrets
+# =========================================================
 
-# catalogue importer staging output (generated; review before promoting)
-/data/catalogue/staging/
-
-# environment (never commit real values; .env.example is the template)
 .env
 .env.*
 !.env.example
 
-# generated Prisma client
-/generated
+
+# =========================================================
+# Local Development Database
+# =========================================================
+
 .dev-db/
+
+
+# =========================================================
+# Prisma
+# =========================================================
+
+/generated
+
+
+# =========================================================
+# Catalogue Importer
+# Generated staging output; review before promoting
+# =========================================================
+
+/data/catalogue/staging/
+
+
+# =========================================================
+# Vercel
+# =========================================================
+
+.vercel
+
+
+# =========================================================
+# TypeScript
+# =========================================================
+
+*.tsbuildinfo
+next-env.d.ts
+
+
+# =========================================================
+# Debug / Logs
+# =========================================================
+
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+.pnpm-debug.log*
+*.log
+
+
+# =========================================================
+# OS / Editor
+# =========================================================
+
+.DS_Store
+Thumbs.db
+
+.vscode/*
+!.vscode/extensions.json
+!.vscode/settings.json
+
+.idea/
+
+
+# =========================================================
+# Certificates / Keys
+# =========================================================
+
+*.pem
+*.key
+*.crt
+
+
+# =========================================================
+# Temporary Files
+# =========================================================
+
+*.tmp
+*.temp
+*.swp
+*.swo
+
+
+# =========================================================
+# Local Environment Overrides
+# =========================================================
+
+.env.local
+.env.development.local
+.env.test.local
+.env.production.local

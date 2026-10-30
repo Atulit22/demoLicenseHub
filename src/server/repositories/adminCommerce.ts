@@ -306,8 +306,8 @@ export interface LicenceRow {
   keyShown: false;
 }
 
-export async function listLicences(db: Db, f: { variantId?: string; supplierId?: string; status?: LicenceStatus }, page: PageRequest): Promise<Paged<LicenceRow>> {
-  const where: Prisma.LicenceInventoryWhereInput = { ...(f.variantId ? { variantId: f.variantId } : {}), ...(f.supplierId ? { supplierId: f.supplierId } : {}), ...(f.status ? { status: f.status } : {}) };
+export async function listLicences(db: Db, f: { variantId?: string; supplierId?: string; status?: LicenceStatus; q?: string }, page: PageRequest): Promise<Paged<LicenceRow>> {
+  const where: Prisma.LicenceInventoryWhereInput = { ...(f.q ? { variant: { OR: [{ name: { contains: f.q, mode: "insensitive" } }, { sku: { contains: f.q, mode: "insensitive" } }] } } : {}), ...(f.variantId ? { variantId: f.variantId } : {}), ...(f.supplierId ? { supplierId: f.supplierId } : {}), ...(f.status ? { status: f.status } : {}) };
   const [rows, total] = await Promise.all([
     db.licenceInventory.findMany({
       where, orderBy: [{ createdAt: "desc" }, { id: "desc" }], ...skipTake(page),
@@ -416,4 +416,139 @@ export function changeAdminUser(client: PrismaClient, actor: AuditActor, targetI
     if (diff.status) await appendAudit(tx, actor, { action: "admin.status", entityType: "AdminUser", entityId: targetId, metadata: { from: target.status, to: change.status, sessionsEnded } });
     return { id: targetId, changed: true };
   });
+}
+
+// ---------- dashboard: inventory alerts and revenue ----------
+
+/** At or below this many available keys a sellable product is flagged "low". A constant for now; a setting later. */
+export const LOW_STOCK_THRESHOLD = 10;
+
+export interface InventoryAlert {
+  variantId: string;
+  name: string;
+  variantLabel: string | null;
+  available: number;
+}
+
+/**
+ * Active commercial products whose available keys are at or below the threshold, emptiest first (0 = out of stock).
+ * Counts only: no key, ciphertext or fingerprint is read.
+ */
+export async function inventoryAlerts(db: Db, limit = 10): Promise<InventoryAlert[]> {
+  const rows = await db.$queryRaw<{ id: string; name: string; variantLabel: string | null; available: number }[]>`
+    SELECT v.id, v.name, v."variantLabel", COUNT(l.id) FILTER (WHERE l.status = 'available')::int AS available
+    FROM "ProductVariant" v
+    LEFT JOIN "LicenceInventory" l ON l."variantId" = v.id
+    WHERE v.origin = 'commercial' AND v.status = 'active'
+    GROUP BY v.id
+    HAVING COUNT(l.id) FILTER (WHERE l.status = 'available') <= ${LOW_STOCK_THRESHOLD}
+    ORDER BY available ASC, v.name ASC
+    LIMIT ${limit}`;
+  return rows.map((r) => ({ variantId: r.id, name: r.name, variantLabel: r.variantLabel, available: r.available }));
+}
+
+export type StockLevel = "out" | "low" | "ok";
+export const STOCK_LEVELS: readonly StockLevel[] = ["out", "low", "ok"];
+
+export interface InventoryRow {
+  variantId: string;
+  name: string;
+  variantLabel: string | null;
+  sku: string | null;
+  status: string;
+  total: number;
+  available: number;
+  reserved: number;
+  assigned: number;
+  /** Revoked or invalid: held but not sellable. */
+  disabled: number;
+  level: StockLevel;
+}
+
+/**
+ * Every commercial product with its key counts by status, so a product with no keys at all shows as out of stock.
+ * Counts only: no key, ciphertext or fingerprint is read. Paged by product, emptiest first.
+ */
+export async function inventoryOverview(db: Db, f: { q?: string; level?: StockLevel }, page: PageRequest): Promise<Paged<InventoryRow>> {
+  const pattern = f.q ? `%${f.q.replace(/[\\%_]/g, "\\$&")}%` : null;
+  const search = pattern ? Prisma.sql`AND (v.name ILIKE ${pattern} OR v.sku ILIKE ${pattern})` : Prisma.empty;
+  const avail = Prisma.sql`COUNT(l.id) FILTER (WHERE l.status = 'available')`;
+  const having =
+    f.level === "out" ? Prisma.sql`HAVING ${avail} = 0`
+    : f.level === "low" ? Prisma.sql`HAVING ${avail} BETWEEN 1 AND ${LOW_STOCK_THRESHOLD}`
+    : f.level === "ok" ? Prisma.sql`HAVING ${avail} > ${LOW_STOCK_THRESHOLD}`
+    : Prisma.empty;
+  const base = Prisma.sql`FROM "ProductVariant" v LEFT JOIN "LicenceInventory" l ON l."variantId" = v.id WHERE v.origin = 'commercial' ${search} GROUP BY v.id ${having}`;
+  const { skip, take } = skipTake(page);
+  const [rows, totals] = await Promise.all([
+    db.$queryRaw<{ id: string; name: string; variantLabel: string | null; sku: string | null; status: string; total: number; available: number; reserved: number; assigned: number; disabled: number }[]>`
+      SELECT v.id, v.name, v."variantLabel", v.sku, v.status::text AS status,
+        COUNT(l.id)::int AS total,
+        ${avail}::int AS available,
+        COUNT(l.id) FILTER (WHERE l.status = 'reserved')::int AS reserved,
+        COUNT(l.id) FILTER (WHERE l.status IN ('assigned', 'delivered'))::int AS assigned,
+        COUNT(l.id) FILTER (WHERE l.status IN ('revoked', 'invalid'))::int AS disabled
+      ${base} ORDER BY available ASC, v.name ASC, v.id ASC LIMIT ${take} OFFSET ${skip}`,
+    db.$queryRaw<{ n: number }[]>`SELECT COUNT(*)::int AS n FROM (SELECT v.id ${base}) t`,
+  ]);
+  const items = rows.map((r): InventoryRow => ({
+    variantId: r.id, name: r.name, variantLabel: r.variantLabel, sku: r.sku, status: r.status,
+    total: r.total, available: r.available, reserved: r.reserved, assigned: r.assigned, disabled: r.disabled,
+    level: r.available === 0 ? "out" : r.available <= LOW_STOCK_THRESHOLD ? "low" : "ok",
+  }));
+  return paged(items, totals[0]?.n ?? 0, page);
+}
+
+/** Money taken: the sum of paid orders, per currency (currencies are never added together). */
+export async function paidRevenue(db: Db): Promise<{ currency: string; totalCents: number }[]> {
+  const groups = await db.order.groupBy({ by: ["currency"], where: { paymentStatus: "paid" }, _sum: { totalCents: true } });
+  return groups.map((g) => ({ currency: g.currency, totalCents: g._sum.totalCents ?? 0 }));
+}
+
+// =============================== one licence key ===============================
+
+export interface LicenceDetail {
+  id: string;
+  status: LicenceStatus;
+  createdAt: Date;
+  updatedAt: Date;
+  reservedUntil: Date | null;
+  acquisitionCostCents: number | null;
+  currency: string | null;
+  /** From the import's metadata: "admin-import" for keys stocked through the admin. */
+  source: string | null;
+  region: string | null;
+  variant: { id: string; name: string; variantLabel: string | null; sku: string | null; region: string | null };
+  supplier: { id: string; name: string } | null;
+  supplierSku: string | null;
+  order: { id: string; orderNumber: string; status: string; productName: string } | null;
+  assignment: { assignedAt: Date; deliveredAt: Date | null; revokedAt: Date | null } | null;
+  keyShown: false;
+}
+
+/**
+ * Safe metadata of one inventory record. The select names every column: the encrypted key and its fingerprint are not
+ * among them, and `metadata` is reduced to two known text fields before it leaves this function.
+ */
+export async function getLicenceDetail(db: Db, id: string): Promise<LicenceDetail | null> {
+  const r = await db.licenceInventory.findUnique({
+    where: { id },
+    select: {
+      id: true, status: true, createdAt: true, updatedAt: true, reservedUntil: true, acquisitionCostCents: true, currency: true, metadata: true,
+      variant: { select: { id: true, name: true, variantLabel: true, sku: true, region: true } },
+      supplier: { select: { id: true, name: true } },
+      supplierProduct: { select: { supplierSku: true } },
+      reservedForOrderItem: { select: { productName: true, order: { select: { id: true, orderNumber: true, status: true } } } },
+      assignment: { select: { assignedAt: true, deliveredAt: true, revokedAt: true } },
+    },
+  });
+  if (!r) return null;
+  const meta = (r.metadata ?? {}) as Record<string, unknown>;
+  const str = (v: unknown) => (typeof v === "string" ? v.slice(0, 60) : null);
+  return {
+    id: r.id, status: r.status, createdAt: r.createdAt, updatedAt: r.updatedAt, reservedUntil: r.reservedUntil, acquisitionCostCents: r.acquisitionCostCents, currency: r.currency,
+    source: str(meta.source), region: str(meta.region), variant: r.variant, supplier: r.supplier, supplierSku: r.supplierProduct?.supplierSku ?? null,
+    order: r.reservedForOrderItem ? { ...r.reservedForOrderItem.order, productName: r.reservedForOrderItem.productName } : null,
+    assignment: r.assignment, keyShown: false,
+  };
 }

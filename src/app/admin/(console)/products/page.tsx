@@ -2,6 +2,7 @@ import Link from "next/link";
 import { Suspense } from "react";
 import { EmptyState, FilterForm, LinkCell, opts, PageHead, Pager, Panel, Readiness, SearchField, SelectField, SortTh, StatusBadge, Td, TableSkeleton, TableWrap, Th, tableClass, trClass } from "@/components/admin/ui";
 import { formatDate, formatMoney } from "@/lib/admin/format";
+import { can } from "@/server/admin/pageAuth";
 import * as q from "@/server/admin/queries";
 import { guard, type SP } from "../_lib/guard";
 
@@ -25,6 +26,8 @@ async function Content({ searchParams }: { searchParams: SP }) {
     const active = Object.values(filter).some(Boolean);
     const th = { base: sp, path: "/admin/products", current: sort, dir };
     return (
+      <>
+      {can(ctx, "catalogue:write") && <p className="mb-3"><Link href="/admin/products/new" className="inline-flex h-9 items-center rounded-store-sm bg-action px-4 text-[13px] font-semibold text-on-action hover:bg-action-hover">New product</Link></p>}
       <Panel flush>
         <FilterForm action="/admin/products" active={active}>
           <SearchField defaultValue={filter.q} placeholder="Name, SKU, slug, publisher" />
@@ -85,6 +88,7 @@ async function Content({ searchParams }: { searchParams: SP }) {
         )}
         <Pager path="/admin/products" params={sp} page={list.page} pageCount={list.pageCount} pageSize={list.pageSize} shown={list.items.length} total={list.total} />
       </Panel>
+      </>
     );
   });
 }

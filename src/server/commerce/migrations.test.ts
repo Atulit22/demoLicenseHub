@@ -150,3 +150,23 @@ test("the authentication migration is additive: it creates objects, drops nothin
   assert.deepEqual(sql.match(/^UPDATE\s+"[A-Za-z]+"\s+SET\s+"[a-zA-Z]+"/gm), ['UPDATE "Customer" SET "email"']);
   assert.ok(/ALTER TABLE "Customer" ADD COLUMN\s+"passwordChangedAt"/.test(sql));
 });
+
+test("the commerce-slice migration is additive; LicenceAccessLog and RateLimitBucket enforce their rules", async () => {
+  const sql = readFileSync(new URL("20261031000000_commerce_slice/migration.sql", MIGRATIONS), "utf8").replace(/^--.*$/gm, "");
+  assert.equal(/\b(DROP|TRUNCATE|DELETE\s+FROM|UPDATE\s+"|ALTER\s+TABLE\s+"[A-Za-z]+"\s+(DROP|ALTER\s+COLUMN|RENAME))/i.test(sql), false, "no destructive or data-changing statement");
+  for (const t of ["LicenceAccessLog", "RateLimitBucket"]) assert.equal((await db.query(`SELECT 1 FROM "${t}"`)).rows.length, 0, `${t} starts empty`);
+
+  await db.exec(`INSERT INTO "Customer"(id, email, "updatedAt") VALUES ('slice-cus','slice@b.cd', now())`);
+  const log = (id: string, action: string, customer = "slice-cus") => `INSERT INTO "LicenceAccessLog"(id,"customerId","orderId","assignmentId",action) VALUES ('${id}','${customer}','o','a','${action}')`;
+  await db.exec(log("l1", "reveal"));
+  await db.exec(log("l2", "reveal_denied"));
+  await rejects(log("l3", "download"), /LicenceAccessLog_action_check/);
+  await rejects(log("l4", "reveal", "ghost"), /LicenceAccessLog_customerId_fkey/);
+  // the order and assignment ids are copies, not foreign keys: they may name something that no longer (or never) existed
+  assert.equal((await db.query(`SELECT 1 FROM "LicenceAccessLog" WHERE "orderId"='o'`)).rows.length, 2);
+
+  await db.exec(`INSERT INTO "RateLimitBucket"("key","windowStart","count") VALUES ('k', '2030-01-01T00:00:00Z', 1)`);
+  await rejects(`INSERT INTO "RateLimitBucket"("key","windowStart","count") VALUES ('k', '2030-01-01T00:00:00Z', 1)`, /RateLimitBucket_pkey/);
+  await rejects(`INSERT INTO "RateLimitBucket"("key","windowStart","count") VALUES ('k2', '2030-01-01T00:00:00Z', 0)`, /RateLimitBucket_count_check/);
+  await db.exec(`INSERT INTO "RateLimitBucket"("key","windowStart","count") VALUES ('k', '2030-01-01T00:15:00Z', 1)`); // another window of the same caller is fine
+});

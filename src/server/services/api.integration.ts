@@ -136,7 +136,8 @@ test("end to end: cart -> check -> order -> (no provider: refused) -> payment ->
   assert.equal((await json(await h.ordersGet(req("GET", "/api/orders", { as })))).orders.length, 1);
 
   // payments: no provider is registered yet, so nothing is written
-  const noProvider = await h.paymentsPost(req("POST", "/api/payments", { as, body: { orderId: order.id }, headers: idem("pay-key-0001") }));
+  // (a provider key that nothing implements; the built-in development fake answers only to PAYMENT_PROVIDER=fake)
+  const noProvider = await handlers({ ...ENABLED_ENV, PAYMENT_PROVIDER: "stripe" }).paymentsPost(req("POST", "/api/payments", { as, body: { orderId: order.id }, headers: idem("pay-key-0001") }));
   assert.deepEqual([noProvider.status, (await json(noProvider)).error.code], [503, "payments_not_configured"]);
   assert.equal(await t.db.payment.count(), 0);
   assert.equal((await t.db.order.findUniqueOrThrow({ where: { id: order.id } })).status, "pending");
@@ -156,20 +157,22 @@ test("end to end: cart -> check -> order -> (no provider: refused) -> payment ->
   const hook = (body: unknown, sig = "valid-test-signature") => h.webhook(new Request(`${SITE}/api/payments/webhook/fake`, { method: "POST", headers: { "x-signature": sig }, body: JSON.stringify(body) }), ctx({ provider: "fake" }));
   assert.equal((await hook(event, "forged")).status, 400);
   assert.equal((await t.db.order.findUniqueOrThrow({ where: { id: order.id } })).status, "payment_pending");
-  assert.deepEqual(await json(await hook(event)), { outcome: "applied" });
-  assert.deepEqual(await json(await hook(event)), { outcome: "duplicate" });
+  // a verified paid event now fulfils the order automatically (the keys were reserved when the order was created)
+  assert.deepEqual(await json(await hook(event)), { outcome: "applied", fulfilment: "fulfilled" });
+  assert.deepEqual(await json(await hook(event)), { outcome: "duplicate", fulfilment: "already" });
   assert.equal((await hook({ ...event, id: "evt-bad", amountCents: 1 })).status, 422);
   assert.equal((await hook({ ...event, id: "evt-ghost", providerPaymentId: "prov_unknown" })).status, 404);
-  assert.equal((await t.db.order.findUniqueOrThrow({ where: { id: order.id } })).status, "paid");
+  assert.equal((await t.db.order.findUniqueOrThrow({ where: { id: order.id } })).status, "fulfilled");
   assert.equal((await json(await h.paymentGet(req("GET", `/api/payments/${payment.payment.id}`, { as }), ctx({ id: payment.payment.id })))).payment.status, "paid");
 
-  // fulfilment is administrator-only
+  // the manual fulfilment endpoint stays administrator-only (it is now the retry path, not the normal one)
   assert.equal((await h.fulfilmentPost(req("POST", "/api/fulfilment", { as, body: { orderId: order.id } }))).status, 403);
   assert.equal((await h.fulfilmentPost(req("POST", "/api/fulfilment", { as: "none", body: { orderId: order.id } }))).status, 401);
-  assert.equal(await t.db.licenceAssignment.count(), 0);
+  assert.equal(await t.db.licenceAssignment.count(), 2, "already assigned by the webhook; nobody called /api/fulfilment");
   const done = await h.fulfilmentPost(req("POST", "/api/fulfilment", { as: "admin:root", body: { orderId: order.id } }));
   assert.equal(done.status, 200);
-  assert.deepEqual([(await json(done)).order.status, await t.db.licenceAssignment.count()], ["fulfilled", 2]);
+  const doneBody = await json(done);
+  assert.deepEqual([doneBody.order.status, doneBody.already, await t.db.licenceAssignment.count()], ["fulfilled", true, 2]);
   assert.equal((await h.fulfilmentPost(req("POST", "/api/fulfilment", { as: "admin:root", body: { orderId: "missing" } }))).status, 404);
   void customerId;
 });

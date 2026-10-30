@@ -47,6 +47,7 @@ export const ADMIN_NAV: NavGroup[] = [
     label: "Licences",
     items: [
       { href: "/admin/licences", label: "Licence inventory", permission: "licences:read" },
+      { href: "/admin/inventory", label: "Stock levels", permission: "licences:read" },
       { href: "/admin/licences/assignments", label: "Assignments", permission: "licences:read" },
     ],
   },

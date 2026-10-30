@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { Suspense, type ReactNode } from "react";
-import { Badge, Notice, PageHead, Panel, TableSkeleton } from "@/components/admin/ui";
-import { formatDateTime, humanize } from "@/lib/admin/format";
+import { Badge, Notice, PageHead, Panel, StatCard, StatusBadge, TableSkeleton } from "@/components/admin/ui";
+import { formatDateTime, formatMoney, humanize } from "@/lib/admin/format";
 import { can } from "@/server/admin/pageAuth";
 import * as q from "@/server/admin/queries";
 import { guard } from "./_lib/guard";
@@ -32,7 +32,7 @@ const state = (ok: boolean, yes: string, no: string) => <Badge tone={ok ? "succe
 
 async function Content() {
   return guard("dashboard:read", async (ctx) => {
-    const { counts: c, config, recentAudit } = await q.dashboard(ctx);
+    const { counts: c, config, recentAudit, alerts, recentOrders, revenue } = await q.dashboard(ctx);
     const link = (permission: Parameters<typeof can>[1], href: string) => (can(ctx, permission) ? href : undefined);
     return (
       <div className="space-y-4">
@@ -41,6 +41,62 @@ async function Content() {
             ? "Customers can place orders. This is controlled by the deployment environment."
             : "Nobody can place an order. The catalogue holds publisher reference records only; none is priced, stocked or authorised for resale."}
         </Notice>
+
+        <div className="grid grid-cols-2 gap-3 lg:grid-cols-5">
+          <StatCard label="Revenue" value={revenue && revenue.length ? revenue.map((r) => formatMoney(r.totalCents, r.currency)).join(" · ") : null} note={revenue ? "Paid orders" : "Needs orders access"} />
+          <StatCard label="Orders" value={can(ctx, "orders:read") ? (c.commerce.orders || null) : null} href={link("orders:read", "/admin/orders")} />
+          <StatCard label="Customers" value={c.customers.registered || null} href={link("customers:read", "/admin/customers")} />
+          <StatCard label="Products" value={c.catalogue.total || null} note={`${c.catalogue.commercial} commercial`} href={link("catalogue:read", "/admin/products")} />
+          <StatCard label="Available keys" value={can(ctx, "licences:read") ? (c.licences.available || null) : null} href={link("licences:read", "/admin/inventory")} />
+        </div>
+
+        <div className="flex flex-wrap gap-2 text-[13px]">
+          {([["catalogue:write", "/admin/products/new", "Add product"], ["licences:manage", "/admin/licences/import", "Import licence keys"], ["orders:read", "/admin/orders", "View orders"], ["catalogue:write", "/admin/publishers/new", "Add publisher"]] as const).map(([permission, href, label]) =>
+            can(ctx, permission) ? <Link key={href} href={href} className="inline-flex h-9 items-center rounded-store-sm border border-line-strong bg-surface px-3 font-medium hover:bg-surface-muted">{label}</Link> : null,
+          )}
+        </div>
+
+        {(alerts || recentOrders) && (
+          <div className="grid gap-4 xl:grid-cols-2">
+            {alerts && (
+              <Panel title="Inventory alerts" description="Active commercial products with 10 or fewer keys available." flush actions={link("licences:read", "/admin/licences") ? <Link href="/admin/licences" className="text-xs text-primary hover:underline">Inventory</Link> : undefined}>
+                {alerts.length === 0 ? (
+                  <p className="px-4 py-3 text-[13px] text-fg-muted">No stock alerts. Every active commercial product has more than 10 keys available, or none is active yet.</p>
+                ) : (
+                  <ul className="divide-y divide-line">
+                    {alerts.map((a) => (
+                      <li key={a.variantId} className="flex items-center gap-3 px-4 py-2 text-[13px]">
+                        <Badge tone={a.available === 0 ? "danger" : "warning"}>{a.available === 0 ? "Out of stock" : "Low stock"}</Badge>
+                        <Link href={"/admin/products/" + a.variantId} className="min-w-0 truncate hover:underline">{a.name}{a.variantLabel ? " (" + a.variantLabel + ")" : ""}</Link>
+                        <span className="ml-auto whitespace-nowrap tabular-nums text-fg-muted">{a.available} remaining</span>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </Panel>
+            )}
+            {recentOrders && (
+              <Panel title="Recent orders" description={revenue && revenue.length ? "Paid revenue: " + revenue.map((r) => formatMoney(r.totalCents, r.currency)).join(" · ") : "No paid orders yet."} flush actions={<Link href="/admin/orders" className="text-xs text-primary hover:underline">All orders</Link>}>
+                {recentOrders.length === 0 ? (
+                  <p className="px-4 py-3 text-[13px] text-fg-muted">No orders yet.</p>
+                ) : (
+                  <ul className="divide-y divide-line">
+                    {recentOrders.map((o) => (
+                      <li key={o.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 px-4 py-2 text-[13px]">
+                        <Link href={"/admin/orders/" + o.id} className="font-mono text-xs hover:underline">{o.orderNumber}</Link>
+                        <span className="min-w-0 truncate text-fg-muted">{o.customer.email}</span>
+                        <StatusBadge value={o.paymentStatus} />
+                        <StatusBadge value={o.status} />
+                        <span className="ml-auto whitespace-nowrap tabular-nums">{formatMoney(o.totalCents, o.currency)}</span>
+                        <span className="whitespace-nowrap text-xs text-fg-muted">{formatDateTime(o.createdAt)}</span>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </Panel>
+            )}
+          </div>
+        )}
 
         <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
           <Panel title="Catalogue">

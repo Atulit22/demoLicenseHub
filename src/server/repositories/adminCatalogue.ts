@@ -4,6 +4,7 @@
 // at that moment. Nothing here takes a client value for something the server owns (origin, resale authorisation,
 // stock derived from licence inventory, selling-price basis).
 
+import { randomUUID } from "node:crypto";
 import type { Db, PrismaClient } from "../db/prisma";
 import { inTransaction, isUniqueViolation, Prisma } from "../db/prisma";
 import { diffFields } from "../admin/audit";
@@ -657,5 +658,143 @@ export function updateFamily(client: PrismaClient, actor: AuditActor, id: string
     await tx.productFamily.update({ where: { id }, data: next, select: { id: true } });
     await appendAudit(tx, actor, { action: "family.update", entityType: "ProductFamily", entityId: id, metadata: { changes: diff } });
     return { id, changed: true };
+  });
+}
+
+// =============================== creating and duplicating products ===============================
+
+export interface ProductCreate {
+  name: string;
+  slug: string;
+  publisherId: string;
+  categoryId: string;
+  subcategoryId: string | null;
+  variantLabel: string | null;
+  shortDescription: string | null;
+  description: string | null;
+  platforms: string[];
+  licenceType: "subscription" | "perpetual" | "second_hand" | null;
+  termMonths: number | null;
+  region: string | null;
+}
+
+/**
+ * Creates a family with one variant, as a DRAFT commercial record with no price and unknown availability. Nothing about
+ * it is sellable: it still needs a price (pricing:write), availability that a mapped supplier covers, stock, and approval
+ * to go active. The server owns origin, status, availability and the catalogue ids; the client sends none of them.
+ */
+export async function createProduct(client: PrismaClient, actor: AuditActor, input: ProductCreate) {
+  try {
+    return await inTransaction(client, async (tx) => {
+      const [publisher, category, subcategory] = await Promise.all([
+        tx.publisher.findUnique({ where: { id: input.publisherId }, select: { id: true } }),
+        tx.category.findUnique({ where: { id: input.categoryId }, select: { id: true } }),
+        input.subcategoryId ? tx.subcategory.findUnique({ where: { id: input.subcategoryId }, select: { categoryId: true } }) : Promise.resolve(null),
+      ]);
+      if (!publisher) throw notFound("The publisher");
+      if (!category) throw notFound("The category");
+      if (input.subcategoryId && !subcategory) throw notFound("The subcategory");
+      checkSubcategoryBelongs(input.categoryId, subcategory);
+      const ids = randomUUID();
+      const family = await tx.productFamily.create({ data: { catalogueFamilyId: `admin-${ids}`, publisherId: input.publisherId, categoryId: input.categoryId, subcategoryId: input.subcategoryId }, select: { id: true } });
+      const row = await tx.productVariant.create({
+        data: {
+          catalogueProductId: `admin-${ids}`,
+          familyId: family.id,
+          slug: input.slug,
+          name: input.name,
+          variantLabel: input.variantLabel,
+          shortDescription: input.shortDescription,
+          description: input.description,
+          platforms: input.platforms,
+          licenceType: input.licenceType,
+          termMonths: input.termMonths,
+          region: input.region,
+          status: "draft",
+          origin: "commercial",
+          availability: "unknown",
+          sourceName: "LicenseHub administration",
+        },
+        select: { id: true, slug: true, name: true },
+      });
+      await appendAudit(tx, actor, { action: "product.create", entityType: "ProductVariant", entityId: row.id, metadata: { slug: row.slug, name: row.name, publisherId: input.publisherId, categoryId: input.categoryId } });
+      return row;
+    });
+  } catch (e) {
+    if (isUniqueViolation(e, "slug")) throw conflict("That slug");
+    throw e;
+  }
+}
+
+/**
+ * Copies a product's descriptive content into a new DRAFT in the same family. SKU, prices, availability, stock, images,
+ * supplier links, featured/best-seller flags and provenance are NOT copied: each is a fact about the original that the
+ * copy has not earned. The copy is a commercial draft that must be priced, stocked and approved like any new product.
+ */
+export async function duplicateProduct(client: PrismaClient, actor: AuditActor, id: string) {
+  return inTransaction(client, async (tx) => {
+    const src = await tx.productVariant.findUnique({
+      where: { id },
+      select: { familyId: true, slug: true, name: true, variantLabel: true, shortDescription: true, description: true, features: true, platforms: true, edition: true, kind: true, architecture: true, licenceType: true, termMonths: true, devices: true, devicesUnlimited: true, users: true, region: true, taxClass: true },
+    });
+    if (!src) throw notFound("The product");
+    let slug = `${src.slug}-copy`.slice(0, 80);
+    for (let n = 2; await tx.productVariant.findUnique({ where: { slug }, select: { id: true } }); n++) slug = `${src.slug.slice(0, 70)}-copy-${n}`;
+    const row = await tx.productVariant.create({
+      data: { ...src, slug, variantLabel: src.variantLabel ? `${src.variantLabel} (copy)` : "Copy", catalogueProductId: `admin-${randomUUID()}`, status: "draft", origin: "commercial", availability: "unknown", sourceName: "LicenseHub administration" },
+      select: { id: true, slug: true, name: true },
+    });
+    await appendAudit(tx, actor, { action: "product.duplicate", entityType: "ProductVariant", entityId: row.id, metadata: { copiedFrom: id, slug: row.slug } });
+    return row;
+  });
+}
+
+// =============================== promoting a reference product ===============================
+
+/** The slug typed back by the administrator is the explicit confirmation: it must name the product being changed. */
+function checkConfirmation(confirm: string, slug: string): void {
+  if (confirm !== slug) throw new AdminRuleError("not_permitted", "The confirmation does not match the product's slug, so nothing was changed.");
+}
+
+/**
+ * Reference -> commercial, IN PLACE. The record keeps its id, slug, aliases, family and catalogue metadata, so there is no
+ * second listing. It becomes a commercial DRAFT: still invisible to customers, with no price, stock or resale authorisation,
+ * each of which is added deliberately afterwards. Needs catalogue:approve (the caller checks). Audited as product.promote.
+ */
+export function promoteProduct(client: PrismaClient, actor: AuditActor, id: string, confirm: string) {
+  return inTransaction(client, async (tx) => {
+    const cur = await tx.productVariant.findUnique({ where: { id }, select: { id: true, slug: true, origin: true, status: true } });
+    if (!cur) throw notFound("The product");
+    if (cur.origin === "commercial") throw new AdminRuleError("conflict", "This product is already commercial.");
+    checkConfirmation(confirm, cur.slug);
+    await tx.productVariant.update({ where: { id }, data: { origin: "commercial", status: "draft" }, select: { id: true } });
+    await appendAudit(tx, actor, { action: "product.promote", entityType: "ProductVariant", entityId: id, metadata: { slug: cur.slug, from: { origin: cur.origin, status: cur.status }, to: { origin: "commercial", status: "draft" } } });
+    return { id, origin: "commercial" as const, status: "draft" as const };
+  });
+}
+
+/**
+ * Commercial -> reference again, allowed only while nothing depends on the product being commercial: no order has ever
+ * included it, it holds no licence keys, sits in no cart, has no supplier mapping and carries no LicenseHub price.
+ * Otherwise it is refused with the reason (discontinue it instead). The record returns to inactive reference information.
+ */
+export function demoteProduct(client: PrismaClient, actor: AuditActor, id: string, confirm: string) {
+  return inTransaction(client, async (tx) => {
+    const cur = await tx.productVariant.findUnique({ where: { id }, select: { id: true, slug: true, origin: true, status: true } });
+    if (!cur) throw notFound("The product");
+    if (cur.origin !== "commercial") throw new AdminRuleError("conflict", "This product is not commercial.");
+    checkConfirmation(confirm, cur.slug);
+    const [orders, keys, carts, mappings, prices] = await Promise.all([
+      tx.orderItem.count({ where: { variantId: id } }),
+      tx.licenceInventory.count({ where: { variantId: id } }),
+      tx.cartItem.count({ where: { variantId: id } }),
+      tx.supplierProduct.count({ where: { variantId: id } }),
+      tx.variantPrice.count({ where: { variantId: id, sellingPriceCents: { not: null } } }),
+    ]);
+    const blockers = [orders && `${orders} order line(s)`, keys && `${keys} licence key(s)`, carts && `${carts} cart line(s)`, mappings && `${mappings} supplier mapping(s)`, prices && "a LicenseHub price"].filter(Boolean);
+    if (blockers.length) throw new AdminRuleError("in_use", `It cannot go back to reference: it still has ${blockers.join(", ")}. Discontinue it instead.`);
+    await tx.productVariant.update({ where: { id }, data: { origin: "reference", status: "inactive", availability: "unknown" }, select: { id: true } });
+    await appendAudit(tx, actor, { action: "product.demote", entityType: "ProductVariant", entityId: id, metadata: { slug: cur.slug, from: { origin: cur.origin, status: cur.status }, to: { origin: "reference", status: "inactive" } } });
+    return { id, origin: "reference" as const, status: "inactive" as const };
   });
 }

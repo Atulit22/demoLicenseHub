@@ -2,6 +2,8 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
 import { AvailabilityForm, PriceForm, ProductEditor } from "@/components/admin/ProductForms";
+import { DuplicateProductButton } from "@/components/admin/ProductCreate";
+import { DemotePanel, OwnStockPanel, PromotePanel } from "@/components/admin/ProductLifecycle";
 import { AUTHORISATION_TEXT, Badge, EmptyState, KV, LinkCell, Mono, Notice, NotStated, PageHead, Panel, Readiness, StatusBadge, Td, TableSkeleton, TableWrap, tableClass, thClass, trClass } from "@/components/admin/ui";
 import { formatDate, formatDateTime, formatMoney, humanize } from "@/lib/admin/format";
 import { can } from "@/server/admin/pageAuth";
@@ -38,6 +40,7 @@ async function Content({ params }: { params: IdParams }) {
         <PageHead
           back={{ href: "/admin/products", label: "Products" }}
           title={p.name + (p.variantLabel ? ` · ${p.variantLabel}` : "")}
+          actions={canWrite ? <DuplicateProductButton id={p.id} /> : undefined}
           description={
             <span className="flex flex-wrap items-center gap-1.5">
               <StatusBadge value={p.origin} />
@@ -48,6 +51,25 @@ async function Content({ params }: { params: IdParams }) {
             </span>
           }
         />
+        {p.origin === "reference" && can(ctx, "catalogue:approve") && (
+          <div className="mb-4">
+            <Panel title="Promote to commercial" description="The first step towards selling this product.">
+              <PromotePanel id={p.id} slug={p.slug} />
+            </Panel>
+          </div>
+        )}
+        {p.origin === "commercial" && can(ctx, "supplier:map") && can(ctx, "supplier:write") && (
+          <div className="mb-4 grid gap-4 lg:grid-cols-2">
+            <Panel title="Own stock" description="Sell keys that LicenseHub holds itself.">
+              <OwnStockPanel id={p.id} />
+            </Panel>
+            {can(ctx, "catalogue:approve") && (
+              <Panel title="Return to reference" description="Undo the promotion, if nothing depends on it yet.">
+                <DemotePanel id={p.id} slug={p.slug} />
+              </Panel>
+            )}
+          </div>
+        )}
         {p.origin === "reference" && (
           <div className="mb-4">
             <Notice tone="info" title="Reference product">

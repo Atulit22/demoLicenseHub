@@ -14,7 +14,10 @@ import { randomUUID } from "node:crypto";
 import { requirePermission } from "../auth/authorization";
 import type { AdminSession } from "../auth/types";
 import { jsonError, jsonOk, route, type ApiDeps, type Handler, type RouteContext, type RouteSpec } from "../commerce/http";
+import { loadConfig } from "../commerce/config";
 import { isId } from "../commerce/validation";
+import * as lic from "../repositories/adminLicences";
+import { parseImport } from "./licenceImport";
 import * as cat from "../repositories/adminCatalogue";
 import * as com from "../repositories/adminCommerce";
 import * as sup from "../repositories/adminSupply";
@@ -86,10 +89,18 @@ export function buildAdminApi(deps: Partial<ApiDeps> = {}) {
 
   return {
     // ---------- overview ----------
-    dashboard: r({ method: "GET", permission: "dashboard:read", run: async (c) => { const d = await q.dashboard(read(c)); return body(c, { counts: d.counts, config: d.config, recentAudit: d.recentAudit }); } }),
+    dashboard: r({ method: "GET", permission: "dashboard:read", run: async (c) => { const d = await q.dashboard(read(c)); return body(c, { counts: d.counts, config: d.config, recentAudit: d.recentAudit, alerts: d.alerts, recentOrders: d.recentOrders, revenue: d.revenue }); } }),
 
     // ---------- catalogue ----------
     products: list("catalogue:read", q.products),
+    productPost: mutate("POST", "catalogue:write", parse.parseProductCreate, (c, actor) => cat.createProduct(c.db, actor, c.input), 201),
+    productPromotePost: mutate("POST", "catalogue:approve", parse.parseConfirm, (c, actor, id) => cat.promoteProduct(c.db, actor, id!, c.input.confirm)),
+    productDemotePost: mutate("POST", "catalogue:approve", parse.parseConfirm, (c, actor, id) => cat.demoteProduct(c.db, actor, id!, c.input.confirm)),
+    ownStockPost: mutate("POST", "supplier:map", parse.parseOwnStock, (c, actor, id) => {
+      requirePermission(c.session, "supplier:write"); // creating the internal supplier is a supplier write as well as a mapping
+      return sup.setUpOwnStock(c.db, actor, id!, c.input);
+    }, 201),
+    productDuplicatePost: mutate("POST", "catalogue:write", undefined, (c, actor, id) => cat.duplicateProduct(c.db, actor, id!), 201),
     productGet: detail("catalogue:read", (c, id) => q.productDetail(c, id)),
     productPatch: mutate("PATCH", "catalogue:write", parse.parseProductPatch, (c, actor, id) => cat.updateProduct(c.db, actor, id!, c.input as cat.ProductPatch, { canApprove: canApprove(c.session) })),
     productPricePost: mutate("POST", "pricing:write", parse.parsePrice, (c, actor, id) => cat.setProductPrice(c.db, actor, id!, c.input, c.now)),
@@ -140,6 +151,31 @@ export function buildAdminApi(deps: Partial<ApiDeps> = {}) {
     orderGet: detail("orders:read", (c, id) => q.orderDetail(c, id)),
     payments: list("payments:read", q.payments),
     licences: list("licences:read", q.licences),
+    // Bulk key import: preview shows what would happen (keys masked), commit re-checks and inserts atomically. Keys are
+    // encrypted before anything is stored and appear nowhere in the response, the audit record or a log line.
+    licenceImport: r<parse.LicenceImportBody>({
+      method: "POST",
+      permission: "licences:manage",
+      maxBodyBytes: 1_500_000,
+      parse: parse.parseLicenceImport,
+      run: async (c) => {
+        const rid = requestId(c);
+        requirePermission(c.session, "licences:manage");
+        const encryptionKey = loadConfig(env()).encryptionKey;
+        if (!encryptionKey) return jsonError(503, "encryption_not_configured", "Licence keys cannot be stored until ENCRYPTION_KEY is configured.");
+        const input = c.input;
+        const parsed = parseImport(input.content, input.format, input.product);
+        if (parsed.fatal) return jsonError(400, "invalid_request", undefined, [parsed.fatal]);
+        const plan = await lic.planImport(c.db, parsed, encryptionKey);
+        if (input.mode === "preview") return body(c, { counts: plan.counts, rows: plan.rows.filter((x) => x.outcome !== "ready").slice(0, 200), readySample: plan.rows.filter((x) => x.outcome === "ready").slice(0, 20) }, {}, 200, rid);
+        const actor = await actorOf(c, rid);
+        if (!actor) return jsonError(403, "forbidden", "You do not have permission to perform this action.");
+        return body(c, await lic.commitImport(c.db, actor, plan, { acceptSkipped: input.acceptSkipped }), {}, 201, rid);
+      },
+    }),
+    licenceGet: detail("licences:read", (c, id) => q.licenceDetail(c, id)),
+    // Takes one untouched key out of circulation (available -> invalid). Needs an explicit confirm and a reason; audited.
+    licenceDisablePost: mutate("POST", "licences:manage", parse.parseLicenceDisable, (c, actor, id) => lic.disableLicence(c.db, actor, id!, c.input.reason)),
     assignments: list("licences:read", q.assignments),
 
     // ---------- system ----------

@@ -1,6 +1,5 @@
 // TEST FIXTURE ONLY. Not served by the storefront (src/lib/catalogue/source.ts has no fallback); kept for the automated tests.
 // All names are fictional on purpose.
-// Temporary development data. The storefront reads it only through sample-adapter.ts, and only while no approved catalogue exists.
 
 import type { Category, LicenceType, Publisher, Region } from "@/types/catalogue";
 

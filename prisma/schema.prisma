@@ -418,6 +418,7 @@ model Customer {
   carts               Cart[]
   orders              Order[]
   sessions            AuthSession[]
+  licenceAccess       LicenceAccessLog[]
   verificationTokens  EmailVerificationToken[]
   passwordResetTokens PasswordResetToken[]
   createdAt           DateTime                 @default(now())
@@ -728,4 +729,33 @@ model AdminAuditLog {
   @@index([adminId, createdAt(sort: Desc)])
   @@index([entityType, entityId])
   @@index([action])
+}
+
+// ---------- customer licence access and rate limiting ----------
+
+/// One row per deliberate licence reveal by a customer (and per refused attempt). orderId / assignmentId are copies,
+/// not foreign keys, so the history survives later changes and a refused attempt for an unknown id can be recorded.
+/// Never holds a key, ciphertext or fingerprint.
+model LicenceAccessLog {
+  id           String   @id @default(cuid())
+  customerId   String
+  customer     Customer @relation(fields: [customerId], references: [id])
+  orderId      String?
+  assignmentId String?
+  /// "reveal" or "reveal_denied" (CHECK in the migration).
+  action       String
+  createdAt    DateTime @default(now())
+
+  @@index([customerId, createdAt])
+  @@index([assignmentId])
+}
+
+/// Fixed-window counters for rate limiting. `key` is a hash of the limiter name and the caller, never a raw value.
+model RateLimitBucket {
+  key         String
+  windowStart DateTime
+  count       Int
+
+  @@id([key, windowStart])
+  @@index([windowStart])
 }

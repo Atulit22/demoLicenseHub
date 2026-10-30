@@ -15,8 +15,9 @@ import { encryptSecret, fingerprintSecret } from "../commerce/security";
 import { assertLicenceTransition } from "../commerce/status";
 import { log } from "../logger";
 import { getOrderById, lockOrder, persistOrderChange } from "./orders";
+import { RESERVATION_TTL_MS, reserveInTransaction } from "./reservations";
 
-export const RESERVATION_TTL_MS = 15 * 60 * 1000;
+export { RESERVATION_TTL_MS, reserveInTransaction, type LineRequest } from "./reservations";
 
 export async function stockLicenceKey(
   db: Db,
@@ -50,35 +51,6 @@ export function countAvailable(db: Db, variantId: string, now: Date): Promise<nu
 
 export async function releaseExpiredReservations(db: Db, now: Date): Promise<number> {
   return (await db.licenceInventory.updateMany({ where: { status: "reserved", reservedUntil: { lte: now } }, data: { status: "available", reservedUntil: null, reservedForOrderItemId: null } })).count;
-}
-
-export interface LineRequest {
-  orderItemId: string;
-  variantId: string;
-  quantity: number;
-}
-
-/**
- * Reserves keys for every line inside the caller's transaction, all or nothing. Throws LicenceError
- * insufficient_stock when any line cannot be covered; the caller's transaction then rolls everything back.
- */
-export async function reserveInTransaction(tx: Prisma.TransactionClient, lines: readonly LineRequest[], now: Date, ttlMs: number): Promise<Map<string, string[]>> {
-  const out = new Map<string, string[]>();
-  for (const line of lines) {
-    if (!Number.isInteger(line.quantity) || line.quantity < 1) throw new LicenceError("insufficient_stock", "quantity must be a positive whole number");
-    const picked = await tx.$queryRaw<{ id: string }[]>`
-      SELECT id FROM "LicenceInventory"
-      WHERE "variantId" = ${line.variantId}
-        AND ("status" = 'available' OR ("status" = 'reserved' AND "reservedUntil" <= ${now}))
-      ORDER BY "createdAt", id
-      LIMIT ${line.quantity}
-      FOR UPDATE SKIP LOCKED`;
-    if (picked.length < line.quantity) throw new LicenceError("insufficient_stock", `only ${picked.length} of ${line.quantity} available`);
-    const ids = picked.map((r) => r.id);
-    await tx.licenceInventory.updateMany({ where: { id: { in: ids } }, data: { status: "reserved", reservedUntil: new Date(now.getTime() + ttlMs), reservedForOrderItemId: line.orderItemId } });
-    out.set(line.orderItemId, ids);
-  }
-  return out;
 }
 
 /** Turns an order item's live reservations into assignments inside the caller's transaction. */
@@ -118,7 +90,14 @@ export async function fulfilOrder(client: PrismaClient, orderId: string, actor: 
       if (order.fulfilmentStatus === "unfulfilled" || order.fulfilmentStatus === "failed") order = setFulfilmentStatus(order, "processing");
 
       const lines = order.items.map((i) => ({ orderItemId: i.id, variantId: i.variantId, quantity: i.quantity }));
-      await reserveInTransaction(tx, lines, now, ttlMs);
+      // Keys were reserved when the order was created. Keep the ones that are still this item's (even if the hold has
+      // lapsed, provided nobody else took the key meanwhile: the update re-checks ownership once any row lock is released),
+      // and reserve only what is missing. A shortage throws, which rolls everything back.
+      for (const l of lines) {
+        const kept = await tx.licenceInventory.updateMany({ where: { reservedForOrderItemId: l.orderItemId, status: "reserved" }, data: { reservedUntil: new Date(now.getTime() + ttlMs) } });
+        const missing = l.quantity - kept.count;
+        if (missing > 0) await reserveInTransaction(tx, [{ ...l, quantity: missing }], now, ttlMs);
+      }
       for (const l of lines) await assignInTransaction(tx, l.orderItemId, now);
 
       order = transitionOrder(setFulfilmentStatus(order, "fulfilled"), "fulfilled", actor, "licences assigned", now);

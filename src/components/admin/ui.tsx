@@ -46,6 +46,22 @@ export function Panel({ title, description, actions, children, flush, id, classN
   );
 }
 
+/** One headline figure. `value` null renders "No data yet" rather than a zero that would pass for a measurement. */
+export function StatCard({ label, value, note, href }: { label: string; value: ReactNode | null; note?: ReactNode; href?: string }) {
+  const body = (
+    <>
+      <dt className="text-[11px] font-medium uppercase tracking-wide text-fg-muted">{label}</dt>
+      <dd className={cx("mt-1 tabular-nums", value === null ? "text-sm text-fg-subtle" : "text-2xl font-semibold text-fg")}>{value === null ? "No data yet" : value}</dd>
+      {note && <p className="mt-0.5 text-xs text-fg-muted">{note}</p>}
+    </>
+  );
+  return (
+    <div className="rounded-store border border-line bg-surface p-4">
+      <dl>{href ? <Link href={href} className="block hover:opacity-80">{body}</Link> : body}</dl>
+    </div>
+  );
+}
+
 // ---------- badges ----------
 
 export type Tone = "neutral" | "success" | "warning" | "danger" | "info" | "brand";

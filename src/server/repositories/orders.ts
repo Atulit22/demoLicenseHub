@@ -16,9 +16,11 @@ import { createOrder, generateOrderNumber, transitionOrder, type Actor, type Cre
 import type { TaxConfig } from "../commerce/tax";
 import type { OrderStatus } from "../commerce/status";
 import type { AddressInput } from "../commerce/validation";
+import { LicenceError } from "../commerce/licence";
 import { loadDomainCart, lockCart } from "./carts";
 import { snapshotAddress } from "./customers";
 import { DEFAULT_CURRENCY, getVariantsByIds, lookupFrom } from "./products";
+import { RESERVATION_TTL_MS, reserveInTransaction } from "./reservations";
 
 export const orderSelect = {
   id: true, orderNumber: true, customerId: true, status: true, paymentStatus: true, fulfilmentStatus: true, currency: true,
@@ -119,6 +121,8 @@ export interface CreateOrderRequest {
   now: Date;
 }
 
+class OrderStockError extends Error {}
+
 export type CreateOrderOutcome = { ok: true; order: Order; created: boolean } | { ok: false; error: CreateOrderError };
 
 export async function createOrderFromCart(client: PrismaClient, req: CreateOrderRequest): Promise<CreateOrderOutcome> {
@@ -165,11 +169,24 @@ export async function createOrderFromCart(client: PrismaClient, req: CreateOrder
             events: { create: o.events.map((e) => ({ fromStatus: e.from, toStatus: e.to, actor: e.actor, reason: e.reason, createdAt: e.at })) },
           },
         });
+        // Hold the keys now, in this transaction, so two buyers can never pay for the same last key. Only products sold from
+        // licence keys are reserved here; one without any key inventory has nothing to hold. A shortage throws and rolls the
+        // whole order back (the cart stays open).
+        const variantIds = o.items.map((i) => i.variantId).filter((v): v is string => Boolean(v));
+        const keyed = new Set((await tx.licenceInventory.groupBy({ by: ["variantId"], where: { variantId: { in: variantIds } } })).map((g) => g.variantId));
+        const lines = o.items.filter((i) => i.variantId && keyed.has(i.variantId)).map((i) => ({ orderItemId: i.id, variantId: i.variantId as string, quantity: i.quantity }));
+        try {
+          await reserveInTransaction(tx, lines, req.now, RESERVATION_TTL_MS);
+        } catch (e) {
+          if (e instanceof LicenceError && e.code === "insufficient_stock") throw new OrderStockError();
+          throw e;
+        }
         await tx.cart.update({ where: { id: open.id }, data: { status: "converted" } });
         const saved = await tx.order.findUniqueOrThrow({ where: { id: o.id }, select: orderSelect });
         return { ok: true, order: toDomainOrder(saved), created: true } as const;
       });
     } catch (e) {
+      if (e instanceof OrderStockError) return { ok: false, error: { code: "insufficient_stock" } };
       // A duplicate order number is astronomically unlikely but possible: try again with a new number.
       if (isUniqueViolation(e, "orderNumber") && attempt < 3) continue;
       // A concurrent identical request won the race for the idempotency key: return its order.
@@ -195,6 +212,10 @@ async function findByIdempotencyKey(db: Db, customerId: string, key: string): Pr
  */
 export async function persistOrderChange(tx: Prisma.TransactionClient, before: Order, after: Order): Promise<void> {
   await tx.order.update({ where: { id: after.id }, data: { status: after.status, paymentStatus: after.paymentStatus, fulfilmentStatus: after.fulfilmentStatus, placedAt: after.placedAt } });
+  // An order that ends without being paid gives its held keys back to the pool.
+  if (after.status !== before.status && (after.status === "failed" || after.status === "cancelled")) {
+    await tx.licenceInventory.updateMany({ where: { reservedForOrderItemId: { in: after.items.map((i) => i.id) }, status: "reserved" }, data: { status: "available", reservedUntil: null, reservedForOrderItemId: null } });
+  }
   const added = after.events.slice(before.events.length);
   if (added.length) await tx.orderStatusEvent.createMany({ data: added.map((e) => ({ orderId: after.id, fromStatus: e.from, toStatus: e.to, actor: e.actor, reason: e.reason, createdAt: e.at })) });
 }

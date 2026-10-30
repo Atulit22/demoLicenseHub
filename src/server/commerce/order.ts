@@ -74,6 +74,7 @@ export type CreateOrderError =
   | { code: "not_orderable"; variantId: string; reason: NotOrderableReason | "variant_not_found" }
   | { code: "price_changed"; variantId: string; snapshotCents: number; currentCents: number }
   | { code: "currency_mismatch" }
+  | { code: "insufficient_stock" }
   | { code: "tax_unavailable"; variantId: string; tax: Exclude<TaxResult, { status: "calculated" }>["status"] };
 
 export type CreateOrderResult = { ok: true; order: Order } | { ok: false; error: CreateOrderError };

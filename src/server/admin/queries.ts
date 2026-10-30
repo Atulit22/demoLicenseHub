@@ -44,6 +44,10 @@ export interface Dashboard {
   counts: com.DashboardCounts;
   config: ConfigReport;
   recentAudit: audit.AuditRow[];
+  /** Present only for an administrator who may read them. */
+  alerts: com.InventoryAlert[] | null;
+  recentOrders: com.OrderRow[] | null;
+  revenue: { currency: string; totalCents: number }[] | null;
 }
 
 export async function dashboard(ctx: ReadCtx): Promise<Dashboard> {
@@ -52,7 +56,12 @@ export async function dashboard(ctx: ReadCtx): Promise<Dashboard> {
   // Recent activity is shown only to someone who may read the audit log, and only if there is any.
   const canAudit = requirePermissionQuiet(ctx.session, "audit:read");
   const recentAudit = canAudit ? (await audit.listAudit(ctx.db, {}, { page: 1, pageSize: 8 })).items : [];
-  return { counts, config: describeConfig(ctx.env, reachable), recentAudit };
+  const [alerts, recentOrders, revenue] = await Promise.all([
+    requirePermissionQuiet(ctx.session, "licences:read") ? com.inventoryAlerts(ctx.db) : null,
+    requirePermissionQuiet(ctx.session, "orders:read") ? com.listOrders(ctx.db, {}, { page: 1, pageSize: 5 }, "created", "desc").then((l) => l.items) : null,
+    requirePermissionQuiet(ctx.session, "orders:read") ? com.paidRevenue(ctx.db) : null,
+  ]);
+  return { counts, config: describeConfig(ctx.env, reachable), recentAudit, alerts, recentOrders, revenue };
 }
 
 function requirePermissionQuiet(session: AdminSession, permission: Parameters<typeof requirePermission>[1]): boolean {
@@ -72,6 +81,12 @@ export async function products(ctx: ReadCtx, sp: SearchInput) {
   const { sort, dir } = productSort(sp);
   const [list, options] = await Promise.all([cat.listProducts(ctx.db, filter, pageOf(sp), sort, dir), cat.catalogueOptions(ctx.db)]);
   return { list, options, filter, sort, dir };
+}
+
+/** Publishers, categories and subcategories for the "new product" form. */
+export async function productFormOptions(ctx: ReadCtx) {
+  requirePermission(ctx.session, "catalogue:write");
+  return cat.catalogueOptions(ctx.db);
 }
 
 export async function productDetail(ctx: ReadCtx, id: string) {
@@ -233,7 +248,7 @@ export async function payments(ctx: ReadCtx, sp: SearchInput) {
 
 export async function licences(ctx: ReadCtx, sp: SearchInput) {
   requirePermission(ctx.session, "licences:read");
-  const filter = { status: licenceStatusParam(sp), variantId: idParam(sp, "product"), supplierId: idParam(sp, "supplier") };
+  const filter = { q: searchText(sp), status: licenceStatusParam(sp), variantId: idParam(sp, "product"), supplierId: idParam(sp, "supplier") };
   const [list, stock, counts] = await Promise.all([com.listLicences(ctx.db, filter, pageOf(sp)), com.stockByProduct(ctx.db, { page: 1, pageSize: 10 }), com.dashboardCounts(ctx.db)]);
   return { list, stock, counts: counts.licences, filter };
 }
@@ -241,6 +256,22 @@ export async function licences(ctx: ReadCtx, sp: SearchInput) {
 export async function assignments(ctx: ReadCtx, sp: SearchInput) {
   requirePermission(ctx.session, "licences:read");
   return { list: await com.listAssignments(ctx.db, { orderId: idParam(sp, "order") }, pageOf(sp)) };
+}
+
+/** One inventory record's safe metadata, plus its audit history for an administrator who may read the audit log. */
+export async function licenceDetail(ctx: ReadCtx, id: string) {
+  requirePermission(ctx.session, "licences:read");
+  const licence = await com.getLicenceDetail(ctx.db, id);
+  if (!licence) return null;
+  const history = requirePermissionQuiet(ctx.session, "audit:read") ? await audit.recentAuditFor(ctx.db, "LicenceInventory", id, 20) : null;
+  return { licence, history };
+}
+
+export async function inventory(ctx: ReadCtx, sp: SearchInput) {
+  requirePermission(ctx.session, "licences:read");
+  const filter = { q: searchText(sp), level: oneOf(sp, "level", com.STOCK_LEVELS) };
+  const [list, counts] = await Promise.all([com.inventoryOverview(ctx.db, filter, pageOf(sp)), com.dashboardCounts(ctx.db)]);
+  return { list, counts: counts.licences, filter, threshold: com.LOW_STOCK_THRESHOLD };
 }
 
 // ---------- system ----------

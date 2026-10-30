@@ -16,6 +16,7 @@ import { inTransaction, isUniqueViolation, type Db, type Prisma, type PrismaClie
 import { applyProviderEvent, beginPayment, PaymentMismatchError, type PaymentRecord, type ProviderEvent } from "../commerce/payment";
 import { setPaymentStatus, transitionOrder, type Order } from "../commerce/order";
 import { log } from "../logger";
+import { fulfilOrder } from "./licences";
 import { getOrderById, lockOrder, orderSelect, persistOrderChange, toDomainOrder } from "./orders";
 
 const paymentSelect = { id: true, orderId: true, provider: true, providerPaymentId: true, idempotencyKey: true, amountCents: true, currency: true, status: true, failureCode: true } as const;
@@ -127,4 +128,22 @@ export async function processProviderEvent(client: PrismaClient, provider: strin
     }
     throw e;
   }
+}
+
+export type SettledOutcome = EventOutcome & { fulfilment?: "fulfilled" | "already" | "failed" | "not_ready" };
+
+/**
+ * Applies one VERIFIED provider event through processProviderEvent (nothing is bypassed), and when that event is a
+ * successful payment, fulfils the order straight away: the reserved keys are assigned and the order becomes
+ * fulfilled, with no administrator step. It also runs for a duplicate delivery of the paid event, so a crash between
+ * "payment recorded" and "keys assigned" is healed by the provider's retry. Fulfilment is idempotent and cannot
+ * assign a key twice. A shortage leaves the order paid with fulfilment "failed" for an administrator to retry.
+ */
+export async function processEventAndFulfil(client: PrismaClient, provider: string, event: ProviderEvent, now: Date): Promise<SettledOutcome> {
+  const outcome = await processProviderEvent(client, provider, event, now);
+  if (event.type !== "payment.paid" || (outcome.outcome !== "applied" && outcome.outcome !== "duplicate")) return outcome;
+  const payment = await getPaymentByProviderRef(client, provider, event.providerPaymentId);
+  if (!payment) return outcome;
+  const done = await fulfilOrder(client, payment.orderId, { id: "system" }, now);
+  return { ...outcome, fulfilment: done.ok ? (done.already ? "already" : "fulfilled") : done.code === "order_not_ready" ? "not_ready" : "failed" };
 }

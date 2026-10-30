@@ -362,3 +362,105 @@ export const paymentStatusParam = (sp: SearchInput) => oneOf(sp, "status", PAYME
 
 export const pageOf = parsePage;
 export { dateParam, idParam, one, oneOf, searchText, sortDir };
+
+// ---------- licence import ----------
+
+export interface LicenceImportBody {
+  mode: "preview" | "commit";
+  format: "csv" | "txt";
+  content: string;
+  /** SKU, slug or name. Required for TXT; for CSV it fills in rows that have no product column. */
+  product?: string;
+  /** Commit only: the admin has seen that some rows will be skipped and accepts that. */
+  acceptSkipped: boolean;
+}
+
+export function parseLicenceImport(body: unknown): Result<LicenceImportBody> {
+  const r = asRecord(body);
+  if (!r.ok) return r;
+  const b = r.value;
+  const errors = unknownKeys(b, ["mode", "format", "content", "product", "acceptSkipped"]);
+  if (!oneOfValue(b.mode, ["preview", "commit"] as const)) errors.push("mode must be preview or commit");
+  if (!oneOfValue(b.format, ["csv", "txt"] as const)) errors.push("format must be csv or txt");
+  if (typeof b.content !== "string" || b.content.trim() === "") errors.push("content is required");
+  else if (b.content.length > 1_000_000) errors.push("content is too large");
+  else if (b.content.includes("\u0000")) errors.push("content must be text");
+  const product = text(b, "product", errors, { max: 200 });
+  if (b.acceptSkipped !== undefined && typeof b.acceptSkipped !== "boolean") errors.push("acceptSkipped must be true or false");
+  if (errors.length) return fail(...errors);
+  return ok({ mode: b.mode as "preview" | "commit", format: b.format as "csv" | "txt", content: b.content as string, product, acceptSkipped: b.acceptSkipped === true });
+}
+
+// ---------- product creation ----------
+
+export function parseProductCreate(body: unknown): Result<import("../repositories/adminCatalogue").ProductCreate> {
+  const r = asRecord(body);
+  if (!r.ok) return r;
+  const b = r.value;
+  const errors = unknownKeys(b, ["name", "slug", "publisherId", "categoryId", "subcategoryId", "variantLabel", "shortDescription", "description", "platforms", "licenceType", "termMonths", "region"]);
+  const name = text(b, "name", errors, { max: 160, required: true });
+  const slugValue = slug(b, errors);
+  const publisherId = id(b, "publisherId", errors, true);
+  const categoryId = id(b, "categoryId", errors, true);
+  const subcategoryId = b.subcategoryId === undefined || b.subcategoryId === null || b.subcategoryId === "" ? null : id(b, "subcategoryId", errors, false) ?? null;
+  let licenceType: "subscription" | "perpetual" | "second_hand" | null = null;
+  if (b.licenceType !== undefined && b.licenceType !== null && b.licenceType !== "") {
+    if (oneOfValue(b.licenceType, LICENCE_TYPES)) licenceType = b.licenceType;
+    else errors.push("licenceType is not a known licence type");
+  }
+  let region: string | null = null;
+  if (b.region !== undefined && b.region !== null && b.region !== "") {
+    if (oneOfValue(b.region, REGIONS)) region = b.region;
+    else errors.push("region is not a known region");
+  }
+  let termMonths: number | null = null;
+  if (b.termMonths !== undefined && b.termMonths !== null && b.termMonths !== "") {
+    if (typeof b.termMonths !== "number" || !Number.isInteger(b.termMonths) || b.termMonths < 1 || b.termMonths > 600) errors.push("termMonths must be a whole number of months from 1 to 600");
+    else termMonths = b.termMonths;
+  }
+  let platforms: string[] = [];
+  if (b.platforms !== undefined) {
+    if (!Array.isArray(b.platforms) || b.platforms.length > 10 || b.platforms.some((p) => typeof p !== "string" || p.trim() === "" || p.length > 40 || NO_CONTROL.test(p))) errors.push("platforms must be up to 10 short names");
+    else platforms = (b.platforms as string[]).map((p) => p.trim());
+  }
+  const variantLabel = nullableText(b, "variantLabel", errors, 120) ?? null;
+  const shortDescription = nullableText(b, "shortDescription", errors, 300) ?? null;
+  const description = nullableText(b, "description", errors, 5000) ?? null;
+  if (errors.length) return fail(...errors);
+  return ok({ name: name!, slug: slugValue!, publisherId: publisherId!, categoryId: categoryId!, subcategoryId, platforms, licenceType, termMonths, region, variantLabel, shortDescription, description });
+}
+
+// ---------- promotion and own stock ----------
+
+export function parseConfirm(body: unknown): Result<{ confirm: string }> {
+  const r = asRecord(body);
+  if (!r.ok) return r;
+  const errors = unknownKeys(r.value, ["confirm"]);
+  const confirm = text(r.value, "confirm", errors, { max: 120, required: true });
+  return errors.length ? fail(...errors) : ok({ confirm: confirm! });
+}
+
+export function parseOwnStock(body: unknown): Result<{ supplierSku: string | null }> {
+  const r = asRecord(body);
+  if (!r.ok) return r;
+  const b = r.value;
+  const errors = unknownKeys(b, ["attestation", "supplierSku"]);
+  if (b.attestation !== true) errors.push("attestation must be true: it confirms that LicenseHub is authorised to resell this product");
+  let supplierSku: string | null = null;
+  if (b.supplierSku !== undefined && b.supplierSku !== null && b.supplierSku !== "") {
+    const s = text(b, "supplierSku", errors, { max: 64, required: true });
+    if (s !== undefined && !SKU_RE.test(s)) errors.push("supplierSku may only contain letters, digits and . _ - /");
+    else supplierSku = s ?? null;
+  }
+  return errors.length ? fail(...errors) : ok({ supplierSku });
+}
+
+/** Disabling a key needs an explicit confirmation flag and a short reason for the history. */
+export function parseLicenceDisable(body: unknown): Result<{ reason: string }> {
+  const r = asRecord(body);
+  if (!r.ok) return r;
+  const errors = unknownKeys(r.value, ["confirm", "reason"]);
+  if (r.value.confirm !== true) errors.push("confirm must be true");
+  const reason = text(r.value, "reason", errors, { min: 3, max: 200, required: true });
+  return errors.length ? fail(...errors) : ok({ reason: reason! });
+}

@@ -18,6 +18,7 @@
 // Rate limiting is intentionally not implemented here (a later phase); docs/AUTHENTICATION.md lists where it
 // is required.
 
+import { clientAddress, consume, type LimiterName } from "../rateLimit";
 import { authenticateRequest } from "../auth/authenticate";
 import { authorize, type AuthLevel } from "../auth/authorization";
 import { defaultEmailSender, type EmailSender } from "../auth/email";
@@ -42,11 +43,11 @@ export function jsonOk(body: unknown, status = 200, cookies: readonly string[] =
 
 const MAX_BODY_BYTES = 16 * 1024;
 
-export async function readJson(request: Request): Promise<Result<unknown>> {
+export async function readJson(request: Request, maxBytes = MAX_BODY_BYTES): Promise<Result<unknown>> {
   const type = request.headers.get("content-type") ?? "";
   if (!/^application\/json(\s*;|$)/i.test(type)) return fail("content-type must be application/json");
   const text = await request.text();
-  if (new TextEncoder().encode(text).length > MAX_BODY_BYTES) return fail("body is too large");
+  if (new TextEncoder().encode(text).length > maxBytes) return fail("body is too large");
   try {
     return ok(JSON.parse(text));
   } catch {
@@ -104,6 +105,10 @@ export interface RouteSpec<T> {
   permission?: Permission;
   /** "open" = not a commerce operation, so the commerce switch does not apply (accounts, admin, sign-in). Default: gated. */
   commerce?: "gated" | "open";
+  /** Rate limit: counted once per request that passes every other gate, just before the operation runs. `address` = the client address, `session` = the signed-in caller. */
+  rateLimit?: { name: LimiterName; by: "address" | "session" };
+  /** Largest accepted JSON body in bytes. Default 16 KB; only bulk endpoints (the licence import) raise it. */
+  maxBodyBytes?: number;
   /** Strict body parser for mutating routes. */
   parse?: (body: unknown) => Result<T>;
   /** The operation, reached only when every gate passes. */
@@ -133,7 +138,7 @@ export function route<T = undefined>(spec: RouteSpec<T>, deps: Partial<ApiDeps> 
 
     let input = undefined as T;
     if (mutating && spec.parse) {
-      const body = await readJson(request);
+      const body = await readJson(request, spec.maxBodyBytes);
       if (!body.ok) return jsonError(400, "invalid_request", undefined, body.errors);
       const parsed = spec.parse(body.value);
       if (!parsed.ok) return jsonError(400, "invalid_request", undefined, parsed.errors);
@@ -143,6 +148,13 @@ export function route<T = undefined>(spec: RouteSpec<T>, deps: Partial<ApiDeps> 
     if (spec.commerce !== "open" && !config.enabled) return jsonError(503, "commerce_disabled", "Ordering is not open.");
     if (!spec.run) return jsonError(501, "not_implemented", "This operation is not available.");
     try {
+      if (spec.rateLimit) {
+        const identity = spec.rateLimit.by === "session" && session ? `${session.kind}:${session.id}` : clientAddress(request);
+        const decision = await consume(await d.db(), spec.rateLimit.name, identity, d.now(), d.env);
+        if (!decision.allowed) {
+          return Response.json({ error: { code: "rate_limited", message: "Too many attempts. Please wait and try again." } }, { status: 429, headers: { "Cache-Control": "no-store", "Retry-After": String(decision.retryAfterSec) } });
+        }
+      }
       return await spec.run({ request, config, email: d.email, session, input, db: await d.db(), now: d.now(), params: ctx?.params ? flattenParams(await ctx.params) : {} });
     } catch (e) {
       return errorResponse(e, `${spec.method} ${new URL(request.url).pathname}`);

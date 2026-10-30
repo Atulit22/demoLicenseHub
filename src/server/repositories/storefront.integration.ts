@@ -18,7 +18,7 @@ import type { CatalogueData, CatalogueQuery, ProductView } from "../../types/cat
 import { planCatalogueSync } from "../commerce/catalogueSync";
 import { startTestDatabase, type TestDatabase } from "../testing/testdb";
 import { createVariant } from "../testing/fixtures";
-import { setProductPrice, updateFamily, updateProduct } from "./adminCatalogue";
+import { createProduct, setProductAvailability, setProductPrice, updateFamily, updateProduct } from "./adminCatalogue";
 import { seedReferenceCatalogue } from "./catalogueSeed";
 import { createStorefrontRepository } from "./storefrontCatalogue";
 
@@ -389,4 +389,66 @@ test("navigation resolves from the database in one batch, with neutral promo and
   } finally {
     setCatalogueRepository(null);
   }
+});
+
+// ---------- admin -> storefront lifecycle, and nothing secret on the way ----------
+
+test("a product created in the admin follows its status: draft hidden, active listed, repriced live, archived gone", async () => {
+  const [pub, cat] = await Promise.all([t.db.publisher.findUniqueOrThrow({ where: { slug: "microsoft" } }), t.db.category.findUniqueOrThrow({ where: { slug: "windows" } })]);
+  const created = await createProduct(t.db, ACTOR, {
+    name: "Lifecycle Suite", slug: "lifecycle-suite", publisherId: pub.id, categoryId: cat.id, subcategoryId: null, variantLabel: "1 device",
+    shortDescription: "Created in the admin", description: null, platforms: ["Windows"], licenceType: "perpetual", termMonths: null, region: "EU",
+  });
+  const inList = async (query: Partial<CatalogueQuery> = {}) => (await repo.queryProducts(q({ q: "lifecycle suite", ...query }))).items.some((x) => x.slug === "lifecycle-suite");
+
+  // draft: invisible to every storefront read, while the admin sees it
+  assert.equal(await repo.resolveSlug("lifecycle-suite"), null);
+  assert.equal(await inList(), false);
+  assert.deepEqual(await repo.getProductsBySlugs(["lifecycle-suite"]), {});
+  assert.equal((await t.db.productVariant.findUniqueOrThrow({ where: { id: created.id } })).status, "draft");
+
+  // active: listed and filterable by publisher, category and region, but not orderable (no price, no supplier)
+  await updateProduct(t.db, ACTOR, created.id, { status: "active" }, { canApprove: true });
+  const live = (await repo.resolveSlug("lifecycle-suite"))!.product;
+  assert.equal(isOrderable(live), false);
+  assert.equal(live.priceCents, null);
+  for (const f of [{}, { publisher: "microsoft" }, { category: "windows" }, { region: "EU" }, { type: "perpetual" }] as Partial<CatalogueQuery>[]) assert.equal(await inList(f), true, JSON.stringify(f));
+  assert.equal(await inList({ publisher: "adobe" }), false);
+  assert.equal(await inList({ region: "US" }), false);
+
+  // priced + authorised supplier + in stock: orderable, and a later price edit shows at once
+  await setProductPrice(t.db, ACTOR, created.id, { currency: "EUR", referencePriceCents: null, sellingPriceCents: 4_900, listPriceCents: null, taxInclusive: false }, new Date());
+  const supplier = await t.db.supplier.create({ data: { slug: "lifecycle-supplier", name: "Lifecycle Supplier", type: "distributor", agreementConfirmed: true, active: true } });
+  await t.db.supplierProduct.create({ data: { supplierId: supplier.id, supplierSku: "LIFECYCLE-1", variantId: created.id, mappingStatus: "mapped" } });
+  await setProductAvailability(t.db, ACTOR, created.id, "in_stock");
+  const orderable = (await repo.resolveSlug("lifecycle-suite"))!.product;
+  assert.deepEqual([orderable.priceCents, orderable.priceBasis, isOrderable(orderable)], [4_900, "licensehub", true]);
+  assert.equal((await repo.queryProducts(q({ availability: "orderable" }))).items.some((x) => x.slug === "lifecycle-suite"), true);
+  await setProductPrice(t.db, ACTOR, created.id, { currency: "EUR", referencePriceCents: null, sellingPriceCents: 3_900, listPriceCents: 5_900, taxInclusive: false }, new Date());
+  assert.equal((await repo.resolveSlug("lifecycle-suite"))!.product.priceCents, 3_900);
+  assert.equal((await repo.getDeals(20)).some((x) => x.slug === "lifecycle-suite"), true);
+
+  // archived (discontinued): no longer an active product anywhere
+  await updateProduct(t.db, ACTOR, created.id, { status: "discontinued" }, { canApprove: true });
+  assert.equal(await repo.resolveSlug("lifecycle-suite"), null);
+  assert.equal(await inList(), false);
+  assert.equal((await repo.queryProducts(q({ availability: "orderable" }))).items.some((x) => x.slug === "lifecycle-suite"), false);
+  assert.equal((await repo.getDeals(20)).some((x) => x.slug === "lifecycle-suite"), false);
+  assert.deepEqual(await repo.getProductsByIds(["lifecycle-suite", created.id]), []);
+});
+
+test("the storefront never carries licence key material: not in a card, a page, a shelf or a search", async () => {
+  const v = await createVariant(t.db, { key: "leakcheck", priceCents: 1_900, name: "Leak Check" });
+  const CIPHER = "CIPHERTEXT-SENTINEL-9f3a", FP = "FINGERPRINT-SENTINEL-77c1";
+  await t.db.licenceInventory.create({ data: { variantId: v.id, keyCiphertext: CIPHER, keyFingerprint: FP, status: "available" } });
+  await t.db.licenceInventory.create({ data: { variantId: v.id, keyCiphertext: CIPHER + "-2", keyFingerprint: FP + "-2", status: "invalid" } });
+  const everything = JSON.stringify([
+    await repo.resolveSlug("test-leakcheck"),
+    await repo.queryProducts(q({ q: "leak check" })),
+    await repo.getProductsByIds([v.publicId]),
+    await repo.getProductsBySlugs(["test-leakcheck"]),
+    await repo.getFeatured(50), await repo.getShowcase(5, 8), await repo.getFinderPool(4), await repo.getDeals(20),
+  ]);
+  assert.ok(everything.includes("Leak Check")); // the product itself was returned...
+  assert.equal(/SENTINEL|keyCiphertext|keyFingerprint|ciphertext|fingerprint/i.test(everything), false); // ...without any key material
 });

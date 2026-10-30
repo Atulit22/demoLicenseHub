@@ -17,6 +17,9 @@ export const AUDIT_ACTIONS = [
   "supplier.create", "supplier.update", "supplier.agreement",
   "mapping.create", "mapping.update",
   "cost.add",
+  "licence.import", "licence.disable",
+  "product.create", "product.duplicate", "product.promote", "product.demote",
+  "stock.own",
   "customer.status",
   "admin.role", "admin.status",
 ] as const;

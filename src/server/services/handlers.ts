@@ -8,7 +8,8 @@
 import { loadConfig } from "../commerce/config";
 import { errorResponse, } from "../commerce/errors";
 import { jsonError, jsonOk, route, type ApiDeps, type Handler, type RouteContext, type Session } from "../commerce/http";
-import { getPaymentProvider, PaymentNotConfiguredError, unconfiguredPaymentProvider, WebhookVerificationError, type PaymentProvider } from "../commerce/payment";
+import { PaymentNotConfiguredError, unconfiguredPaymentProvider, WebhookVerificationError, type PaymentProvider } from "../commerce/payment";
+import { resolvePaymentProvider } from "../commerce/providers";
 import { hashToken } from "../commerce/security";
 import { parseTaxConfig, type TaxConfig } from "../commerce/tax";
 import type { Order } from "../commerce/order";
@@ -18,7 +19,8 @@ import { addCartItem, checkStoredCart, clearCartItems, getCart, getOrCreateCart,
 import { createCustomer } from "../repositories/customers";
 import { fulfilOrder } from "../repositories/licences";
 import { createOrderFromCart, getOrderForCustomer, listOrdersForCustomer } from "../repositories/orders";
-import { attachProviderReference, failStartedPayment, getPaymentForCustomer, processProviderEvent, startPayment } from "../repositories/payments";
+import { listLicencesForCustomerOrder, revealLicence } from "../repositories/customerLicences";
+import { attachProviderReference, failStartedPayment, getPaymentForCustomer, processEventAndFulfil, startPayment } from "../repositories/payments";
 import { newSessionToken } from "../commerce/security";
 
 // ---------- helpers ----------
@@ -64,7 +66,7 @@ function orderView(o: Order) {
   };
 }
 
-const ORDER_ERROR_STATUS: Record<string, number> = { empty_cart: 422, not_orderable: 422, price_changed: 409, currency_mismatch: 409, tax_unavailable: 422 };
+const ORDER_ERROR_STATUS: Record<string, number> = { empty_cart: 422, not_orderable: 422, price_changed: 409, currency_mismatch: 409, tax_unavailable: 422, insufficient_stock: 409 };
 
 function taxConfigOf(raw: string | null): TaxConfig | null {
   try {
@@ -75,8 +77,8 @@ function taxConfigOf(raw: string | null): TaxConfig | null {
   }
 }
 
-function providerFor(ctx: Pick<RouteContext<unknown>, "config">): PaymentProvider {
-  return getPaymentProvider(ctx.config.paymentProvider);
+function providerFor(ctx: Pick<RouteContext<unknown>, "config">, env: Record<string, string | undefined>): PaymentProvider {
+  return resolvePaymentProvider(ctx.config.paymentProvider, { env, webhookSecret: ctx.config.paymentWebhookSecret });
 }
 
 // ---------- the handlers ----------
@@ -244,6 +246,7 @@ export function buildHandlers(deps: Partial<ApiDeps> = {}) {
     paymentsPost: r({
       method: "POST",
       auth: "customer",
+      rateLimit: { name: "payment", by: "session" },
       parse: (body) => {
         if (!isRecord(body)) return fail("body must be a JSON object");
         const errors = unknownKeys(body, ["orderId"]);
@@ -254,7 +257,7 @@ export function buildHandlers(deps: Partial<ApiDeps> = {}) {
         const { request, session, input, db, config, now } = ctx;
         const key = idempotencyKey(request);
         if (!key.ok) return jsonError(400, "invalid_request", undefined, key.errors);
-        const provider = providerFor(ctx);
+        const provider = providerFor(ctx, deps.env ?? process.env);
         if (provider === unconfiguredPaymentProvider) return jsonError(503, "payments_not_configured"); // before anything is written
         const started = await startPayment(db, { customerId: session!.id, orderId: input.orderId, idempotencyKey: key.value, provider: provider.key, now });
         if (!started.ok) return jsonError(started.code === "order_not_found" ? 404 : 409, started.code);
@@ -289,6 +292,40 @@ export function buildHandlers(deps: Partial<ApiDeps> = {}) {
       },
     }),
 
+    /**
+     * GET /api/orders/<id>/licences: which licences the customer's own order holds. Never a key. Anything that is not
+     * the caller's order is a 404, the same as an order that does not exist. Open even when ordering is closed: a
+     * customer keeps access to what they bought.
+     */
+    licencesGet: r({
+      method: "GET",
+      auth: "customer",
+      commerce: "open",
+      run: async ({ session, db, params }) => {
+        if (!isId(params.id)) return jsonError(404, "not_found");
+        const out = await listLicencesForCustomerOrder(db, session!.id, params.id);
+        return out ? jsonOk({ order: { id: out.orderId, orderNumber: out.orderNumber, fulfilmentStatus: out.fulfilmentStatus }, items: out.items }) : jsonError(404, "not_found");
+      },
+    }),
+
+    /**
+     * POST /api/orders/<id>/licences/<assignmentId>/reveal: the one place a key is returned. Authenticated, owner-only,
+     * rate-limited per customer, audited in LicenceAccessLog, and the response is never cached.
+     */
+    licenceReveal: r({
+      method: "POST",
+      auth: "customer",
+      commerce: "open",
+      rateLimit: { name: "reveal", by: "session" },
+      parse: NO_BODY,
+      run: async ({ session, db, config, params, now }) => {
+        if (!isId(params.id) || !isId(params.assignmentId)) return jsonError(404, "not_found");
+        if (!config.encryptionKey) return jsonError(503, "licence_delivery_unavailable");
+        const out = await revealLicence(db, { customerId: session!.id, orderId: params.id, assignmentId: params.assignmentId, encryptionKey: config.encryptionKey, now });
+        return out.ok ? jsonOk({ licenceKey: out.licenceKey }) : jsonError(404, "not_found");
+      },
+    }),
+
     /** POST /api/fulfilment { orderId }: administrator-only. */
     fulfilmentPost: r({
       method: "POST",
@@ -317,14 +354,14 @@ export function buildHandlers(deps: Partial<ApiDeps> = {}) {
       const config = loadConfig(d.env);
       try {
         const key = ctx ? (await ctx.params).provider : "";
-        const provider = getPaymentProvider(config.enabled && key === config.paymentProvider ? key : null);
+        const provider = resolvePaymentProvider(config.enabled && key === config.paymentProvider ? key : null, { env: d.env, webhookSecret: config.paymentWebhookSecret });
         const rawBody = await request.text();
         if (rawBody.length > 256 * 1024) return jsonError(413, "body_too_large");
         const event = provider.verifyWebhook({ rawBody, headers: Object.fromEntries(request.headers) });
-        const outcome = await processProviderEvent(await d.db(), provider.key, event, d.now());
+        const outcome = await processEventAndFulfil(await d.db(), provider.key, event, d.now());
         if (outcome.outcome === "unknown_payment") return jsonError(404, "unknown_payment");
         if (outcome.outcome === "rejected") return jsonError(422, "event_rejected");
-        return jsonOk({ outcome: outcome.outcome });
+        return jsonOk({ outcome: outcome.outcome, ...(outcome.fulfilment ? { fulfilment: outcome.fulfilment } : {}) });
       } catch (e) {
         if (e instanceof PaymentNotConfiguredError) return jsonError(503, "payments_not_configured");
         if (e instanceof WebhookVerificationError) return jsonError(400, "invalid_signature");

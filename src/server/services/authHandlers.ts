@@ -67,6 +67,7 @@ export function buildAuthHandlers(deps: Partial<ApiDeps> = {}) {
     /** POST /api/auth/register { email, name, password }: creates a customer and signs them in. Does not touch commerce. */
     register: r<{ email: string; name: string; password: string }>({
       method: "POST",
+      rateLimit: { name: "register", by: "address" },
       auth: "none",
       parse: (body) => {
         if (!isRecord(body)) return fail("body must be a JSON object");
@@ -90,6 +91,7 @@ export function buildAuthHandlers(deps: Partial<ApiDeps> = {}) {
     /** POST /api/auth/login { email, password }. Header `x-cart-token` (optional) merges that anonymous cart into the account. */
     login: r<{ email: string; password: string }>({
       method: "POST",
+      rateLimit: { name: "login", by: "address" },
       auth: "none",
       parse: (body) => {
         if (!isRecord(body)) return fail("body must be a JSON object");
@@ -162,6 +164,7 @@ export function buildAuthHandlers(deps: Partial<ApiDeps> = {}) {
     /** POST /api/auth/forgot-password { email }: the same 202 for every well-formed address. */
     forgotPassword: r<{ email: string }>({
       method: "POST",
+      rateLimit: { name: "password", by: "address" },
       auth: "none",
       parse: (body) => {
         if (!isRecord(body)) return fail("body must be a JSON object");
@@ -179,6 +182,7 @@ export function buildAuthHandlers(deps: Partial<ApiDeps> = {}) {
     /** POST /api/auth/reset-password { token, password }: spends the token, changes the password, ends every session. */
     resetPassword: r<{ token: unknown; password: unknown }>({
       method: "POST",
+      rateLimit: { name: "password", by: "address" },
       auth: "none",
       parse: (body) => {
         if (!isRecord(body)) return fail("body must be a JSON object");
@@ -265,6 +269,7 @@ export function buildAuthHandlers(deps: Partial<ApiDeps> = {}) {
     /** POST /api/admin/auth/login { email, password }: administrator sign-in. Separate cookie, short session. */
     adminLogin: r<{ email: string; password: string }>({
       method: "POST",
+      rateLimit: { name: "login", by: "address" },
       auth: "none",
       parse: (body) => {
         if (!isRecord(body)) return fail("body must be a JSON object");
