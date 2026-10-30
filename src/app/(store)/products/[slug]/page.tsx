@@ -4,20 +4,12 @@ import { Suspense } from "react";
 import { ChevronRight } from "lucide-react";
 import { BackToCatalogue } from "@/components/catalogue/BackToCatalogue";
 import { ProductDetails } from "@/components/catalogue/ProductDetails";
-import { getStaticProductSlugs, resolveProductSlug } from "@/lib/catalogue";
+import { resolveProductSlug } from "@/lib/catalogue";
 
 type Props = { params: Promise<{ slug: string }> };
 
-// Only the first slice of the catalogue is prerendered at build time; every other slug renders on demand
-// (dynamicParams defaults to true), so build time does not grow with the catalogue.
-export async function generateStaticParams() {
-  // The database may be unreachable while building; every slug then renders on demand.
-  try {
-    return (await getStaticProductSlugs()).map((slug) => ({ slug }));
-  } catch {
-    return [];
-  }
-}
+// No generateStaticParams: with Cache Components it must return at least one real param, which a catalogue that may
+// be empty (or unreachable) at build time cannot guarantee. Product pages therefore render on demand from PostgreSQL.
 
 export async function generateMetadata({ params }: Props) {
   const resolved = await resolveProductSlug((await params).slug);
