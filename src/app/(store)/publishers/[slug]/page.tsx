@@ -13,14 +13,8 @@ type Props = {
   searchParams: Promise<Record<string, string | string[] | undefined>>;
 };
 
-export async function generateStaticParams() {
-  // The database may be unreachable while building; every slug then renders on demand.
-  try {
-    return (await getPublisherEntries()).map(({ slug }) => ({ slug }));
-  } catch {
-    return [];
-  }
-}
+// No generateStaticParams: with Cache Components it must return at least one real param, which a catalogue that may
+// have no publishers (or be unreachable) at build time cannot guarantee. Publisher pages render on demand.
 
 export async function generateMetadata({ params }: Props) {
   const { slug } = await params;
