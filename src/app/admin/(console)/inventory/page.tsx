@@ -36,7 +36,7 @@ async function Content({ searchParams }: { searchParams: SP }) {
           <StatCard label="Assigned or delivered" value={counts.assigned + counts.delivered} />
           <StatCard label="Revoked or invalid" value={counts.invalid} />
         </div>
-        <Panel flush title="Commercial products" description={`Low stock means ${threshold} or fewer keys available. The threshold is a fixed constant for now, not a setting.`}>
+        <Panel flush title="Commercial products" description={`Low stock means at or below the product's own threshold (set on its edit page), or ${threshold} available keys when it has none. Sold = assigned or delivered to an order; Disabled = revoked or invalid.`}>
           <FilterForm action="/admin/inventory" active={active}>
             <SearchField defaultValue={filter.q} placeholder="Name or SKU" />
             <SelectField name="level" label="Stock level" value={filter.level} options={[{ value: "out", label: "Out of stock" }, { value: "low", label: "Low stock" }, { value: "ok", label: "In stock" }]} />
@@ -49,7 +49,7 @@ async function Content({ searchParams }: { searchParams: SP }) {
             <TableWrap label="Stock by product">
               <table className={tableClass}>
                 <caption className="sr-only">Stock levels, {list.total} products</caption>
-                <thead><tr><Th>Product</Th><Th>SKU</Th><Th>Status</Th><Th align="right">Total</Th><Th align="right">Available</Th><Th align="right">Reserved</Th><Th align="right">Sold</Th><Th align="right">Disabled</Th><Th>Level</Th><Th><span className="sr-only">Keys</span></Th></tr></thead>
+                <thead><tr><Th>Product</Th><Th>SKU</Th><Th>Status</Th><Th align="right">Total</Th><Th align="right">Available</Th><Th align="right">Reserved</Th><Th align="right">Sold</Th><Th align="right">Disabled</Th><Th align="right">Threshold</Th><Th>Level</Th><Th><span className="sr-only">Keys</span></Th></tr></thead>
                 <tbody>
                   {list.items.map((r) => (
                     <tr key={r.variantId} className={trClass}>
@@ -61,6 +61,7 @@ async function Content({ searchParams }: { searchParams: SP }) {
                       <Td align="right">{r.reserved}</Td>
                       <Td align="right">{r.assigned}</Td>
                       <Td align="right">{r.disabled}</Td>
+                      <Td align="right">{r.threshold}</Td>
                       <Td>{LEVEL[r.level]}</Td>
                       <Td>{r.total > 0 ? <Link href={`/admin/licences?product=${r.variantId}`} className="text-primary hover:underline">View keys</Link> : null}</Td>
                     </tr>

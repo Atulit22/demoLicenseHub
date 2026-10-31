@@ -105,7 +105,7 @@ async function Content({ params }: { params: IdParams }) {
                 origin={p.origin}
                 readOnly={!canWrite}
                 canApprove={can(ctx, "catalogue:approve")}
-                initial={{ name: p.name, variantLabel: p.variantLabel, sku: p.sku, shortDescription: p.shortDescription, description: p.description, features: p.features, platforms: p.platforms, licenceType: p.licenceType, termMonths: p.termMonths, devices: p.devices, devicesUnlimited: p.devicesUnlimited, users: p.users, region: p.region, taxClass: p.taxClass, bestSeller: p.bestSeller, status: p.status }}
+                initial={{ name: p.name, variantLabel: p.variantLabel, sku: p.sku, shortDescription: p.shortDescription, description: p.description, features: p.features, platforms: p.platforms, licenceType: p.licenceType, termMonths: p.termMonths, devices: p.devices, devicesUnlimited: p.devicesUnlimited, users: p.users, region: p.region, taxClass: p.taxClass, bestSeller: p.bestSeller, lowStockThreshold: p.lowStockThreshold, status: p.status }}
               />
             </Panel>
 

@@ -329,3 +329,14 @@ test("the disable request needs confirm:true and a reason, and refuses anything 
     assert.equal(parse.parseLicenceDisable(bad).ok, false, JSON.stringify(bad));
   }
 });
+
+test("the import request carries provenance only as a validated set: cost and currency together, whole non-negative cents, nothing forged", () => {
+  const base = { mode: "commit", format: "txt", content: "KEY-0001", product: "SKU" };
+  const good = parse.parseLicenceImport({ ...base, purchaseReference: " INV-9 ", acquisitionCostCents: 1250, currency: "EUR", sourceName: "keys.txt" });
+  assert.deepEqual(good.ok && { ref: good.value.purchaseReference, cost: good.value.acquisitionCostCents, cur: good.value.currency, file: good.value.sourceName }, { ref: "INV-9", cost: 1250, cur: "EUR", file: "keys.txt" });
+  const bare = parse.parseLicenceImport(base);
+  assert.deepEqual(bare.ok && [bare.value.purchaseReference, bare.value.acquisitionCostCents, bare.value.currency], [undefined, undefined, undefined]);
+  for (const bad of [{ acquisitionCostCents: 5 }, { currency: "EUR" }, { acquisitionCostCents: -1, currency: "EUR" }, { acquisitionCostCents: 0.5, currency: "EUR" }, { acquisitionCostCents: 5, currency: "eur" }, { purchaseReference: "x".repeat(101) }, { batchId: "x" }, { importedById: "x" }]) {
+    assert.equal(parse.parseLicenceImport({ ...base, ...bad }).ok, false, JSON.stringify(bad));
+  }
+});

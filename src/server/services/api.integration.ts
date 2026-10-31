@@ -66,7 +66,9 @@ test("with the switch OFF every commerce endpoint refuses and the database is ne
     h.fulfilmentPost(req("POST", "/api/fulfilment", { as: "admin:root", body: { orderId: "o1" } })),
     h.webhook(req("POST", "/api/payments/webhook/fake", { origin: null, body: {} }), ctx({ provider: "fake" })),
   ]);
-  assert.deepEqual(out.map((r) => r.status), [503, 503, 503, 503, 503, 503, 503, 503, 503, 503]);
+  // every commerce action is closed; READING one's own orders (index 5) is not: it is how a customer reaches what they already bought
+  assert.deepEqual(out.map((r) => r.status), [503, 503, 503, 503, 503, 200, 503, 503, 503, 503]);
+  assert.deepEqual((await json(out[5])).orders, [], "with nothing bought the list is simply empty");
   assert.equal((await json(out[0])).error.code, "commerce_disabled");
   assert.deepEqual(await counts(), before);
   // The default (no COMMERCE_ENABLED at all) behaves the same.

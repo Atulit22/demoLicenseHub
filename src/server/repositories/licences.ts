@@ -14,6 +14,7 @@ import { setFulfilmentStatus, transitionOrder, type Actor, type Order } from "..
 import { encryptSecret, fingerprintSecret } from "../commerce/security";
 import { assertLicenceTransition } from "../commerce/status";
 import { log } from "../logger";
+import { orderIdsOfItems, recordFulfilmentEvents, recordReleases } from "./fulfilmentEvents";
 import { getOrderById, lockOrder, persistOrderChange } from "./orders";
 import { RESERVATION_TTL_MS, reserveInTransaction } from "./reservations";
 
@@ -49,12 +50,19 @@ export function countAvailable(db: Db, variantId: string, now: Date): Promise<nu
   return db.licenceInventory.count({ where: { variantId, OR: [{ status: "available" }, { status: "reserved", reservedUntil: { lte: now } }] } });
 }
 
-export async function releaseExpiredReservations(db: Db, now: Date): Promise<number> {
-  return (await db.licenceInventory.updateMany({ where: { status: "reserved", reservedUntil: { lte: now } }, data: { status: "available", reservedUntil: null, reservedForOrderItemId: null } })).count;
+export function releaseExpiredReservations(client: PrismaClient, now: Date): Promise<number> {
+  return inTransaction(client, async (tx) => {
+    const lapsed = await tx.licenceInventory.findMany({ where: { status: "reserved", reservedUntil: { lte: now } }, select: { id: true, reservedForOrderItemId: true } });
+    if (lapsed.length === 0) return 0;
+    // Only the rows seen above are released, and only if they are still lapsed reservations.
+    const released = await tx.licenceInventory.updateMany({ where: { id: { in: lapsed.map((k) => k.id) }, status: "reserved", reservedUntil: { lte: now } }, data: { status: "available", reservedUntil: null, reservedForOrderItemId: null } });
+    await recordReleases(tx, lapsed, "reservation expired", "system");
+    return released.count;
+  });
 }
 
 /** Turns an order item's live reservations into assignments inside the caller's transaction. */
-export async function assignInTransaction(tx: Prisma.TransactionClient, orderItemId: string, now: Date): Promise<string[]> {
+export async function assignInTransaction(tx: Prisma.TransactionClient, orderItemId: string, now: Date, actor = "system"): Promise<string[]> {
   const held = await tx.licenceInventory.findMany({ where: { reservedForOrderItemId: orderItemId }, select: { id: true, status: true, reservedUntil: true } });
   if (held.some((k) => k.status === "assigned" || k.status === "delivered")) throw new LicenceError("already_assigned");
   const reserved = held.filter((k) => k.status === "reserved");
@@ -64,6 +72,8 @@ export async function assignInTransaction(tx: Prisma.TransactionClient, orderIte
   const ids = reserved.map((k) => k.id);
   await tx.licenceAssignment.createMany({ data: ids.map((inventoryId) => ({ orderItemId, inventoryId, assignedAt: now })) });
   await tx.licenceInventory.updateMany({ where: { id: { in: ids } }, data: { status: "assigned", reservedUntil: null } });
+  const orderOf = await orderIdsOfItems(tx, [orderItemId]);
+  if (orderOf.has(orderItemId)) await recordFulfilmentEvents(tx, [{ orderId: orderOf.get(orderItemId)!, orderItemId, type: "licence_assigned", actor, detail: { quantity: ids.length, licenceIds: ids } }]);
   return ids;
 }
 
@@ -96,12 +106,13 @@ export async function fulfilOrder(client: PrismaClient, orderId: string, actor: 
       for (const l of lines) {
         const kept = await tx.licenceInventory.updateMany({ where: { reservedForOrderItemId: l.orderItemId, status: "reserved" }, data: { reservedUntil: new Date(now.getTime() + ttlMs) } });
         const missing = l.quantity - kept.count;
-        if (missing > 0) await reserveInTransaction(tx, [{ ...l, quantity: missing }], now, ttlMs);
+        if (missing > 0) await reserveInTransaction(tx, [{ ...l, quantity: missing }], now, ttlMs, actor.id);
       }
-      for (const l of lines) await assignInTransaction(tx, l.orderItemId, now);
+      for (const l of lines) await assignInTransaction(tx, l.orderItemId, now, actor.id);
 
       order = transitionOrder(setFulfilmentStatus(order, "fulfilled"), "fulfilled", actor, "licences assigned", now);
       await persistOrderChange(tx, before, order);
+      await recordFulfilmentEvents(tx, [{ orderId, type: "order_fulfilled", actor: actor.id, detail: { items: lines.length, units: lines.reduce((n, l) => n + l.quantity, 0) } }]);
       return { ok: true, order, already: false };
     });
   } catch (e) {
@@ -124,6 +135,7 @@ async function markFulfilmentFailed(client: PrismaClient, orderId: string, actor
     if (after.fulfilmentStatus === "unfulfilled") after = setFulfilmentStatus(after, "processing");
     if (after.fulfilmentStatus === "processing") after = setFulfilmentStatus(after, "failed");
     await persistOrderChange(tx, before, after);
+    await recordFulfilmentEvents(tx, [{ orderId, type: "fulfilment_failed", actor: actor.id, detail: { reason: "insufficient_stock" } }]);
   });
 }
 
@@ -137,7 +149,25 @@ export function markDelivered(client: PrismaClient, orderItemId: string, now: Da
     const ids = keys.map((k) => k.id);
     await tx.licenceInventory.updateMany({ where: { id: { in: ids } }, data: { status: "delivered" } });
     await tx.licenceAssignment.updateMany({ where: { inventoryId: { in: ids } }, data: { deliveredAt: now } });
+    const orderOf = await orderIdsOfItems(tx, [orderItemId]);
+    if (orderOf.has(orderItemId)) await recordFulfilmentEvents(tx, [{ orderId: orderOf.get(orderItemId)!, orderItemId, type: "licence_delivered", actor: "system", detail: { quantity: ids.length, licenceIds: ids } }]);
     return ids.length;
+  });
+}
+
+/**
+ * Marks ONE assigned key delivered: the key a customer has just been shown. An order line with several units has one key per
+ * unit, and showing one of them must not mark the others delivered. Returns false when it was already delivered (or is not
+ * assigned), so a concurrent reveal changes nothing twice.
+ */
+export function markLicenceDelivered(client: PrismaClient, inventoryId: string, now: Date, actor: string): Promise<boolean> {
+  return inTransaction(client, async (tx) => {
+    const done = await tx.licenceInventory.updateMany({ where: { id: inventoryId, status: "assigned" }, data: { status: "delivered" } });
+    if (done.count !== 1) return false;
+    const a = await tx.licenceAssignment.update({ where: { inventoryId }, data: { deliveredAt: now }, select: { orderItemId: true } });
+    const orderOf = await orderIdsOfItems(tx, [a.orderItemId]);
+    if (orderOf.has(a.orderItemId)) await recordFulfilmentEvents(tx, [{ orderId: orderOf.get(a.orderItemId)!, orderItemId: a.orderItemId, type: "licence_delivered", actor, detail: { quantity: 1, licenceIds: [inventoryId] } }]);
+    return true;
   });
 }
 
@@ -159,6 +189,12 @@ export async function invalidateLicenceKey(db: Db, inventoryId: string): Promise
 }
 
 /** Releases an order item's reservation (not yet assigned) back to the pool. */
-export async function releaseReservation(db: Db, orderItemId: string): Promise<number> {
-  return (await db.licenceInventory.updateMany({ where: { reservedForOrderItemId: orderItemId, status: "reserved" }, data: { status: "available", reservedUntil: null, reservedForOrderItemId: null } })).count;
+export function releaseReservation(client: PrismaClient, orderItemId: string, actor = "system"): Promise<number> {
+  return inTransaction(client, async (tx) => {
+    const held = await tx.licenceInventory.findMany({ where: { reservedForOrderItemId: orderItemId, status: "reserved" }, select: { id: true, reservedForOrderItemId: true } });
+    if (held.length === 0) return 0;
+    const released = await tx.licenceInventory.updateMany({ where: { id: { in: held.map((k) => k.id) }, status: "reserved" }, data: { status: "available", reservedUntil: null, reservedForOrderItemId: null } });
+    await recordReleases(tx, held, "released", actor);
+    return released.count;
+  });
 }

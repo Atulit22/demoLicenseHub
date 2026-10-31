@@ -447,6 +447,7 @@ export interface ProductDetail {
   region: string | null;
   taxClass: "standard" | "reduced" | "zero" | "exempt" | "unknown";
   bestSeller: boolean;
+  lowStockThreshold: number | null;
   status: ProductStatus;
   origin: CatalogueOrigin;
   availability: Availability;
@@ -471,7 +472,7 @@ export async function getProductDetail(db: Db, id: string): Promise<ProductDetai
     where: { id },
     select: {
       ...variantSelect,
-      shortDescription: true, description: true, features: true, bestSeller: true, images: true, sourceName: true, sourceUrl: true, sourceImportedAt: true, createdAt: true, updatedAt: true,
+      shortDescription: true, description: true, features: true, bestSeller: true, lowStockThreshold: true, images: true, sourceName: true, sourceUrl: true, sourceImportedAt: true, createdAt: true, updatedAt: true,
       slugAliases: { select: { slug: true }, orderBy: { slug: "asc" }, take: 50 },
       family: { select: { id: true, catalogueFamilyId: true, publisher: { select: { id: true, name: true } }, category: { select: { id: true, name: true, slug: true } }, subcategory: { select: { id: true, name: true } } } },
       prices: { select: { currency: true, referencePriceCents: true, sellingPriceCents: true, listPriceCents: true, priceBasis: true, taxInclusive: true, validFrom: true }, orderBy: { currency: "asc" } },
@@ -484,7 +485,7 @@ export async function getProductDetail(db: Db, id: string): Promise<ProductDetai
   return {
     id: row.id, catalogueProductId: row.catalogueProductId, slug: row.slug, slugAliases: row.slugAliases.map((a) => a.slug), sku: row.sku, name: row.name, variantLabel: row.variantLabel,
     shortDescription: row.shortDescription, description: row.description, features: row.features, platforms: row.platforms, licenceType: row.licenceType, termMonths: row.termMonths,
-    devices: row.devices, devicesUnlimited: row.devicesUnlimited, users: row.users, region: row.region, taxClass: row.taxClass, bestSeller: row.bestSeller, status: row.status, origin: row.origin,
+    devices: row.devices, devicesUnlimited: row.devicesUnlimited, users: row.users, region: row.region, taxClass: row.taxClass, bestSeller: row.bestSeller, lowStockThreshold: row.lowStockThreshold, status: row.status, origin: row.origin,
     availability: row.availability, stockQuantity: row.stockQuantity, images: readImages(row.images), sourceName: row.sourceName, sourceUrl: row.sourceUrl, sourceImportedAt: row.sourceImportedAt,
     createdAt: row.createdAt, updatedAt: row.updatedAt,
     family: { id: row.family.id, catalogueFamilyId: row.family.catalogueFamilyId, publisher: row.family.publisher, category: { id: row.family.category.id, name: row.family.category.name }, subcategory: row.family.subcategory },
@@ -513,10 +514,12 @@ export interface ProductPatch {
   region?: string | null;
   taxClass?: "standard" | "reduced" | "zero" | "exempt" | "unknown";
   bestSeller?: boolean;
+  /** Available keys at or below which the product is "low stock". Null = the default. */
+  lowStockThreshold?: number | null;
   status?: ProductStatus;
 }
 
-const CONTENT_FIELDS = ["name", "variantLabel", "sku", "shortDescription", "description", "features", "platforms", "licenceType", "termMonths", "devices", "devicesUnlimited", "users", "region", "taxClass", "bestSeller"] as const;
+const CONTENT_FIELDS = ["name", "variantLabel", "sku", "shortDescription", "description", "features", "platforms", "licenceType", "termMonths", "devices", "devicesUnlimited", "users", "region", "taxClass", "bestSeller", "lowStockThreshold"] as const;
 
 /** Updates a product's descriptive fields and (with approval where required) its status, with audit records. */
 export async function updateProduct(client: PrismaClient, actor: AuditActor, id: string, patch: ProductPatch, opts: { canApprove: boolean }) {
@@ -524,7 +527,7 @@ export async function updateProduct(client: PrismaClient, actor: AuditActor, id:
     return await inTransaction(client, async (tx) => {
       const cur = await tx.productVariant.findUnique({
         where: { id },
-        select: { id: true, name: true, variantLabel: true, sku: true, shortDescription: true, description: true, features: true, platforms: true, licenceType: true, termMonths: true, devices: true, devicesUnlimited: true, users: true, region: true, taxClass: true, bestSeller: true, status: true, origin: true },
+        select: { id: true, name: true, variantLabel: true, sku: true, shortDescription: true, description: true, features: true, platforms: true, licenceType: true, termMonths: true, devices: true, devicesUnlimited: true, users: true, region: true, taxClass: true, bestSeller: true, lowStockThreshold: true, status: true, origin: true },
       });
       if (!cur) throw notFound("The product");
       const { status, ...content } = patch;
@@ -695,6 +698,7 @@ export async function createProduct(client: PrismaClient, actor: AuditActor, inp
       if (!category) throw notFound("The category");
       if (input.subcategoryId && !subcategory) throw notFound("The subcategory");
       checkSubcategoryBelongs(input.categoryId, subcategory);
+      if (await tx.productSlugAlias.findUnique({ where: { slug: input.slug }, select: { slug: true } })) throw conflict("That slug");
       const ids = randomUUID();
       const family = await tx.productFamily.create({ data: { catalogueFamilyId: `admin-${ids}`, publisherId: input.publisherId, categoryId: input.categoryId, subcategoryId: input.subcategoryId }, select: { id: true } });
       const row = await tx.productVariant.create({

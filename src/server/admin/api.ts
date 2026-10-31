@@ -17,7 +17,9 @@ import { jsonError, jsonOk, route, type ApiDeps, type Handler, type RouteContext
 import { loadConfig } from "../commerce/config";
 import { isId } from "../commerce/validation";
 import * as lic from "../repositories/adminLicences";
-import { parseImport } from "./licenceImport";
+import * as pimp from "../repositories/adminProductImport";
+import { checkMapping, inspect as inspectTable, parseRows, readTable, SpreadsheetError } from "./productImport";
+import { parseImport, parseXlsxImport } from "./licenceImport";
 import * as cat from "../repositories/adminCatalogue";
 import * as com from "../repositories/adminCommerce";
 import * as sup from "../repositories/adminSupply";
@@ -127,6 +129,50 @@ export function buildAdminApi(deps: Partial<ApiDeps> = {}) {
     subcategoryPatch: mutate("PATCH", "catalogue:write", (b) => parse.parseSubcategory(b, "update"), (c, actor, id) => cat.updateSubcategory(c.db, actor, id!, c.input as { name: string })),
     subcategoryDelete: mutate("DELETE", "catalogue:delete", undefined, (c, actor, id) => cat.deleteSubcategory(c.db, actor, id!)),
 
+    // Bulk product import: inspect (headers and a suggested mapping), preview (validate everything, store nothing) and commit
+    // (re-validate against the database as it is now, then create every valid product, its price and its audit entries in one
+    // transaction). The file is read here; nothing from it is stored except the counts, the file name and the mapping.
+    productImportPost: r<parse.ProductImportBody>({
+      method: "POST",
+      permission: "catalogue:write",
+      maxBodyBytes: 3_900_000,
+      parse: parse.parseProductImport,
+      run: async (c) => {
+        const rid = requestId(c);
+        requirePermission(c.session, "catalogue:write");
+        const input = c.input;
+        let table;
+        try {
+          table = readTable(input.format, input.format === "csv" ? { text: input.content } : { bytes: Buffer.from(input.contentBase64 ?? "", "base64") });
+        } catch (e) {
+          if (e instanceof SpreadsheetError) return jsonError(400, "invalid_file", e.message);
+          throw e;
+        }
+        if (input.mode === "inspect") return body(c, inspectTable(table), {}, 200, rid);
+        const checked = checkMapping(table, input.mapping);
+        if (checked.problems.length) return jsonError(400, "invalid_mapping", undefined, checked.problems);
+        const results = parseRows(table, checked.mapping);
+        // A price is a pricing decision: it needs the permission the price form needs, for the whole file.
+        if (results.some((x) => x.row?.price)) requirePermission(c.session, "pricing:write");
+        const plan = await pimp.planProductImport(c.db, results);
+        if (input.mode === "preview") {
+          return body(c, {
+            counts: plan.counts,
+            mapping: checked.mapping,
+            ignoredColumns: table.headers.filter((h) => h !== "" && !Object.values(checked.mapping).includes(h)),
+            problems: plan.rows.filter((x) => x.outcome !== "ready").slice(0, 200),
+            sample: plan.rows.filter((x) => x.outcome === "ready").slice(0, 20),
+          }, {}, 200, rid);
+        }
+        const actor = await actorOf(c, rid);
+        if (!actor) return jsonError(403, "forbidden", "You do not have permission to perform this action.");
+        return body(c, await pimp.commitProductImport(c.db, actor, plan, { acceptSkipped: input.acceptSkipped, format: input.format, sourceName: input.sourceName ?? null, mapping: checked.mapping, now: c.now }), {}, 201, rid);
+      },
+    }),
+    productImports: list("catalogue:read", q.productImports),
+    productImportGet: detail("catalogue:read", (c, id) => q.productImportDetail(c, id)),
+    productImportRollbackPost: mutate("POST", "catalogue:delete", parse.parseConfirmedReason, (c, actor, id) => pimp.rollbackProductImport(c.db, actor, id!, c.input.reason, c.now)),
+
     // ---------- pricing and availability ----------
     pricing: list("pricing:read", q.pricing),
     availability: list("catalogue:read", q.availability),
@@ -156,7 +202,7 @@ export function buildAdminApi(deps: Partial<ApiDeps> = {}) {
     licenceImport: r<parse.LicenceImportBody>({
       method: "POST",
       permission: "licences:manage",
-      maxBodyBytes: 1_500_000,
+      maxBodyBytes: 3_900_000, // an .xlsx travels as base64 (up to 2.9 MB of it); CSV / TXT text is capped at 1 MB by the parser
       parse: parse.parseLicenceImport,
       run: async (c) => {
         const rid = requestId(c);
@@ -164,15 +210,17 @@ export function buildAdminApi(deps: Partial<ApiDeps> = {}) {
         const encryptionKey = loadConfig(env()).encryptionKey;
         if (!encryptionKey) return jsonError(503, "encryption_not_configured", "Licence keys cannot be stored until ENCRYPTION_KEY is configured.");
         const input = c.input;
-        const parsed = parseImport(input.content, input.format, input.product);
+        const parsed = input.format === "xlsx" ? parseXlsxImport(Buffer.from(input.contentBase64 ?? "", "base64"), input.product) : parseImport(input.content, input.format, input.product);
         if (parsed.fatal) return jsonError(400, "invalid_request", undefined, [parsed.fatal]);
         const plan = await lic.planImport(c.db, parsed, encryptionKey);
         if (input.mode === "preview") return body(c, { counts: plan.counts, rows: plan.rows.filter((x) => x.outcome !== "ready").slice(0, 200), readySample: plan.rows.filter((x) => x.outcome === "ready").slice(0, 20) }, {}, 200, rid);
         const actor = await actorOf(c, rid);
         if (!actor) return jsonError(403, "forbidden", "You do not have permission to perform this action.");
-        return body(c, await lic.commitImport(c.db, actor, plan, { acceptSkipped: input.acceptSkipped }), {}, 201, rid);
+        return body(c, await lic.commitImport(c.db, actor, plan, { acceptSkipped: input.acceptSkipped, batch: { purchaseReference: input.purchaseReference, acquisitionCostCents: input.acquisitionCostCents, currency: input.currency, sourceName: input.sourceName } }), {}, 201, rid);
       },
     }),
+    licenceBatches: list("licences:read", q.licenceBatches),
+    licenceBatchGet: detail("licences:read", (c, id) => q.licenceBatchDetail(c, id)),
     licenceGet: detail("licences:read", (c, id) => q.licenceDetail(c, id)),
     // Takes one untouched key out of circulation (available -> invalid). Needs an explicit confirm and a reason; audited.
     licenceDisablePost: mutate("POST", "licences:manage", parse.parseLicenceDisable, (c, actor, id) => lic.disableLicence(c.db, actor, id!, c.input.reason)),

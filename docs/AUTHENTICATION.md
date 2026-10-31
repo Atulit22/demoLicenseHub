@@ -107,9 +107,11 @@ Every non-GET request must carry an `Origin` equal to `NEXT_PUBLIC_SITE_URL` (mi
 
 `next.config.ts` sets `X-Content-Type-Options`, `X-Frame-Options: DENY`, `Referrer-Policy`, `Permissions-Policy` and HSTS on all routes, and `no-referrer` + `no-store` on the token pages. **No Content-Security-Policy yet**: Next's inline bootstrap scripts need a per-request nonce, which is separate work.
 
-## Where rate limiting is required (NOT implemented)
+## Rate limiting: what exists and what is still required
 
-Before launch, per IP and per account/email, with back-off: `POST /api/auth/login`, `/api/admin/auth/login` (strictest, plus alerting), `POST /api/auth/register`, `/api/auth/forgot-password` (also per target email so a victim is not mail-bombed), `/api/auth/reset-password`, `/api/auth/verify-email`, `/api/auth/resend-verification`, `POST /api/customer/password` (current-password guessing). Until then, brute force and enumeration through `409 email_taken` are unmitigated. Nothing in the code pretends otherwise.
+**Implemented** (`src/server/rateLimit.ts`, DB-backed fixed windows, per client address or session, configurable with `RATE_LIMITS`): `POST /api/auth/login`, `/api/admin/auth/login`, `/api/auth/register`, `/api/auth/forgot-password`, `/api/auth/reset-password`, payment start and licence reveal.
+
+**Still required before launch:** `POST /api/auth/verify-email`, `/api/auth/resend-verification` and `POST /api/customer/password` (current-password guessing) are not limited, and there is no per-account/email lockout or back-off. The original requirement, for reference: per IP and per account/email, with back-off: `POST /api/auth/login`, `/api/admin/auth/login` (strictest, plus alerting), `POST /api/auth/register`, `/api/auth/forgot-password` (also per target email so a victim is not mail-bombed), `/api/auth/reset-password`, `/api/auth/verify-email`, `/api/auth/resend-verification`, `POST /api/customer/password` (current-password guessing). Until the remaining items exist, per-account brute force and enumeration through `409 email_taken` are only mitigated by the per-address limits above.
 
 ## Environment
 
@@ -121,4 +123,4 @@ No new variables: session tokens are random and stored hashed, so there is no si
 
 ## Later phases
 
-Rate limiting and lockout; real email provider; MFA for administrators; breached-password check; CSP; email change flow; session list / "sign out everywhere" UI; scheduled session purge; GDPR export/deletion.
+Per-account lockout and the remaining rate limits; real email provider; MFA for administrators; breached-password check; CSP; email change flow; session list / "sign out everywhere" UI; scheduled session purge; GDPR export/deletion.

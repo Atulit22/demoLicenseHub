@@ -86,36 +86,39 @@ export function toVariant(row: VariantRow, currency: string, keyStock: Map<strin
   };
 }
 
-export async function keyStockFor(db: Db, ids: string[]): Promise<Map<string, { total: number; available: number }>> {
+/**
+ * Keys per product: how many exist and how many a buyer can take now. A hold that has run out counts as sellable, because the reserve rule
+ * (reservations.ts) sells it; counting only `available` made an abandoned order on the last key hide the product for good.
+ */
+export async function keyStockFor(db: Db, ids: string[], now: Date = new Date()): Promise<Map<string, { total: number; available: number }>> {
   const out = new Map<string, { total: number; available: number }>();
   if (ids.length === 0) return out;
-  const groups = await db.licenceInventory.groupBy({ by: ["variantId", "status"], where: { variantId: { in: ids } }, _count: { _all: true } });
-  for (const g of groups) {
-    const cur = out.get(g.variantId) ?? { total: 0, available: 0 };
-    cur.total += g._count._all;
-    if (g.status === "available") cur.available += g._count._all;
-    out.set(g.variantId, cur);
-  }
+  // One grouped query for every product (the page-level query budget is fixed, not per product).
+  const groups = await db.$queryRaw<{ variantId: string; total: number; available: number }[]>(Prisma.sql`
+    SELECT "variantId", COUNT(*)::int AS total,
+      COUNT(*) FILTER (WHERE status = 'available' OR (status = 'reserved' AND "reservedUntil" <= ${now}))::int AS available
+    FROM "LicenceInventory" WHERE "variantId" IN (${Prisma.join(ids)}) GROUP BY "variantId"`);
+  for (const g of groups) out.set(g.variantId, { total: g.total, available: g.available });
   return out;
 }
 
 const MAX_BATCH = 200;
 
-async function load(db: Db, where: Prisma.ProductVariantWhereInput, currency: string): Promise<CatalogueVariant[]> {
+async function load(db: Db, where: Prisma.ProductVariantWhereInput, currency: string, now: Date): Promise<CatalogueVariant[]> {
   const rows = await db.productVariant.findMany({ where, select: variantSelect, take: MAX_BATCH });
-  const stock = await keyStockFor(db, rows.map((r) => r.id));
+  const stock = await keyStockFor(db, rows.map((r) => r.id), now);
   return rows.map((r) => toVariant(r, currency, stock));
 }
 
 /** By internal ids (what carts and orders store). Unknown ids are simply absent from the result. */
-export const getVariantsByIds = (db: Db, ids: readonly string[], currency = DEFAULT_CURRENCY) => (ids.length ? load(db, { id: { in: [...new Set(ids)] } }, currency) : Promise.resolve([]));
+export const getVariantsByIds = (db: Db, ids: readonly string[], currency = DEFAULT_CURRENCY, now: Date = new Date()) => (ids.length ? load(db, { id: { in: [...new Set(ids)] } }, currency, now) : Promise.resolve([]));
 
 /** By the storefront's public id (the catalogue product id, e.g. "ms-windows-11-pro"). */
-export const getVariantsByPublicIds = (db: Db, publicIds: readonly string[], currency = DEFAULT_CURRENCY) =>
-  publicIds.length ? load(db, { catalogueProductId: { in: [...new Set(publicIds)] } }, currency) : Promise.resolve([]);
+export const getVariantsByPublicIds = (db: Db, publicIds: readonly string[], currency = DEFAULT_CURRENCY, now: Date = new Date()) =>
+  publicIds.length ? load(db, { catalogueProductId: { in: [...new Set(publicIds)] } }, currency, now) : Promise.resolve([]);
 
-export async function getVariantByPublicId(db: Db, publicId: string, currency = DEFAULT_CURRENCY): Promise<CatalogueVariant | null> {
-  return (await getVariantsByPublicIds(db, [publicId], currency))[0] ?? null;
+export async function getVariantByPublicId(db: Db, publicId: string, currency = DEFAULT_CURRENCY, now: Date = new Date()): Promise<CatalogueVariant | null> {
+  return (await getVariantsByPublicIds(db, [publicId], currency, now))[0] ?? null;
 }
 
 export async function getVariantById(db: Db, id: string, currency = DEFAULT_CURRENCY): Promise<CatalogueVariant | null> {

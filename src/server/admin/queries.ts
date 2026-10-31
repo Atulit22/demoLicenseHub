@@ -8,6 +8,7 @@ import type { PrismaClient } from "../db/prisma";
 import * as audit from "../repositories/adminAudit";
 import * as cat from "../repositories/adminCatalogue";
 import * as com from "../repositories/adminCommerce";
+import * as imp from "../repositories/adminProductImport";
 import * as sup from "../repositories/adminSupply";
 import { findAdminById } from "../repositories/auth";
 import { describeConfig, type ConfigReport } from "./config";
@@ -52,12 +53,12 @@ export interface Dashboard {
 
 export async function dashboard(ctx: ReadCtx): Promise<Dashboard> {
   requirePermission(ctx.session, "dashboard:read");
-  const [counts, reachable] = await Promise.all([com.dashboardCounts(ctx.db), com.pingDatabase(ctx.db)]);
+  const [counts, reachable] = await Promise.all([com.dashboardCounts(ctx.db, ctx.now), com.pingDatabase(ctx.db)]);
   // Recent activity is shown only to someone who may read the audit log, and only if there is any.
   const canAudit = requirePermissionQuiet(ctx.session, "audit:read");
   const recentAudit = canAudit ? (await audit.listAudit(ctx.db, {}, { page: 1, pageSize: 8 })).items : [];
   const [alerts, recentOrders, revenue] = await Promise.all([
-    requirePermissionQuiet(ctx.session, "licences:read") ? com.inventoryAlerts(ctx.db) : null,
+    requirePermissionQuiet(ctx.session, "licences:read") ? com.inventoryAlerts(ctx.db, 10, ctx.now) : null,
     requirePermissionQuiet(ctx.session, "orders:read") ? com.listOrders(ctx.db, {}, { page: 1, pageSize: 5 }, "created", "desc").then((l) => l.items) : null,
     requirePermissionQuiet(ctx.session, "orders:read") ? com.paidRevenue(ctx.db) : null,
   ]);
@@ -71,6 +72,21 @@ function requirePermissionQuiet(session: AdminSession, permission: Parameters<ty
   } catch {
     return false;
   }
+}
+
+// ---------- bulk product import ----------
+
+export async function productImports(ctx: ReadCtx, sp: SearchInput) {
+  requirePermission(ctx.session, "catalogue:read");
+  return { list: await imp.listProductImports(ctx.db, pageOf(sp)) };
+}
+
+export async function productImportDetail(ctx: ReadCtx, id: string) {
+  requirePermission(ctx.session, "catalogue:read");
+  const detail = await imp.getProductImportDetail(ctx.db, id);
+  if (!detail) return null;
+  const history = requirePermissionQuiet(ctx.session, "audit:read") ? await audit.recentAuditFor(ctx.db, "ProductImport", id, 10) : null;
+  return { import: detail, history };
 }
 
 // ---------- catalogue ----------
@@ -248,7 +264,7 @@ export async function payments(ctx: ReadCtx, sp: SearchInput) {
 
 export async function licences(ctx: ReadCtx, sp: SearchInput) {
   requirePermission(ctx.session, "licences:read");
-  const filter = { q: searchText(sp), status: licenceStatusParam(sp), variantId: idParam(sp, "product"), supplierId: idParam(sp, "supplier") };
+  const filter = { q: searchText(sp), batchId: idParam(sp, "batch"), status: licenceStatusParam(sp), variantId: idParam(sp, "product"), supplierId: idParam(sp, "supplier") };
   const [list, stock, counts] = await Promise.all([com.listLicences(ctx.db, filter, pageOf(sp)), com.stockByProduct(ctx.db, { page: 1, pageSize: 10 }), com.dashboardCounts(ctx.db)]);
   return { list, stock, counts: counts.licences, filter };
 }
@@ -258,20 +274,41 @@ export async function assignments(ctx: ReadCtx, sp: SearchInput) {
   return { list: await com.listAssignments(ctx.db, { orderId: idParam(sp, "order") }, pageOf(sp)) };
 }
 
+export async function licenceBatches(ctx: ReadCtx, sp: SearchInput) {
+  requirePermission(ctx.session, "licences:read");
+  return { list: await com.listBatches(ctx.db, pageOf(sp)) };
+}
+
+/** One import batch: provenance, the status of its keys, and its audit record for an administrator who may read the log. */
+export async function licenceBatchDetail(ctx: ReadCtx, id: string) {
+  requirePermission(ctx.session, "licences:read");
+  const batch = await com.getBatchDetail(ctx.db, id);
+  if (!batch) return null;
+  const history = requirePermissionQuiet(ctx.session, "audit:read") ? await audit.recentAuditFor(ctx.db, "LicenceBatch", id, 10) : null;
+  return { batch, history };
+}
+
 /** One inventory record's safe metadata, plus its audit history for an administrator who may read the audit log. */
 export async function licenceDetail(ctx: ReadCtx, id: string) {
   requirePermission(ctx.session, "licences:read");
   const licence = await com.getLicenceDetail(ctx.db, id);
   if (!licence) return null;
   const history = requirePermissionQuiet(ctx.session, "audit:read") ? await audit.recentAuditFor(ctx.db, "LicenceInventory", id, 20) : null;
-  return { licence, history };
+  const trail = await com.getLicenceTrail(ctx.db, id);
+  return { licence, history, trail };
 }
 
 export async function inventory(ctx: ReadCtx, sp: SearchInput) {
   requirePermission(ctx.session, "licences:read");
   const filter = { q: searchText(sp), level: oneOf(sp, "level", com.STOCK_LEVELS) };
-  const [list, counts] = await Promise.all([com.inventoryOverview(ctx.db, filter, pageOf(sp)), com.dashboardCounts(ctx.db)]);
+  const [list, counts] = await Promise.all([com.inventoryOverview(ctx.db, filter, pageOf(sp), ctx.now), com.dashboardCounts(ctx.db, ctx.now)]);
   return { list, counts: counts.licences, filter, threshold: com.LOW_STOCK_THRESHOLD };
+}
+
+/** The products a key import can target (commercial only), for the import form's product picker. */
+export async function stockableProducts(ctx: ReadCtx) {
+  requirePermission(ctx.session, "licences:manage");
+  return com.stockableProducts(ctx.db);
 }
 
 // ---------- system ----------

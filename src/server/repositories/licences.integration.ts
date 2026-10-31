@@ -142,7 +142,11 @@ test("duplicate assignment is impossible even if code tried: the database refuse
     await assignInTransaction(tx, o1.id, NOW);
   });
   const key = await t.db.licenceInventory.findFirstOrThrow();
-  await assert.rejects(t.db.licenceAssignment.create({ data: { orderItemId: o2.id, inventoryId: key.id } }), /Unique constraint/);
+  // the same line again: the unique index refuses it
+  await assert.rejects(t.db.licenceAssignment.create({ data: { orderItemId: o1.id, inventoryId: key.id } }), /Unique constraint/);
+  // another line: refused too (the key is held for o1 only; the consistency trigger says so before the index is reached)
+  await assert.rejects(t.db.licenceAssignment.create({ data: { orderItemId: o2.id, inventoryId: key.id } }), /held for|Unique constraint/);
+  assert.equal(await t.db.licenceAssignment.count(), 1);
 });
 
 test("rollback: if a later line cannot be assigned, no reservation or assignment from earlier lines survives", async () => {

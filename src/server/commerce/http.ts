@@ -15,8 +15,8 @@
 //   7. the operation     runs against the repositories; failures are mapped to a stable error code and
 //                        never leak SQL, Prisma messages, stack traces or secrets (see errors.ts)
 //
-// Rate limiting is intentionally not implemented here (a later phase); docs/AUTHENTICATION.md lists where it
-// is required.
+// A route may declare `rateLimit` (see ../rateLimit.ts); docs/AUTHENTICATION.md lists which endpoints use it and
+// which still need it.
 
 import { clientAddress, consume, type LimiterName } from "../rateLimit";
 import { authenticateRequest } from "../auth/authenticate";

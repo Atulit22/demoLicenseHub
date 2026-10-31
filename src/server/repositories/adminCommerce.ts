@@ -27,7 +27,7 @@ export interface DashboardCounts {
 }
 
 /** Counts only: every figure is a COUNT in the database. A fresh install reports zeros, honestly. */
-export async function dashboardCounts(db: Db): Promise<DashboardCounts> {
+export async function dashboardCounts(db: Db, now: Date = new Date()): Promise<DashboardCounts> {
   const pricedWhere: Prisma.VariantPriceWhereInput = { OR: [{ sellingPriceCents: { not: null }, priceBasis: "licensehub" }, { referencePriceCents: { not: null } }] };
   const [
     total, reference, active, unpriced, unavailable, pendingReview,
@@ -35,6 +35,7 @@ export async function dashboardCounts(db: Db): Promise<DashboardCounts> {
     openCarts, orders, pendingPayments, fulfilledOrders, payments,
     customers, suspended,
     licenceGroups,
+    lapsedHolds,
     adminGroups,
   ] = await Promise.all([
     db.productVariant.count(),
@@ -56,6 +57,8 @@ export async function dashboardCounts(db: Db): Promise<DashboardCounts> {
     db.customer.count({ where: { status: { not: "deleted" } } }),
     db.customer.count({ where: { status: "suspended" } }),
     db.licenceInventory.groupBy({ by: ["status"], _count: { _all: true } }),
+    // A hold whose time has run out is sellable again (the next buyer may take it), so the screens count it as available.
+    db.licenceInventory.count({ where: { status: "reserved", reservedUntil: { lte: now } } }),
     db.adminUser.groupBy({ by: ["status"], _count: { _all: true } }),
   ]);
   const lic = Object.fromEntries(licenceGroups.map((g) => [g.status, g._count._all])) as Record<string, number | undefined>;
@@ -65,7 +68,7 @@ export async function dashboardCounts(db: Db): Promise<DashboardCounts> {
     supply: { suppliers, activeSuppliers, confirmedAgreements, mappings, mapped, unmapped: mappings - mapped },
     commerce: { openCarts, orders, pendingPayments, fulfilledOrders, payments },
     customers: { registered: customers, suspended },
-    licences: { total: licenceGroups.reduce((n, g) => n + g._count._all, 0), available: lic.available ?? 0, reserved: lic.reserved ?? 0, assigned: lic.assigned ?? 0, delivered: lic.delivered ?? 0, invalid: (lic.invalid ?? 0) + (lic.revoked ?? 0) },
+    licences: { total: licenceGroups.reduce((n, g) => n + g._count._all, 0), available: (lic.available ?? 0) + lapsedHolds, reserved: (lic.reserved ?? 0) - lapsedHolds, assigned: lic.assigned ?? 0, delivered: lic.delivered ?? 0, invalid: (lic.invalid ?? 0) + (lic.revoked ?? 0) },
     admins: { active: adm.active ?? 0, disabled: adm.disabled ?? 0 },
   };
 }
@@ -306,8 +309,8 @@ export interface LicenceRow {
   keyShown: false;
 }
 
-export async function listLicences(db: Db, f: { variantId?: string; supplierId?: string; status?: LicenceStatus; q?: string }, page: PageRequest): Promise<Paged<LicenceRow>> {
-  const where: Prisma.LicenceInventoryWhereInput = { ...(f.q ? { variant: { OR: [{ name: { contains: f.q, mode: "insensitive" } }, { sku: { contains: f.q, mode: "insensitive" } }] } } : {}), ...(f.variantId ? { variantId: f.variantId } : {}), ...(f.supplierId ? { supplierId: f.supplierId } : {}), ...(f.status ? { status: f.status } : {}) };
+export async function listLicences(db: Db, f: { variantId?: string; supplierId?: string; status?: LicenceStatus; q?: string; batchId?: string }, page: PageRequest): Promise<Paged<LicenceRow>> {
+  const where: Prisma.LicenceInventoryWhereInput = { ...(f.q ? { variant: { OR: [{ name: { contains: f.q, mode: "insensitive" } }, { sku: { contains: f.q, mode: "insensitive" } }] } } : {}), ...(f.batchId ? { batchId: f.batchId } : {}), ...(f.variantId ? { variantId: f.variantId } : {}), ...(f.supplierId ? { supplierId: f.supplierId } : {}), ...(f.status ? { status: f.status } : {}) };
   const [rows, total] = await Promise.all([
     db.licenceInventory.findMany({
       where, orderBy: [{ createdAt: "desc" }, { id: "desc" }], ...skipTake(page),
@@ -420,8 +423,17 @@ export function changeAdminUser(client: PrismaClient, actor: AuditActor, targetI
 
 // ---------- dashboard: inventory alerts and revenue ----------
 
-/** At or below this many available keys a sellable product is flagged "low". A constant for now; a setting later. */
+/** At or below this many available keys a product is flagged "low", unless the product sets its own `lowStockThreshold`. */
 export const LOW_STOCK_THRESHOLD = 10;
+
+/** SQL for a product's effective threshold: its own setting, else the default. */
+/**
+ * SQL for a key the next buyer can take: available, or reserved with a hold that has run out. One clock for every figure: the application's
+ * `now`, passed as a Date (a UTC instant), the same value the reserve rule compares against. The database zone never enters into it.
+ */
+const sellable = (now: Date) => Prisma.sql`(l.status = 'available' OR (l.status = 'reserved' AND l."reservedUntil" <= ${now}))`;
+const heldNow = (now: Date) => Prisma.sql`(l.status = 'reserved' AND l."reservedUntil" > ${now})`;
+const thresholdOf = Prisma.sql`COALESCE(v."lowStockThreshold", ${LOW_STOCK_THRESHOLD})`;
 
 export interface InventoryAlert {
   variantId: string;
@@ -434,14 +446,14 @@ export interface InventoryAlert {
  * Active commercial products whose available keys are at or below the threshold, emptiest first (0 = out of stock).
  * Counts only: no key, ciphertext or fingerprint is read.
  */
-export async function inventoryAlerts(db: Db, limit = 10): Promise<InventoryAlert[]> {
+export async function inventoryAlerts(db: Db, limit = 10, now: Date = new Date()): Promise<InventoryAlert[]> {
   const rows = await db.$queryRaw<{ id: string; name: string; variantLabel: string | null; available: number }[]>`
-    SELECT v.id, v.name, v."variantLabel", COUNT(l.id) FILTER (WHERE l.status = 'available')::int AS available
+    SELECT v.id, v.name, v."variantLabel", COUNT(l.id) FILTER (WHERE ${sellable(now)})::int AS available
     FROM "ProductVariant" v
     LEFT JOIN "LicenceInventory" l ON l."variantId" = v.id
     WHERE v.origin = 'commercial' AND v.status = 'active'
     GROUP BY v.id
-    HAVING COUNT(l.id) FILTER (WHERE l.status = 'available') <= ${LOW_STOCK_THRESHOLD}
+    HAVING COUNT(l.id) FILTER (WHERE ${sellable(now)}) <= ${thresholdOf}
     ORDER BY available ASC, v.name ASC
     LIMIT ${limit}`;
   return rows.map((r) => ({ variantId: r.id, name: r.name, variantLabel: r.variantLabel, available: r.available }));
@@ -462,6 +474,8 @@ export interface InventoryRow {
   assigned: number;
   /** Revoked or invalid: held but not sellable. */
   disabled: number;
+  /** The available count at or below which the product is "low" (its own setting, else the default). */
+  threshold: number;
   level: StockLevel;
 }
 
@@ -469,32 +483,33 @@ export interface InventoryRow {
  * Every commercial product with its key counts by status, so a product with no keys at all shows as out of stock.
  * Counts only: no key, ciphertext or fingerprint is read. Paged by product, emptiest first.
  */
-export async function inventoryOverview(db: Db, f: { q?: string; level?: StockLevel }, page: PageRequest): Promise<Paged<InventoryRow>> {
+export async function inventoryOverview(db: Db, f: { q?: string; level?: StockLevel }, page: PageRequest, now: Date = new Date()): Promise<Paged<InventoryRow>> {
   const pattern = f.q ? `%${f.q.replace(/[\\%_]/g, "\\$&")}%` : null;
   const search = pattern ? Prisma.sql`AND (v.name ILIKE ${pattern} OR v.sku ILIKE ${pattern})` : Prisma.empty;
-  const avail = Prisma.sql`COUNT(l.id) FILTER (WHERE l.status = 'available')`;
+  const avail = Prisma.sql`COUNT(l.id) FILTER (WHERE ${sellable(now)})`;
   const having =
     f.level === "out" ? Prisma.sql`HAVING ${avail} = 0`
-    : f.level === "low" ? Prisma.sql`HAVING ${avail} BETWEEN 1 AND ${LOW_STOCK_THRESHOLD}`
-    : f.level === "ok" ? Prisma.sql`HAVING ${avail} > ${LOW_STOCK_THRESHOLD}`
+    : f.level === "low" ? Prisma.sql`HAVING ${avail} BETWEEN 1 AND ${thresholdOf}`
+    : f.level === "ok" ? Prisma.sql`HAVING ${avail} > ${thresholdOf}`
     : Prisma.empty;
   const base = Prisma.sql`FROM "ProductVariant" v LEFT JOIN "LicenceInventory" l ON l."variantId" = v.id WHERE v.origin = 'commercial' ${search} GROUP BY v.id ${having}`;
   const { skip, take } = skipTake(page);
   const [rows, totals] = await Promise.all([
-    db.$queryRaw<{ id: string; name: string; variantLabel: string | null; sku: string | null; status: string; total: number; available: number; reserved: number; assigned: number; disabled: number }[]>`
+    db.$queryRaw<{ id: string; name: string; variantLabel: string | null; sku: string | null; status: string; total: number; available: number; reserved: number; assigned: number; disabled: number; threshold: number }[]>`
       SELECT v.id, v.name, v."variantLabel", v.sku, v.status::text AS status,
         COUNT(l.id)::int AS total,
         ${avail}::int AS available,
-        COUNT(l.id) FILTER (WHERE l.status = 'reserved')::int AS reserved,
+        COUNT(l.id) FILTER (WHERE ${heldNow(now)})::int AS reserved,
         COUNT(l.id) FILTER (WHERE l.status IN ('assigned', 'delivered'))::int AS assigned,
-        COUNT(l.id) FILTER (WHERE l.status IN ('revoked', 'invalid'))::int AS disabled
+        COUNT(l.id) FILTER (WHERE l.status IN ('revoked', 'invalid'))::int AS disabled,
+        ${thresholdOf}::int AS threshold
       ${base} ORDER BY available ASC, v.name ASC, v.id ASC LIMIT ${take} OFFSET ${skip}`,
     db.$queryRaw<{ n: number }[]>`SELECT COUNT(*)::int AS n FROM (SELECT v.id ${base}) t`,
   ]);
   const items = rows.map((r): InventoryRow => ({
     variantId: r.id, name: r.name, variantLabel: r.variantLabel, sku: r.sku, status: r.status,
-    total: r.total, available: r.available, reserved: r.reserved, assigned: r.assigned, disabled: r.disabled,
-    level: r.available === 0 ? "out" : r.available <= LOW_STOCK_THRESHOLD ? "low" : "ok",
+    total: r.total, available: r.available, reserved: r.reserved, assigned: r.assigned, disabled: r.disabled, threshold: r.threshold,
+    level: r.available === 0 ? "out" : r.available <= r.threshold ? "low" : "ok",
   }));
   return paged(items, totals[0]?.n ?? 0, page);
 }
@@ -522,6 +537,8 @@ export interface LicenceDetail {
   supplier: { id: string; name: string } | null;
   supplierSku: string | null;
   order: { id: string; orderNumber: string; status: string; productName: string } | null;
+  /** The import this key arrived in; null for keys stocked before batches were recorded. */
+  batch: { id: string; createdAt: Date; importedByEmail: string; purchaseReference: string | null } | null;
   assignment: { assignedAt: Date; deliveredAt: Date | null; revokedAt: Date | null } | null;
   keyShown: false;
 }
@@ -538,6 +555,7 @@ export async function getLicenceDetail(db: Db, id: string): Promise<LicenceDetai
       variant: { select: { id: true, name: true, variantLabel: true, sku: true, region: true } },
       supplier: { select: { id: true, name: true } },
       supplierProduct: { select: { supplierSku: true } },
+      batch: { select: { id: true, createdAt: true, importedByEmail: true, purchaseReference: true } },
       reservedForOrderItem: { select: { productName: true, order: { select: { id: true, orderNumber: true, status: true } } } },
       assignment: { select: { assignedAt: true, deliveredAt: true, revokedAt: true } },
     },
@@ -549,6 +567,92 @@ export async function getLicenceDetail(db: Db, id: string): Promise<LicenceDetai
     id: r.id, status: r.status, createdAt: r.createdAt, updatedAt: r.updatedAt, reservedUntil: r.reservedUntil, acquisitionCostCents: r.acquisitionCostCents, currency: r.currency,
     source: str(meta.source), region: str(meta.region), variant: r.variant, supplier: r.supplier, supplierSku: r.supplierProduct?.supplierSku ?? null,
     order: r.reservedForOrderItem ? { ...r.reservedForOrderItem.order, productName: r.reservedForOrderItem.productName } : null,
-    assignment: r.assignment, keyShown: false,
+    batch: r.batch, assignment: r.assignment, keyShown: false,
   };
+}
+
+// =============================== import batches ===============================
+
+export interface BatchRow {
+  id: string;
+  createdAt: Date;
+  importedByEmail: string;
+  purchaseReference: string | null;
+  sourceName: string | null;
+  acquisitionCostCents: number | null;
+  currency: string | null;
+  keyCount: number;
+  /** What the file held when it was committed; null for batches recorded before these counts existed. */
+  rowsTotal: number | null;
+  rowsDuplicate: number | null;
+  rowsInvalid: number | null;
+  /** Keys of this batch that are still available to sell. */
+  available: number;
+}
+
+const batchSelect = { id: true, createdAt: true, importedByEmail: true, purchaseReference: true, sourceName: true, acquisitionCostCents: true, currency: true, keyCount: true, rowsTotal: true, rowsDuplicate: true, rowsInvalid: true } as const;
+
+/** Newest first. Counts only: no key, ciphertext or fingerprint is read. */
+export async function listBatches(db: Db, page: PageRequest): Promise<Paged<BatchRow>> {
+  const [rows, total] = await Promise.all([db.licenceBatch.findMany({ orderBy: [{ createdAt: "desc" }, { id: "desc" }], ...skipTake(page), select: batchSelect }), db.licenceBatch.count()]);
+  const ids = rows.map((r) => r.id);
+  const avail = ids.length ? await db.licenceInventory.groupBy({ by: ["batchId"], where: { batchId: { in: ids }, status: "available" }, _count: { _all: true } }) : [];
+  const availOf = new Map(avail.map((g) => [g.batchId, g._count._all]));
+  return paged(rows.map((r) => ({ ...r, available: availOf.get(r.id) ?? 0 })), total, page);
+}
+
+export interface BatchDetail extends Omit<BatchRow, "available"> {
+  byStatus: Record<LicenceStatus, number>;
+  byProduct: { variantId: string; name: string; supplier: { id: string; name: string } | null; keys: number }[];
+}
+
+export async function getBatchDetail(db: Db, id: string): Promise<BatchDetail | null> {
+  const batch = await db.licenceBatch.findUnique({ where: { id }, select: batchSelect });
+  if (!batch) return null;
+  const [statuses, groups] = await Promise.all([
+    db.licenceInventory.groupBy({ by: ["status"], where: { batchId: id }, _count: { _all: true } }),
+    db.licenceInventory.groupBy({ by: ["variantId", "supplierId"], where: { batchId: id }, _count: { _all: true }, orderBy: { variantId: "asc" }, take: 100 }),
+  ]);
+  const [variants, suppliers] = await Promise.all([
+    db.productVariant.findMany({ where: { id: { in: groups.map((g) => g.variantId) } }, select: { id: true, name: true, variantLabel: true } }),
+    db.supplier.findMany({ where: { id: { in: groups.flatMap((g) => (g.supplierId ? [g.supplierId] : [])) } }, select: { id: true, name: true } }),
+  ]);
+  const byStatus: Record<LicenceStatus, number> = { available: 0, reserved: 0, assigned: 0, delivered: 0, revoked: 0, invalid: 0 };
+  for (const s of statuses) byStatus[s.status] = s._count._all;
+  const nameOf = new Map(variants.map((v) => [v.id, v.variantLabel ? `${v.name} (${v.variantLabel})` : v.name]));
+  const supplierOf = new Map(suppliers.map((s) => [s.id, s]));
+  return {
+    ...batch,
+    byStatus,
+    byProduct: groups.map((g) => ({ variantId: g.variantId, name: nameOf.get(g.variantId) ?? g.variantId, supplier: g.supplierId ? supplierOf.get(g.supplierId) ?? null : null, keys: g._count._all })),
+  };
+}
+
+export interface StockableProduct {
+  id: string;
+  slug: string;
+  name: string;
+  variantLabel: string | null;
+  sku: string | null;
+}
+
+/** Commercial products, the only ones that can hold keys: the choices of the import form. Names only, no stock figures. */
+export async function stockableProducts(db: Db, limit = 1000): Promise<StockableProduct[]> {
+  return db.productVariant.findMany({ where: { origin: "commercial" }, select: { id: true, slug: true, name: true, variantLabel: true, sku: true }, orderBy: [{ name: "asc" }, { id: "asc" }], take: limit });
+}
+
+export interface LicenceTrailRow {
+  type: string;
+  actor: string;
+  at: Date;
+  orderId: string;
+}
+
+/** What happened to one key in the order lifecycle (reserved, sold, delivered, released), oldest first. Event rows hold key ids only. */
+export async function getLicenceTrail(db: Db, id: string, limit = 30): Promise<LicenceTrailRow[]> {
+  const rows = await db.$queryRaw<{ type: string; actor: string; createdAt: Date; orderId: string }[]>`
+    SELECT type::text AS type, actor, "createdAt", "orderId" FROM "FulfilmentEvent"
+    WHERE detail->'licenceIds' @> to_jsonb(${id}::text)
+    ORDER BY "createdAt" ASC, id ASC LIMIT ${limit}`;
+  return rows.map((r) => ({ type: r.type, actor: r.actor, at: r.createdAt, orderId: r.orderId }));
 }

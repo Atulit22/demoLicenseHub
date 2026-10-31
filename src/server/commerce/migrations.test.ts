@@ -98,13 +98,20 @@ test("payments: positive amount, idempotency key and provider reference are uniq
 });
 
 test("licences: the same key cannot be stocked twice, nor assigned to two order items", async () => {
-  const inv = (id: string, fp: string) => `INSERT INTO "LicenceInventory"(id,"variantId","keyCiphertext","keyFingerprint","updatedAt") VALUES ('${id}','var','ct','${fp}', now())`;
+  // Orders first: an assignment is only possible for a key held for that very line, of the same product (lifecycle triggers).
+  await db.exec(order("o4", 200, 0, 0, 200));
+  const line = (id: string) =>
+    `INSERT INTO "OrderItem"(id,"orderId","variantId","productName","publisherName","productSnapshot",quantity,"unitPriceCents","taxRateBps","taxCents","totalCents") VALUES ('${id}','o4','var','n','p','{}',1,100,0,0,100)`;
+  await db.exec(line("oi9"));
+  await db.exec(line("oi3"));
+  const inv = (id: string, fp: string) =>
+    `INSERT INTO "LicenceInventory"(id,"variantId","keyCiphertext","keyFingerprint",status,"reservedUntil","reservedForOrderItemId","updatedAt") VALUES ('${id}','var','ct','${fp}','reserved', now() + interval '1 day','oi9', now())`;
   await db.exec(inv("lic1", "fp-1"));
   await rejects(inv("lic2", "fp-1"), /LicenceInventory_keyFingerprint_key/);
-  await db.exec(`INSERT INTO "LicenceAssignment"(id,"orderItemId","inventoryId") VALUES ('as1','oi1','lic1')`);
-  await db.exec(order("o4", 100, 0, 0, 100));
-  await db.exec(`INSERT INTO "OrderItem"(id,"orderId","productName","publisherName","productSnapshot",quantity,"unitPriceCents","taxRateBps","taxCents","totalCents") VALUES ('oi3','o4','n','p','{}',1,100,0,0,100)`);
-  await rejects(`INSERT INTO "LicenceAssignment"(id,"orderItemId","inventoryId") VALUES ('as2','oi3','lic1')`, /LicenceAssignment_inventoryId_key/);
+  await db.exec(`INSERT INTO "LicenceAssignment"(id,"orderItemId","inventoryId") VALUES ('as1','oi9','lic1')`);
+  // the same line again: the unique index. Another line: the consistency trigger (the key is held for oi9 only).
+  await rejects(`INSERT INTO "LicenceAssignment"(id,"orderItemId","inventoryId") VALUES ('as2','oi9','lic1')`, /LicenceAssignment_inventoryId_key/);
+  await rejects(`INSERT INTO "LicenceAssignment"(id,"orderItemId","inventoryId") VALUES ('as3','oi3','lic1')`, /held for/);
   await rejects(`UPDATE "LicenceInventory" SET "acquisitionCostCents"=100 WHERE id='lic1'`, /LicenceInventory_cost_has_currency/);
 });
 

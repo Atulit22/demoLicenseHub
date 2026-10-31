@@ -10,6 +10,7 @@
 // addresses. It keeps a link to the variant (SET NULL if the product is deleted) only for fulfilment and
 // reporting; no read of an order ever joins to today's product.
 
+import { recordReleases } from "./fulfilmentEvents";
 import { randomUUID } from "node:crypto";
 import { inTransaction, isUniqueViolation, type Db, type Prisma, type PrismaClient } from "../db/prisma";
 import { createOrder, generateOrderNumber, transitionOrder, type Actor, type CreateOrderError, type Order, type OrderLine } from "../commerce/order";
@@ -141,7 +142,7 @@ export async function createOrderFromCart(client: PrismaClient, req: CreateOrder
 
         const cart = await loadDomainCart(tx, { customerId: req.customerId }, req.now);
         if (!cart) return { ok: false, error: { code: "empty_cart" } } as const;
-        const variants = await getVariantsByIds(tx, cart.items.map((i) => i.variantId), cart.currency ?? DEFAULT_CURRENCY);
+        const variants = await getVariantsByIds(tx, cart.items.map((i) => i.variantId), cart.currency ?? DEFAULT_CURRENCY, req.now);
         const orderId = randomUUID();
         const result = createOrder({
           id: orderId,
@@ -214,7 +215,11 @@ export async function persistOrderChange(tx: Prisma.TransactionClient, before: O
   await tx.order.update({ where: { id: after.id }, data: { status: after.status, paymentStatus: after.paymentStatus, fulfilmentStatus: after.fulfilmentStatus, placedAt: after.placedAt } });
   // An order that ends without being paid gives its held keys back to the pool.
   if (after.status !== before.status && (after.status === "failed" || after.status === "cancelled")) {
-    await tx.licenceInventory.updateMany({ where: { reservedForOrderItemId: { in: after.items.map((i) => i.id) }, status: "reserved" }, data: { status: "available", reservedUntil: null, reservedForOrderItemId: null } });
+    const held = await tx.licenceInventory.findMany({ where: { reservedForOrderItemId: { in: after.items.map((i) => i.id) }, status: "reserved" }, select: { id: true, reservedForOrderItemId: true } });
+    if (held.length) {
+      await tx.licenceInventory.updateMany({ where: { id: { in: held.map((k) => k.id) }, status: "reserved" }, data: { status: "available", reservedUntil: null, reservedForOrderItemId: null } });
+      await recordReleases(tx, held, `order ${after.status}`, after.events.at(-1)?.actor ?? "system");
+    }
   }
   const added = after.events.slice(before.events.length);
   if (added.length) await tx.orderStatusEvent.createMany({ data: added.map((e) => ({ orderId: after.id, fromStatus: e.from, toStatus: e.to, actor: e.actor, reason: e.reason, createdAt: e.at })) });

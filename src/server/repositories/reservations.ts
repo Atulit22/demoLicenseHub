@@ -4,6 +4,7 @@
 
 import type { Prisma } from "../db/prisma";
 import { LicenceError } from "../commerce/licence";
+import { orderIdsOfItems, recordFulfilmentEvents } from "./fulfilmentEvents";
 
 export const RESERVATION_TTL_MS = 15 * 60 * 1000;
 
@@ -17,7 +18,7 @@ export interface LineRequest {
  * Reserves keys for every line inside the caller's transaction, all or nothing. Throws LicenceError
  * insufficient_stock when any line cannot be covered; the caller's transaction then rolls everything back.
  */
-export async function reserveInTransaction(tx: Prisma.TransactionClient, lines: readonly LineRequest[], now: Date, ttlMs: number): Promise<Map<string, string[]>> {
+export async function reserveInTransaction(tx: Prisma.TransactionClient, lines: readonly LineRequest[], now: Date, ttlMs: number, actor = "system"): Promise<Map<string, string[]>> {
   const out = new Map<string, string[]>();
   for (const line of lines) {
     if (!Number.isInteger(line.quantity) || line.quantity < 1) throw new LicenceError("insufficient_stock", "quantity must be a positive whole number");
@@ -33,5 +34,7 @@ export async function reserveInTransaction(tx: Prisma.TransactionClient, lines: 
     await tx.licenceInventory.updateMany({ where: { id: { in: ids } }, data: { status: "reserved", reservedUntil: new Date(now.getTime() + ttlMs), reservedForOrderItemId: line.orderItemId } });
     out.set(line.orderItemId, ids);
   }
+  const orderOf = await orderIdsOfItems(tx, lines.map((l) => l.orderItemId));
+  await recordFulfilmentEvents(tx, lines.flatMap((l) => (orderOf.has(l.orderItemId) ? [{ orderId: orderOf.get(l.orderItemId)!, orderItemId: l.orderItemId, type: "licence_reserved" as const, actor, detail: { quantity: l.quantity, licenceIds: out.get(l.orderItemId)! } }] : [])));
   return out;
 }

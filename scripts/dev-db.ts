@@ -20,7 +20,7 @@ const PORT = Number(process.env.DEV_DB_PORT ?? 54329);
 const DIR = join(process.cwd(), ".dev-db");
 const URL = `postgresql://postgres:postgres@127.0.0.1:${PORT}/licensehub_dev`;
 
-const server = new EmbeddedPostgres({ databaseDir: DIR, user: "postgres", password: "postgres", port: PORT, persistent: true, onLog: () => {}, onError: () => {} });
+const server = new EmbeddedPostgres({ databaseDir: DIR, user: "postgres", password: "postgres", port: PORT, persistent: true, initdbFlags: ["--encoding=UTF8", "--locale=C"], onLog: () => {}, onError: () => {} });
 if (!existsSync(join(DIR, "PG_VERSION"))) await server.initialise();
 await server.start();
 try {

@@ -27,7 +27,7 @@ async function Content({ searchParams }: { searchParams: SP }) {
     const th = { base: sp, path: "/admin/products", current: sort, dir };
     return (
       <>
-      {can(ctx, "catalogue:write") && <p className="mb-3"><Link href="/admin/products/new" className="inline-flex h-9 items-center rounded-store-sm bg-action px-4 text-[13px] font-semibold text-on-action hover:bg-action-hover">New product</Link></p>}
+      {can(ctx, "catalogue:write") && <p className="mb-3"><Link href="/admin/products/new" className="inline-flex h-9 items-center rounded-store-sm bg-action px-4 text-[13px] font-semibold text-on-action hover:bg-action-hover">New product</Link> <Link href="/admin/products/import" className="ml-2 inline-flex h-9 items-center rounded-store-sm border border-line-strong bg-surface px-4 text-[13px] font-medium text-fg hover:bg-surface-muted">Import products</Link></p>}
       <Panel flush>
         <FilterForm action="/admin/products" active={active}>
           <SearchField defaultValue={filter.q} placeholder="Name, SKU, slug, publisher" />

@@ -223,7 +223,6 @@ test("registration works while commerce is off and does not turn commerce on", a
     [b.h.cartCreate, "POST", "/api/cart", {}],
     [b.h.cartGet, "GET", "/api/cart", undefined],
     [b.h.cartItemsPost, "POST", "/api/cart/items", { variantId: "v1", quantity: 1 }],
-    [b.h.ordersGet, "GET", "/api/orders", undefined],
     [b.h.ordersPost, "POST", "/api/orders", { billingAddress: ADDRESS }],
     [b.h.paymentsPost, "POST", "/api/payments", { orderId: "o1" }],
   ] as const) {
@@ -231,6 +230,10 @@ test("registration works while commerce is off and does not turn commerce on", a
     assert.equal(res.status, 503, `${method} ${path}`);
     assert.equal((await json(res)).error.code, "commerce_disabled");
   }
+  // reading one's own orders is not a commerce action: with ordering closed the list is simply empty (it is how bought licences are found)
+  const own = await b.send(b.h.ordersGet, "GET", "/api/orders");
+  assert.equal(own.status, 200);
+  assert.deepEqual((await json(own)).orders, []);
   assert.deepEqual([await t.db.cart.count(), await t.db.order.count(), await t.db.payment.count(), await t.db.licenceInventory.count()], [0, 0, 0, 0]);
 });
 

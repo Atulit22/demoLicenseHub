@@ -94,6 +94,17 @@ directory, a free port), apply the real migration files, and delete everything a
 PostgreSQL binaries through npm; startup takes about 8 seconds per file. It will not run as the Unix `root`
 user (a PostgreSQL restriction); use a normal user in CI.
 
+**Encoding.** Every PostgreSQL used with LicenseHub must be **UTF-8**. Product names and descriptions imported from a spreadsheet routinely contain characters outside the
+Windows code page (a check mark, Chinese or Cyrillic text); a `WIN1252` database cannot store them and the write fails. The test servers and `npm run db:dev` now create new
+clusters with `--encoding=UTF8 --locale=C`; a `.dev-db` folder created earlier keeps the encoding it was created with (check with `SHOW server_encoding`), and fixing it means
+creating a new one and re-seeding. Managed production databases are UTF-8 by default: confirm it.
+
+The test servers run with `io_method=sync` (`src/server/testing/testdb.ts`). With PostgreSQL 18's default (`worker`) on
+Windows, stopping a server could leave an orphaned I/O worker process holding the data directory and the inherited
+stderr pipe: the directory could not be removed (`EBUSY`/`EPERM`) and the test process never exited, so
+`npm run test:integration` appeared to hang for hours after every test had passed. Removing a throw-away
+directory that Windows still holds is best-effort and never fails a test. The full suite takes about 100 seconds.
+
 The integration tests also prove: the full migration chain from an empty database; upgrading an
 already-seeded database to the latest migration without data loss; the seed run twice; and that the migrated
 database equals `schema.prisma` (no drift).

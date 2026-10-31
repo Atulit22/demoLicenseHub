@@ -23,7 +23,7 @@ async function Content({ searchParams }: { searchParams: SP }) {
   return guard("licences:read", async (ctx) => {
     const sp = await searchParams;
     const { list, stock, counts, filter } = await q.licences(ctx, sp);
-    const active = Boolean(filter.q || filter.status || filter.variantId || filter.supplierId);
+    const active = Boolean(filter.q || filter.batchId || filter.status || filter.variantId || filter.supplierId);
     return (
       <div className="space-y-4">
         {can(ctx, "licences:manage") && (
@@ -64,7 +64,7 @@ async function Content({ searchParams }: { searchParams: SP }) {
             </Panel>
 
             <Panel flush title="Inventory entries">
-              <FilterForm action="/admin/licences" active={active} keep={{ product: filter.variantId, supplier: filter.supplierId }}>
+              <FilterForm action="/admin/licences" active={active} keep={{ product: filter.variantId, supplier: filter.supplierId, batch: filter.batchId }}>
                 <SearchField defaultValue={filter.q} placeholder="Product name or SKU" />
                 <SelectField name="status" label="Status" value={filter.status} options={opts(["available", "reserved", "assigned", "delivered", "revoked", "invalid"])} />
               </FilterForm>

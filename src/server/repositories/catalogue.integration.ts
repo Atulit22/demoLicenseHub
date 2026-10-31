@@ -94,7 +94,7 @@ test("loading many variants is bounded and needs a fixed number of queries, not 
   const counted = t.db.$extends({ query: { $allOperations: async ({ model, operation, args, query }) => (queries.push(`${model}.${operation}`), query(args)) } });
   const out = await getVariantsByIds(counted as never, made.map((m) => m.id));
   assert.equal(out.length, 12);
-  assert.deepEqual(queries.sort(), ["LicenceInventory.groupBy", "ProductVariant.findMany"]);
+  assert.deepEqual(queries.sort(), ["ProductVariant.findMany", "undefined.$queryRaw"]); // two queries: the products, and one grouped key count
   assert.deepEqual(await getVariantsByIds(t.db, []), []);
   assert.deepEqual(await getVariantsByIds(t.db, ["nope"]), []);
 });

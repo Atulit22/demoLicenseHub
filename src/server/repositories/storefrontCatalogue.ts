@@ -50,13 +50,17 @@ const FROM = Prisma.sql`FROM "ProductVariant" v
   JOIN "Category" c ON c.id = f."categoryId"
   LEFT JOIN "Subcategory" s ON s.id = f."subcategoryId"
   LEFT JOIN "VariantPrice" p ON p."variantId" = v.id AND p.currency = 'EUR'`;
-/** Mirrors commerce/variant.ts `orderability` (with commerce on), including supplier agreement and licence-key stock. */
+/**
+ * Mirrors commerce/variant.ts `orderability` (with commerce on), including supplier agreement and licence-key stock. A key whose hold has run
+ * out is sellable (the reserve rule sells it). This display query has no injected clock, so it reads the database clock as UTC, which is the
+ * zone the reservedUntil column holds.
+ */
 const ORDERABLE = Prisma.sql`(
   v.origin = 'commercial' AND v.status = 'active'
   AND p."sellingPriceCents" IS NOT NULL AND p."priceBasis" = 'licensehub'
   AND v.availability IN ('in_stock', 'low_stock') AND (v."stockQuantity" IS NULL OR v."stockQuantity" > 0)
   AND EXISTS (SELECT 1 FROM "SupplierProduct" sp JOIN "Supplier" su ON su.id = sp."supplierId" WHERE sp."variantId" = v.id AND sp."mappingStatus" = 'mapped' AND su.active AND su."agreementConfirmed")
-  AND (NOT EXISTS (SELECT 1 FROM "LicenceInventory" li WHERE li."variantId" = v.id) OR EXISTS (SELECT 1 FROM "LicenceInventory" li WHERE li."variantId" = v.id AND li.status = 'available'))
+  AND (NOT EXISTS (SELECT 1 FROM "LicenceInventory" li WHERE li."variantId" = v.id) OR EXISTS (SELECT 1 FROM "LicenceInventory" li WHERE li."variantId" = v.id AND (li.status = 'available' OR (li.status = 'reserved' AND li."reservedUntil" <= (now() AT TIME ZONE 'UTC')))))
 )`;
 /** LicenseHub's selling price only: a publisher reference price never counts. */
 const PRICE = Prisma.sql`CASE WHEN p."priceBasis" = 'licensehub' THEN p."sellingPriceCents" END`;

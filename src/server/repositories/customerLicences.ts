@@ -3,16 +3,21 @@
 //   list    never contains a key, a ciphertext or a fingerprint: only which item, which licence id, its state.
 //   reveal  the one deliberate action that returns a key. It is owner-only, records a LicenceAccessLog row BEFORE the key
 //           is decrypted (so a failed write means no key leaves), and marks the licence delivered with the existing
-//           markDelivered logic the first time it is shown. A request for anything that is not the caller's own licence
+//           markLicenceDelivered logic (that one key only) the first time it is shown. A request for anything that is not the caller's own licence
 //           gets the same "not found" as one that does not exist, and the refusal is recorded too.
+//
+// A refunded, cancelled or failed order shows and reveals nothing: the customer no longer holds that licence. (A partial refund
+// keeps access; which units were refunded is not recorded, so withdrawing one of them needs an explicit revoke.)
 //
 // The key exists in plaintext only inside this function and in the one response built from its result. It is never logged.
 
-import { LicenceError } from "../commerce/licence";
 import { decryptSecret } from "../commerce/security";
 import type { Db, PrismaClient } from "../db/prisma";
 import { log } from "../logger";
-import { markDelivered } from "./licences";
+import { markLicenceDelivered } from "./licences";
+
+/** Order states in which the customer no longer holds the licences. */
+const NOT_HELD = ["refunded", "cancelled", "failed"] as const;
 
 export interface LicenceItemView {
   orderItemId: string;
@@ -36,6 +41,7 @@ export async function listLicencesForCustomerOrder(db: Db, customerId: string, o
       id: true,
       orderNumber: true,
       fulfilmentStatus: true,
+      status: true,
       items: {
         orderBy: { id: "asc" },
         select: { id: true, productName: true, variantLabel: true, assignments: { where: { revokedAt: null, inventory: { status: { in: ["assigned", "delivered"] } } }, orderBy: { assignedAt: "asc" }, select: { id: true, deliveredAt: true, inventory: { select: { status: true } } } } },
@@ -51,7 +57,7 @@ export async function listLicencesForCustomerOrder(db: Db, customerId: string, o
       orderItemId: i.id,
       productName: i.productName,
       variantLabel: i.variantLabel,
-      licences: i.assignments.map((l) => ({ id: l.id, status: l.inventory.status as "assigned" | "delivered", deliveredAt: l.deliveredAt })),
+      licences: (NOT_HELD as readonly string[]).includes(order.status) ? [] : i.assignments.map((l) => ({ id: l.id, status: l.inventory.status as "assigned" | "delivered", deliveredAt: l.deliveredAt })),
     })),
   };
 }
@@ -63,8 +69,8 @@ const SAFE_REF = /^[A-Za-z0-9_-]{1,64}$/;
 export async function revealLicence(client: PrismaClient, input: { customerId: string; orderId: string; assignmentId: string; encryptionKey: Buffer; now: Date }): Promise<RevealOutcome> {
   const { customerId, orderId, assignmentId } = input;
   const assignment = await client.licenceAssignment.findFirst({
-    where: { id: assignmentId, revokedAt: null, orderItem: { orderId, order: { customerId } } },
-    select: { orderItemId: true, inventory: { select: { status: true, keyCiphertext: true } } },
+    where: { id: assignmentId, revokedAt: null, orderItem: { orderId, order: { customerId, status: { notIn: [...NOT_HELD] } } } },
+    select: { inventoryId: true, inventory: { select: { status: true, keyCiphertext: true } } },
   });
   if (!assignment || (assignment.inventory.status !== "assigned" && assignment.inventory.status !== "delivered")) {
     await client.licenceAccessLog.create({ data: { customerId, orderId: SAFE_REF.test(orderId) ? orderId : null, assignmentId: SAFE_REF.test(assignmentId) ? assignmentId : null, action: "reveal_denied" }, select: { id: true } });
@@ -76,13 +82,9 @@ export async function revealLicence(client: PrismaClient, input: { customerId: s
   const licenceKey = decryptSecret(assignment.inventory.keyCiphertext, input.encryptionKey);
   let firstReveal = false;
   if (assignment.inventory.status === "assigned") {
-    try {
-      await markDelivered(client, assignment.orderItemId, input.now);
-      firstReveal = true;
-    } catch (e) {
-      // A concurrent reveal already marked it delivered: nothing to do.
-      if (!(e instanceof LicenceError && e.code === "not_found")) throw e;
-    }
+    // Only the key shown is marked delivered: the other units of the same line stay assigned until their own reveal.
+    // false = a concurrent reveal got there first, which changes nothing.
+    firstReveal = await markLicenceDelivered(client, assignment.inventoryId, input.now, `customer:${customerId}`);
   }
   log("info", "licence.revealed", { customerId, assignmentId }); // ids only, never the key
   return { ok: true, licenceKey, firstReveal };

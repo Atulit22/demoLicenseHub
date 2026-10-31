@@ -288,9 +288,10 @@ test("only a priced, in-stock, supplier-authorised commercial product is orderab
   const live2 = await t.db.productVariant.findUniqueOrThrow({ where: { catalogueProductId: "test-live" } });
   await t.db.variantPrice.update({ where: { variantId_currency: { variantId: live2.id, currency: "EUR" } }, data: { listPriceCents: 6_900 } });
   assert.deepEqual((await repo.getDeals(5)).map((x) => x.id), ["test-live"]);
-  // licence keys: stock follows the keys, so a sold-out key product is not orderable
+  // licence keys: stock follows the keys, so a product with no sellable key is not orderable (the only key is unusable; a
+  // "sold" key would need a real order line, which the database now insists on)
   const key = await t.db.productVariant.findUniqueOrThrow({ where: { catalogueProductId: "test-live" } });
-  await t.db.licenceInventory.create({ data: { variantId: key.id, keyCiphertext: "x", keyFingerprint: "fp-1", status: "assigned" } });
+  await t.db.licenceInventory.create({ data: { variantId: key.id, keyCiphertext: "x", keyFingerprint: "fp-1", status: "invalid" } });
   const sold = (await repo.resolveSlug("test-live"))!.product;
   assert.equal(isOrderable(sold), false);
   assert.equal((await repo.queryProducts(q({ availability: "orderable" }))).total, 0);

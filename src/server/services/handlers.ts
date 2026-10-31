@@ -197,9 +197,12 @@ export function buildHandlers(deps: Partial<ApiDeps> = {}) {
       },
     }),
 
+    // Reading orders stays open when ordering is closed (like the licence list and reveal): the order list is how a customer finds what
+    // they already bought, so a closed shop (or a broken tax configuration) must not hide it. Creating and paying stay closed.
     ordersGet: r({
       method: "GET",
       auth: "customer",
+      commerce: "open",
       run: async ({ request, session, db }) => {
         const cursor = new URL(request.url).searchParams.get("cursor") ?? undefined;
         if (cursor !== undefined && !isId(cursor)) return jsonError(400, "invalid_request", "invalid cursor");
@@ -211,6 +214,7 @@ export function buildHandlers(deps: Partial<ApiDeps> = {}) {
     orderGet: r({
       method: "GET",
       auth: "customer",
+      commerce: "open",
       run: async ({ session, db, params }) => {
         if (!isId(params.id)) return jsonError(404, "not_found");
         const order = await getOrderForCustomer(db, session!.id, params.id);

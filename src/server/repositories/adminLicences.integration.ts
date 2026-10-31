@@ -53,7 +53,9 @@ test("commit inserts encrypted keys, refuses to skip rows silently, and audits c
 
   const ok = await call({ mode: "commit", format: "csv", content, acceptSkipped: true });
   assert.equal(ok.status, 201);
-  assert.deepEqual((await ok.json()).data, { processed: 3, imported: 2, duplicates: 0, invalid: 1 });
+  const { batchId, ...committed } = (await ok.json()).data;
+  assert.deepEqual(committed, { processed: 3, imported: 2, duplicates: 0, invalid: 1 });
+  assert.ok(batchId, "the response names the batch the keys were recorded in");
   const rows = await t.db.licenceInventory.findMany({ where: { variantId: v.id } });
   assert.equal(rows.length, 2);
   assert.ok(rows.every((r) => r.status === "available" && !JSON.stringify(r).includes("KEYONE")));
@@ -70,7 +72,9 @@ test("a key that is already stocked is reported as a duplicate, never inserted t
   const content = csv(["IMP3,SAME-KEY-000001,"]);
   assert.equal((await call({ mode: "commit", format: "csv", content })).status, 201);
   const again = await call({ mode: "commit", format: "csv", content: csv(["IMP3,SAME-KEY-000001,", "IMP3,NEW-KEY-0000002,"]), acceptSkipped: true });
-  assert.deepEqual((await again.json()).data, { processed: 2, imported: 1, duplicates: 1, invalid: 0 });
+  const { batchId: secondBatch, ...recommitted } = (await again.json()).data;
+  assert.deepEqual(recommitted, { processed: 2, imported: 1, duplicates: 1, invalid: 0 });
+  assert.ok(secondBatch);
   assert.equal(await t.db.licenceInventory.count(), 2);
 });
 
@@ -227,4 +231,143 @@ test("reserved, assigned and delivered keys are refused (no replacement flow exi
   const detail = JSON.parse(await (await get(id)).text()).data.licence;
   assert.equal(detail.order.id, (await t.db.orderItem.findUniqueOrThrow({ where: { id: item.id } })).orderId);
   assert.ok(detail.assignment.deliveredAt);
+});
+
+// ---------- import batches: provenance, validation, atomicity, scale ----------
+
+const batchGet = (id: string, session: Sess = adminSession()) => api(session).licenceBatchGet(new Request(`${SITE}/api/admin/licence-batches/${id}`), { params: Promise.resolve({ id }) });
+const batchList = (session: Sess = adminSession()) => api(session).licenceBatches(new Request(`${SITE}/api/admin/licence-batches`));
+const synth = (n: number, prefix = "TEST-ONLY") => Array.from({ length: n }, (_, i) => `${prefix}-${String(i).padStart(5, "0")}-ABCDE`);
+const importTxt = (body: Record<string, unknown>) => call({ format: "txt", ...body });
+
+test("a commit records its provenance: batch, importer, reference, cost, file; every key links to it and carries the cost; audit names the batch", async () => {
+  const v = await createVariant(t.db, { key: "prov", sku: "PROV-SKU" });
+  const res = await importTxt({ mode: "commit", content: synth(5, "PROV").join("\n"), product: "PROV-SKU", purchaseReference: "INV-2026-0042", acquisitionCostCents: 1250, currency: "EUR", sourceName: "supplier-march.txt" });
+  assert.equal(res.status, 201);
+  const { data } = JSON.parse(await res.text());
+  assert.equal(data.imported, 5);
+  const batch = await t.db.licenceBatch.findUniqueOrThrow({ where: { id: data.batchId } });
+  assert.deepEqual([batch.importedById, batch.importedByEmail, batch.purchaseReference, batch.acquisitionCostCents, batch.currency, batch.sourceName, batch.keyCount], ["test-admin", "admin@example.test", "INV-2026-0042", 1250, "EUR", "supplier-march.txt", 5]);
+  assert.ok(batch.createdAt instanceof Date);
+  const keys = await t.db.licenceInventory.findMany({ where: { variantId: v.id } });
+  assert.equal(keys.length, 5);
+  assert.ok(keys.every((k) => k.batchId === batch.id && k.acquisitionCostCents === 1250 && k.currency === "EUR" && k.status === "available"));
+
+  const audit = await t.db.adminAuditLog.findMany({ where: { action: "licence.import" } });
+  assert.equal(audit.length, 1);
+  assert.deepEqual([audit[0].entityType, audit[0].entityId, audit[0].adminEmail], ["LicenceBatch", batch.id, "admin@example.test"]);
+  const meta = audit[0].metadata as Record<string, unknown>;
+  assert.deepEqual([meta.purchaseReference, meta.acquisitionCostCents, meta.currency, meta.imported], ["INV-2026-0042", 1250, "EUR", 5]);
+  assert.equal(JSON.stringify(audit).includes("PROV-0000"), false, "no key in the audit record");
+});
+
+test("batch endpoints show provenance and counts by status, never a key; anonymous and customer callers are refused; unknown ids are 404", async () => {
+  const v = await createVariant(t.db, { key: "bdetail", sku: "BD-SKU" });
+  const { data } = JSON.parse(await (await importTxt({ mode: "commit", content: synth(3, "BDET").join("\n"), product: "BD-SKU", purchaseReference: "PO-7" })).text());
+  const first = await t.db.licenceInventory.findFirstOrThrow({ where: { variantId: v.id }, orderBy: { createdAt: "asc" } });
+  assert.equal((await disable(first.id)).status, 200);
+
+  const detail = await batchGet(data.batchId);
+  assert.equal(detail.status, 200);
+  const text = await detail.text();
+  const d = JSON.parse(text).data.batch;
+  assert.deepEqual([d.keyCount, d.byStatus.available, d.byStatus.invalid, d.byProduct.length, d.byProduct[0].keys, d.purchaseReference], [3, 2, 1, 1, 3, "PO-7"]);
+  const row = await t.db.licenceInventory.findFirstOrThrow({ where: { batchId: data.batchId } });
+  assert.equal(/BDET|keyCiphertext|keyFingerprint/.test(text) || text.includes(row.keyCiphertext) || text.includes(row.keyFingerprint), false, "no key material in the batch detail");
+
+  const list = JSON.parse(await (await batchList()).text()).data;
+  assert.equal(list.some((b: { id: string; available: number }) => b.id === data.batchId && b.available === 2), true);
+  assert.equal((await batchList(null)).status, 401);
+  assert.equal((await batchList(customerSession("c1"))).status, 403);
+  assert.equal((await batchGet(data.batchId, null)).status, 401);
+  assert.equal((await batchGet(data.batchId, customerSession("c1"))).status, 403);
+  assert.equal((await batchGet("clnotarealidxxxxxxxxxxxxx")).status, 404);
+  assert.equal((await batchGet("../../x")).status, 404);
+
+  const keyDetail = JSON.parse(await (await get(first.id)).text()).data.licence;
+  assert.equal(keyDetail.batch.id, data.batchId);
+});
+
+test("a key stocked before batches existed has no batch and is still shown", async () => {
+  const { id } = await stocked("legacy", "LEGACY-SENTINEL-1");
+  assert.equal((await t.db.licenceInventory.findUniqueOrThrow({ where: { id } })).batchId, null);
+  assert.equal(JSON.parse(await (await get(id)).text()).data.licence.batch, null);
+});
+
+test("provenance input is validated on the server: cost needs a currency, amounts are whole non-negative cents, unknown fields are refused", async () => {
+  await createVariant(t.db, { key: "bval", sku: "BV-SKU" });
+  const base = { mode: "preview", content: "KEY-AAAA-0001", product: "BV-SKU" };
+  for (const bad of [
+    { acquisitionCostCents: 100 }, { currency: "EUR" }, { acquisitionCostCents: -5, currency: "EUR" }, { acquisitionCostCents: 1.5, currency: "EUR" },
+    { acquisitionCostCents: "12", currency: "EUR" }, { acquisitionCostCents: 100, currency: "euro" }, { purchaseReference: "x".repeat(101) }, { sourceName: 5 }, { batchId: "forged" }, { importedByEmail: "x@y.test" },
+  ]) assert.equal((await importTxt({ ...base, ...bad })).status, 400, JSON.stringify(bad));
+  assert.equal((await importTxt({ ...base, purchaseReference: "INV-1", acquisitionCostCents: 0, currency: "EUR" })).status, 200);
+  assert.equal(await t.db.licenceBatch.count(), 0, "a preview never records a batch");
+});
+
+test("a refused or empty import records no batch and no keys (atomic)", async () => {
+  await createVariant(t.db, { key: "batom", sku: "BA-SKU" });
+  const content = ["ATOM-KEY-0001", "ATOM-KEY-0002", "x"].join("\n");
+  assert.equal((await importTxt({ mode: "commit", content, product: "BA-SKU", purchaseReference: "R" })).status, 409); // a row would be skipped and the admin did not accept that
+  assert.equal((await importTxt({ mode: "commit", content: "x", product: "BA-SKU" })).status, 409);
+  assert.equal(await t.db.licenceBatch.count(), 0);
+  assert.equal(await t.db.licenceInventory.count(), 0);
+  assert.equal(await t.db.adminAuditLog.count({ where: { action: "licence.import" } }), 0);
+});
+
+test("two simultaneous imports of the same file stock each key once and leave no empty batch", async () => {
+  const v = await createVariant(t.db, { key: "bconc", sku: "BC-SKU" });
+  const content = synth(200, "CONC").join("\n");
+  const one = () => importTxt({ mode: "commit", content, product: "BC-SKU", purchaseReference: "RACE" });
+  const [a, b] = await Promise.all([one(), one()]);
+  assert.deepEqual([a.status, b.status].sort(), [201, 409]);
+  assert.equal(await t.db.licenceInventory.count({ where: { variantId: v.id } }), 200);
+  const batches = await t.db.licenceBatch.findMany({ include: { _count: { select: { licences: true } } } });
+  assert.equal(batches.length, 1);
+  assert.deepEqual([batches[0].keyCount, batches[0]._count.licences], [200, 200]);
+});
+
+test("SCALE: 1,000 synthetic keys import through preview and commit, with duplicates and bad rows reported, one batch, nothing readable", async () => {
+  const v = await createVariant(t.db, { key: "scale", sku: "SCALE-SKU" });
+  const keys = synth(1000, "SCALE-TEST");
+  const lines = ["product,license_key,region", ...keys.map((k) => `SCALE-SKU,${k},EU`), `SCALE-SKU,${keys[0]},EU`, `SCALE-SKU,${keys[999]},EU`, "NO-SUCH-PRODUCT,ORPHAN-KEY-0001,", "SCALE-SKU,bad,EU"];
+  const content = lines.join("\n");
+  assert.ok(content.length < 1_000_000);
+
+  const t0 = Date.now();
+  const preview = JSON.parse(await (await call({ mode: "preview", format: "csv", content })).text()).data;
+  assert.deepEqual(preview.counts, { processed: 1004, ready: 1000, duplicateInFile: 2, alreadyStocked: 0, invalid: 2 });
+  assert.equal(await t.db.licenceInventory.count(), 0, "preview stored nothing");
+  assert.equal(JSON.stringify(preview).includes("SCALE-TEST-00001"), false, "preview masks keys");
+
+  const refused = await call({ mode: "commit", format: "csv", content });
+  assert.equal(refused.status, 409, "skipped rows must be accepted explicitly");
+  assert.equal(await t.db.licenceBatch.count(), 0);
+
+  const res = await call({ mode: "commit", format: "csv", content, acceptSkipped: true, purchaseReference: "SCALE-PO", acquisitionCostCents: 999, currency: "EUR", sourceName: "scale.csv" });
+  assert.equal(res.status, 201);
+  const out = JSON.parse(await res.text()).data;
+  assert.deepEqual([out.processed, out.imported, out.duplicates, out.invalid], [1004, 1000, 2, 2]);
+  assert.ok(Date.now() - t0 < 60_000, `1,000 keys took ${Date.now() - t0} ms`);
+
+  assert.equal(await t.db.licenceInventory.count({ where: { variantId: v.id, status: "available", batchId: out.batchId } }), 1000);
+  assert.equal(await t.db.licenceBatch.count(), 1);
+  const all = await t.db.licenceInventory.findMany({ where: { variantId: v.id } });
+  assert.equal(new Set(all.map((k) => k.keyFingerprint)).size, 1000, "every fingerprint is unique");
+  assert.equal(all.some((k) => JSON.stringify(k).includes("SCALE-TEST-")), false, "no plaintext key in any row");
+  assert.deepEqual([decryptSecret(all[0].keyCiphertext, TEST_KEY).startsWith("SCALE-TEST-"), all.every((k) => k.keyCiphertext.startsWith("v1."))], [true, true]);
+  assert.equal(JSON.stringify(await t.db.adminAuditLog.findMany()).includes("SCALE-TEST-"), false, "no key in the audit log");
+
+  // importing the same file again stocks nothing and records nothing
+  const again = await call({ mode: "commit", format: "csv", content, acceptSkipped: true });
+  assert.equal(again.status, 409);
+  assert.equal(await t.db.licenceInventory.count({ where: { variantId: v.id } }), 1000);
+  assert.equal(await t.db.licenceBatch.count(), 1);
+
+  // the admin can see the result
+  const detail = JSON.parse(await (await batchGet(out.batchId)).text()).data.batch;
+  assert.deepEqual([detail.keyCount, detail.byStatus.available, detail.purchaseReference, detail.sourceName], [1000, 1000, "SCALE-PO", "scale.csv"]);
+  const listed = JSON.parse(await (await api().licences(new Request(`${SITE}/api/admin/licences?batch=${out.batchId}&pageSize=5`))).text());
+  assert.deepEqual([listed.data.length, listed.meta.total], [5, 1000]);
+  assert.equal(await t.db.licenceInventory.count({ where: { status: "available" } }), 1000);
 });

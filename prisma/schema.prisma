@@ -215,12 +215,48 @@ model ProductFamily {
 
 /// One independently purchasable item: the "Product" record of the catalogue. Its id is what carts and
 /// orders reference. Family, variant label and licence terms tell variants apart.
+enum ProductImportStatus {
+  completed
+  rolled_back
+}
+
+/// One admin bulk product import (roadmap section 7): who, when, from which file, and what happened. The file's contents
+/// are never stored, only the column mapping that was used. Importer details are copies, not a foreign key, so the record
+/// survives any later change to the account. Every product the import created points back here through importId.
+model ProductImport {
+  id                String              @id @default(cuid())
+  createdAt         DateTime            @default(now())
+  importedById      String
+  importedByEmail   String
+  sourceName        String?
+  /// "csv" or "xlsx".
+  format            String
+  /// Data rows in the file (the header is not counted).
+  rowCount          Int
+  createdCount      Int
+  /// Rows that were skipped because they were invalid or duplicates, and that the administrator acknowledged.
+  rejectedCount     Int
+  status            ProductImportStatus @default(completed)
+  /// Target field -> the source column it was read from. No cell values.
+  mapping           Json                @default("{}")
+  rolledBackAt      DateTime?
+  rolledBackById    String?
+  rolledBackByEmail String?
+  rollbackReason    String?
+  variants          ProductVariant[]
+
+  @@index([createdAt(sort: Desc), id])
+}
+
 model ProductVariant {
   id                 String        @id @default(cuid())
   /// The catalogue's product id (Product.id). Stable, never reused.
   catalogueProductId String        @unique
   familyId           String
   family             ProductFamily @relation(fields: [familyId], references: [id])
+  /// The bulk import that created this product, if any. Null for products created one by one or by the catalogue seed.
+  importId           String?
+  import             ProductImport? @relation(fields: [importId], references: [id], onDelete: Restrict)
   /// Current URL slug. Aliases live in ProductSlugAlias.
   slug               String        @unique
   /// Null until a supplier or LicenseHub assigns one. Never guessed.
@@ -257,6 +293,8 @@ model ProductVariant {
   availability  AvailabilityStatus @default(unknown)
   /// Units on hand when LicenseHub tracks them. Null = not tracked. Licence-key products derive stock from LicenceInventory.
   stockQuantity Int?
+  /// "Low stock" at or below this many available keys. Null = the application default (10).
+  lowStockThreshold Int?
 
   /// The source's own availability wording and delivery note (shown only for commercial records).
   availabilityText String?
@@ -289,6 +327,7 @@ model ProductVariant {
 
   @@index([familyId])
   @@index([status, origin])
+  @@index([importId])
   @@index([featured])
   @@index([bestSeller])
 }
@@ -661,6 +700,31 @@ model PaymentWebhookEvent {
 
 /// One licence key / entitlement held for sale. The key itself is encrypted (AES-256-GCM, ENCRYPTION_KEY)
 /// and identified for duplicate detection by a keyed fingerprint. The table is empty: no keys exist yet.
+/// One bulk key import: where the keys came from and what they cost. Kept for defective-key claims, chargeback evidence
+/// and profitability (roadmap section 11). Importer details are copies, not a foreign key, so the record survives any later
+/// change to the account. Keys imported before batches were recorded have no batch. Never holds a key or a fingerprint.
+model LicenceBatch {
+  id                   String             @id @default(cuid())
+  createdAt            DateTime           @default(now())
+  importedById         String
+  importedByEmail      String
+  /// The supplier's invoice / purchase order number, as the administrator typed it.
+  purchaseReference    String?
+  /// Cost per key, with its currency (both or neither), copied onto every key of the batch.
+  acquisitionCostCents Int?
+  currency             String?            @db.Char(3)
+  /// Name of the uploaded file, for the administrator's own reference.
+  sourceName           String?
+  keyCount             Int
+  /// What the file contained when it was committed. Null for batches recorded before these counts existed.
+  rowsTotal            Int?
+  rowsDuplicate        Int?
+  rowsInvalid          Int?
+  licences             LicenceInventory[]
+
+  @@index([createdAt(sort: Desc), id])
+}
+
 model LicenceInventory {
   id                     String                 @id @default(cuid())
   variantId              String
@@ -682,6 +746,9 @@ model LicenceInventory {
   /// The order item a reserved or assigned key is held for.
   reservedForOrderItemId String?
   reservedForOrderItem   OrderItem?             @relation(fields: [reservedForOrderItemId], references: [id], onDelete: SetNull)
+  /// The import this key arrived in. Null for keys stocked before batches were recorded.
+  batchId                String?
+  batch                  LicenceBatch?          @relation(fields: [batchId], references: [id], onDelete: Restrict)
   assignment             LicenceAssignment?
   createdAt              DateTime               @default(now())
   updatedAt              DateTime               @updatedAt
@@ -689,6 +756,7 @@ model LicenceInventory {
   @@index([variantId, status])
   @@index([reservedForOrderItemId])
   @@index([status])
+  @@index([batchId])
 }
 
 /// Order item -> licence. `inventoryId @unique` makes a second assignment of the same key impossible in the database.
@@ -758,4 +826,30 @@ model RateLimitBucket {
 
   @@id([key, windowStart])
   @@index([windowStart])
+}
+
+// ---------- fulfilment trail ----------
+
+enum FulfilmentEventType {
+  licence_reserved
+  licence_assigned
+  licence_delivered
+  reservation_released
+  order_fulfilled
+  fulfilment_failed
+}
+
+/// Append-only trail of the licence lifecycle of an order (a database trigger refuses UPDATE and DELETE). Written in the same
+/// transaction as the change it describes. `detail` holds counts and key row ids, never a key, ciphertext or fingerprint.
+/// `orderId` / `orderItemId` are copies, not foreign keys. An assigned key is SOLD: `licence_assigned` is the sale.
+model FulfilmentEvent {
+  id          String              @id @default(cuid())
+  createdAt   DateTime            @default(now())
+  orderId     String
+  orderItemId String?
+  type        FulfilmentEventType
+  actor       String
+  detail      Json                @default("{}")
+
+  @@index([orderId, createdAt])
 }

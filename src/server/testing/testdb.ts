@@ -15,6 +15,8 @@ import { setLogSink } from "../logger";
 
 const MIGRATIONS_DIR = join(process.cwd(), "prisma", "migrations");
 
+const isBusy = (e: unknown) => ["EBUSY", "EPERM", "ENOTEMPTY"].includes((e as NodeJS.ErrnoException | null)?.code ?? "");
+
 export const migrationNames = (): string[] => readdirSync(MIGRATIONS_DIR, { withFileTypes: true }).filter((d) => d.isDirectory()).map((d) => d.name).sort();
 
 async function freePort(): Promise<number> {
@@ -44,7 +46,13 @@ export async function startTestDatabase(options: { migrate?: boolean } = {}): Pr
   setLogSink(() => {}); // expected warnings (rejected events, shortages) would only add noise; tests that assert on logs install their own sink
   const dir = mkdtempSync(join(tmpdir(), "licensehub-test-pg-"));
   const port = await freePort();
-  const server = new EmbeddedPostgres({ databaseDir: dir, user: "postgres", password: "postgres", port, persistent: false, onLog: () => {}, onError: () => {} });
+  // initdb on Windows would pick the system code page (WIN1252) and then refuse any character outside it, such as the check mark in
+  // a product description. Production databases are UTF-8, so the tests are too.
+  // io_method=sync: PostgreSQL 18's default (worker) starts separate I/O worker processes. On Windows, embedded-postgres stops the
+  // server with `taskkill /f /t` and deletes the data directory the moment the postmaster exits; an I/O worker can outlive it,
+  // still holding the directory (EBUSY on removal) and the inherited stderr pipe, so the test process never sees EOF and never
+  // exits. The whole suite then hangs after every test has passed. Synchronous I/O has no such processes and is plenty for tests.
+  const server = new EmbeddedPostgres({ databaseDir: dir, user: "postgres", password: "postgres", port, persistent: false, initdbFlags: ["--encoding=UTF8", "--locale=C"], postgresFlags: ["-c", "io_method=sync"], onLog: () => {}, onError: () => {} });
   await server.initialise();
   await server.start();
   await server.createDatabase("licensehub_test");
@@ -72,8 +80,16 @@ export async function startTestDatabase(options: { migrate?: boolean } = {}): Pr
     async stop() {
       await db.$disconnect();
       await admin.end();
-      await server.stop();
-      rmSync(dir, { recursive: true, force: true });
+      try {
+        await server.stop(); // also removes the data directory (persistent: false)
+      } catch (e) {
+        if (!isBusy(e)) throw e; // Windows can briefly hold files after the process exits; anything else is a real failure
+      }
+      try {
+        rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 });
+      } catch (e) {
+        if (!isBusy(e)) throw e; // a throw-away temp directory that Windows still holds is litter, not a test failure
+      }
     },
   };
   if (options.migrate !== false) await t.migrate();

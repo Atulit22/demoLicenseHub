@@ -53,10 +53,13 @@ Pages (all need a signed-in administrator; the permission is what the *page* nee
 | `/admin/customers`, `/admin/customers/[id]` | `customers:read` |
 | `/admin/licences`, `/admin/licences/assignments` | `licences:read` |
 | `/admin/licences/import` | `licences:manage` |
+| `/admin/licences/batches`, `/admin/licences/batches/[id]` (every key import: who, when, file, purchase reference, cost per key, where its keys are now) | `licences:read` |
 | `/admin/licences/[id]` (one key's metadata, history, and the Disable action) | `licences:read` (disable `licences:manage`; history shown with `audit:read`) |
-| `/admin/inventory` (stock levels per commercial product; low = 10 or fewer available) | `licences:read` |
+| `/admin/inventory` (stock levels per commercial product: available / reserved / sold / disabled / total; low = at or below the product's own threshold, default 10) | `licences:read` |
 | `/admin/dashboard` (redirects to `/admin`) | `dashboard:read` |
 | `/admin/products/new` | `catalogue:write` |
+| `/admin/products/import` (bulk import from CSV or XLSX) | `catalogue:write` (price columns also need `pricing:write`) |
+| `/admin/products/imports`, `/admin/products/imports/[id]` (import history; roll back) | `catalogue:read` (rollback `catalogue:delete`) |
 | promote / demote / own stock panels on `/admin/products/[id]` | `catalogue:approve` · `supplier:map` + `supplier:write` |
 | `/admin/admin-users` | `admins:read` |
 | `/admin/configuration` | `settings:read` |
@@ -70,10 +73,14 @@ taken from a valid `x-request-id` header or generated):
 | `GET /api/admin/dashboard` | `dashboard:read` |
 | `GET /api/admin/products`, `GET /api/admin/products/[id]` | `catalogue:read` |
 | `POST /api/admin/products` (new draft), `POST /api/admin/products/[id]/duplicate` | `catalogue:write` |
+| `POST /api/admin/product-imports` (`mode`: `inspect`, `preview` or `commit`; `format`: `csv` or `xlsx`; body up to 3.9 MB) | `catalogue:write` (+ `pricing:write` when the file sets prices) |
+| `GET /api/admin/product-imports`, `GET /api/admin/product-imports/[id]` | `catalogue:read` |
+| `POST /api/admin/product-imports/[id]/rollback` (body `{ confirm: true, reason }`) | `catalogue:delete` |
 | `POST /api/admin/products/[id]/promote`, `.../demote` (body `{ confirm: <slug> }`) | `catalogue:approve` |
 | `POST /api/admin/products/[id]/own-stock` (body `{ attestation: true }`) | `supplier:map` and `supplier:write` |
-| `POST /api/admin/licences/import` (`mode`: `preview` or `commit`; body up to 1.5 MB) | `licences:manage` |
+| `POST /api/admin/licences/import` (`mode`: `preview` or `commit`; `format`: `csv`, `txt` or `xlsx`; body up to 3.9 MB) | `licences:manage` |
 | `GET /api/admin/licences/[id]` | `licences:read` |
+| `GET /api/admin/licence-batches`, `GET /api/admin/licence-batches/[id]` | `licences:read` |
 | `POST /api/admin/licences/[id]/disable` (body `{ confirm: true, reason }`) | `licences:manage` |
 | `PATCH /api/admin/products/[id]` | `catalogue:write` (status `active` also `catalogue:approve`) |
 | `POST /api/admin/products/[id]/price` | `pricing:write` |
@@ -136,6 +143,24 @@ acting administrator's authority is re-read inside the lock; a role or status ch
   commercial product covered by an authorised supplier. Supplier-reported availability is shown separately.
 * **Customers**: suspend / reinstate only (suspending revokes their sessions). Nothing is deleted. Credentials and
   tokens are never selected.
+* **Bulk product import** (`/admin/products/import`, roadmap §7). **Formats**: CSV (UTF-8) or XLSX (first visible sheet; Excel, LibreOffice, Google Sheets), up to
+  1,000 products and 2 MB per file; the first row names the columns. XLSX is read by `server/admin/xlsx.ts` (no dependency: a ZIP reader on `node:zlib` with a
+  hard output cap, CRC checks, no entity or DTD processing; no zip64, encryption, macros or legacy .xls: each is refused with a message). **Steps**: *inspect* (headers,
+  a suggested mapping that uses only exact normalised names or documented aliases, never a guess) → the administrator confirms the column mapping (ambiguous or duplicate
+  headers and unmapped required fields block the next step; unmapped columns are listed as ignored and their contents are never read or stored) → *preview* (validates
+  the whole file, stores nothing: counts, exact row errors, a sample of what will be created) → *commit* (re-validates against the database as it is now; if any row would be
+  skipped it is refused unless the administrator acknowledges that). **Columns**: required `name`, `slug`, `publisher`, `category`; optional `subcategory`,
+  `variant_label`, `sku`, `short_description`, `description`, `platforms`, `licence_type`, `term_months`, `region`, `selling_price`, `list_price`, `currency`,
+  `tax_inclusive`, `image_url`, `image_alt` (a CSV template can be downloaded from the page). Publisher, category and subcategory are matched by slug or exact name and are
+  never created. **Rows become the same thing "New product" makes**: a commercial draft in a family of its own, with unknown availability; prices (if given) are written as
+  the price form writes them and need `pricing:write` for the whole file; an image URL is stored as an *unverified* reference that the storefront never renders. Validation reuses
+  the single-product rules (slug format, lengths, regions, licence types, price rules). **Duplicates**: a repeated slug or SKU inside the file (first row wins), or a slug that
+  is already a product's slug or former address, or a SKU already in use (any case), is reported and skipped; the unique indexes are the final guard, so a clash that appears
+  while the import runs rolls everything back (409). **Transaction**: the import record, every family, product, price and audit entry are written in one transaction; any
+  failure keeps nothing. **History**: `ProductImport` keeps who, when, file name, format, row/created/skipped counts, status and the column mapping; never the file or any
+  cell. Each product links back through `importId`. **Rollback** (`catalogue:delete`, reason required): deletes the import's products and prices, but only while every one is still an
+  untouched draft with no cart line, order line, licence key, supplier mapping or relation; otherwise nothing is deleted and the blockers are named. Audited as
+  `product.import`, `product.create` and `price.set` per product, and `product.import.rollback`. Rejection reasons are shown at preview time and are not stored with the history.
 * **Create / duplicate a product**: `/admin/products/new` makes a *draft commercial* product: the server fixes origin, status and
   availability, so it has no price, no SKU and is invisible to the storefront until priced, backed by an authorised supplier and
   approved. Duplicate copies descriptive content into a new draft in the same family (never SKU, prices, availability, stock,
@@ -143,13 +168,22 @@ acting administrator's authority is re-read inside the lock; a role or status ch
   history are kept, and the storefront shows only commercial `active` products.
 * **Promote reference → commercial** (`product.promote`): in place, on the same record (same id, slug, aliases, family, details), so there is no second listing. The slug must be typed back as confirmation. The product becomes a commercial *draft* with no price, stock or resale authorisation. **Demote** (`product.demote`) returns it to inactive reference information, only while no order line, licence key, cart line, supplier mapping or LicenseHub price depends on it. "Duplicate" remains a copy into a *new* product.
 * **Own stock** (`stock.own`): one transaction that ensures the internal supplier `licensehub-own-stock` (type `internal`, active, agreement attested under the administrator's name) and maps this commercial product to it. The existing resale rule (`resaleAuthorised`) is then satisfied by existing code; this action decides nothing itself.
-* **Licence key import** (`/admin/licences/import`, `licences:manage`): CSV (`product,license_key,region`) or TXT (one key per line +
-  a product). *Preview* parses and classifies every row (ready / duplicate in file / already stocked / invalid, with line and reason)
+* **Licence key import** (`/admin/licences/import`, `licences:manage`): CSV or XLSX (`product,license_key,region`; the first visible sheet of an
+  XLSX is read by the same dependency-free reader as the product import, up to 2 MB; sent as `contentBase64`) or TXT (one key per line +
+  a product). The form offers a product picker (commercial products). A header that names the same column twice, a sheet error cell in the key column,
+  a macro-enabled or legacy `.xls` workbook, a corrupt package, an empty file and more than 5,000 rows are refused as a whole (400); nothing is stored by a preview. *Preview* parses and classifies every row (ready / duplicate in file / already stocked / invalid, with line and reason)
   and stores nothing; *commit* re-runs the same checks against the database, then inserts the ready rows and the audit record in one
   transaction. If any row would be skipped the commit is refused unless the administrator confirms it (`acceptSkipped`). Products are
   matched by SKU, slug or unique name; reference products, region mismatches and products with no authorised supply source (a mapped, active supplier with a confirmed agreement, e.g. own stock) are invalid, and every imported key records its supplier and supplier product. Keys are encrypted (AES, `ENCRYPTION_KEY`)
-  and fingerprinted (HMAC, unique) on arrival; responses and the audit record (`licence.import`: counts and product ids) never hold
+  and fingerprinted (HMAC, unique) on arrival; responses and the audit record (`licence.import`: counts, product ids and the provenance below) never hold
   a key, and previews show only the last four characters. Without `ENCRYPTION_KEY` the import answers 503 and stores nothing.
+* **Import batches (provenance)**: every committed import creates one `LicenceBatch` in the same transaction as its keys and the audit record:
+  who imported it (copied, no foreign key), when, the source file name, the file's row counts (`rowsTotal`, `rowsDuplicate` = in-file + already-stocked + lost to a concurrent import, `rowsInvalid`; `keyCount` = imported; null on batches recorded before they existed), the supplier's **purchase reference** and the **cost per key with its currency** (given
+  together or not at all, whole non-negative cents; the cost is copied onto each key). Every key stores its `batchId`. `/admin/licences/batches` lists the
+  imports; a batch page shows the provenance, the keys' current status counts and the products/suppliers involved, and links to the filtered key list
+  (`/admin/licences?batch=<id>`). A preview records nothing; a refused commit, or one where another import stocked every key first (409), leaves no batch.
+  Keys stocked before batches existed have no batch and are shown as such. A batch never holds a key, ciphertext or fingerprint, and cannot be edited. The audit
+  record is `licence.import` on entity `LicenceBatch`. Verified with a 1,000-key import (preview, commit, re-import refused, concurrent double import).
 * **Licence key detail and disable** (`/admin/licences/[id]`): shows safe metadata only (id, product, SKU, status, region, supplier and supplier SKU,
   stocked/changed times, how it was entered, reservation, order and assignment dates, and the audit history for anyone with `audit:read`). The
   encrypted key and its fingerprint are not selected by any admin query, and there is no admin way to view a key. **Disable** moves a key
@@ -173,7 +207,7 @@ passed through the logger's secret redaction (password, token, key, secret, auth
 capped at 8 KB. Actions are listed in `server/admin/audit.ts`. **Deployment note**: the trigger does not stop `TRUNCATE`,
 `DROP` or a superuser; the application's database role must not be granted `DELETE`, `TRUNCATE` or `ALTER` on that table.
 
-Audited: publisher / category / subcategory create, update, delete · family update · product create, duplicate, promote, demote, update, status, availability · own stock setup · licence import · licence disable ·
+Audited: publisher / category / subcategory create, update, delete · family update · product create, duplicate, promote, demote, update, status, availability · own stock setup · licence import · licence disable · bulk product import and its rollback ·
 price set / clear · supplier create, update, agreement · mapping create, update · cost add · customer status ·
 admin role, status. Reads are not audited.
 
@@ -187,7 +221,7 @@ admin role, status. Reads are not audited.
 * Errors never contain SQL, stack traces, paths or secrets (`commerce/errors.ts`); unexpected errors are logged scrubbed.
 * Configuration shows states only (`server/admin/config.ts`): never a secret value. `COMMERCE_ENABLED` is read-only here by
   design; turning ordering on is a deployment decision.
-* Rate limiting and lockout of the sign-in endpoint are **still not implemented** (see `docs/AUTHENTICATION.md`).
+* Rate limiting: customer and admin sign-in, register, forgot/reset password, payment and licence reveal are limited per client address or session (`src/server/rateLimit.ts`, `RATE_LIMITS`). There is **no per-account lockout**, and `verify-email`, `resend-verification` and `POST /api/customer/password` are not limited yet (see `docs/PRODUCTION-GATE.md`).
 
 ## Intentionally not in this phase
 
@@ -207,3 +241,20 @@ npm run test:integration    # includes src/server/admin/admin.integration.ts and
 The integration tests run the real handlers against throw-away PostgreSQL instances with real session cookies:
 401 / 403 on every endpoint, per-role permission enforcement, CSRF, ID substitution and smuggled fields, audit
 records and their atomicity, append-only history, secret hygiene, query-count stability and the Phase 5 → 6 upgrade.
+
+## Restocking and stock levels (Part 1)
+
+* **Counts are derived, never stored**: `/admin/inventory` counts `LicenceInventory` rows by status (available; reserved; sold = assigned or
+  delivered; disabled = revoked or invalid; total). There is no counter column to drift, so import, reservation, fulfilment, cancellation
+  (reservation release), failed payment and disablement are each reflected the moment the key row changes. Proven in
+  `licenceRestock.integration.ts` ("follow a key through reservation, fulfilment, release and disablement").
+* **Low-stock threshold**: `ProductVariant.lowStockThreshold` (nullable; null = default 10). Edited with the other product fields
+  (`PATCH /api/admin/products/[id]`, `catalogue:write`, audited as `product.update`), shown on `/admin/inventory` and used by the
+  filter and the dashboard alerts. A product is *low* when 1 <= available <= threshold, *out of stock* at 0. No notifications are sent.
+* **Rollback of an import** is deliberately not offered: a batch is immutable provenance. A key that must not be sold is disabled one
+  by one (`available` -> `invalid`); reserved and sold keys cannot be disabled, so no flow can pull a key from an order.
+
+**Answering the common questions.** How many keys: `/admin/inventory` (available / reserved / sold / disabled / total per product).
+Which are low: the same page, Level column and filter, and the dashboard alerts. When and by whom were keys imported: `/admin/licences/batches`.
+Which order consumed a key and what happened to it: `/admin/licences/[id]` (Order, and "Order history": reserved, sold, delivered, released).
+Why an import failed: the preview lists every problem row with its line and reason; a refused commit stores nothing and leaves no batch.

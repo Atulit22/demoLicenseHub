@@ -2,7 +2,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
 import { LicenceDisableControl } from "@/components/admin/LicenceControls";
-import { KV, NotStated, Notice, PageHead, Panel, StatusBadge, TableSkeleton } from "@/components/admin/ui";
+import { KV, NotStated, Notice, PageHead, Panel, StatusBadge, Td, TableSkeleton, TableWrap, Th, tableClass, trClass } from "@/components/admin/ui";
 import { formatDateTime, formatMoney } from "@/lib/admin/format";
 import { can } from "@/server/admin/pageAuth";
 import * as q from "@/server/admin/queries";
@@ -19,6 +19,13 @@ export default function LicenceKeyPage({ params }: { params: IdParams }) {
   );
 }
 
+const TRAIL_TEXT: Record<string, string> = {
+  licence_reserved: "Reserved for an order",
+  licence_assigned: "Sold (assigned to the order)",
+  licence_delivered: "Delivered (shown to the customer)",
+  reservation_released: "Reservation released",
+};
+
 const NEXT_STEP: Record<string, string> = {
   available: "Untouched stock. It can be sold, or disabled here.",
   reserved: "Held for an order in progress. It cannot be disabled until the order is fulfilled or the reservation lapses.",
@@ -33,7 +40,7 @@ async function Content({ params }: { params: IdParams }) {
   return guard("licences:read", async (ctx) => {
     const data = await q.licenceDetail(ctx, id);
     if (!data) notFound();
-    const { licence: l, history } = data;
+    const { licence: l, history, trail } = data;
     const productName = l.variant.variantLabel ? `${l.variant.name} (${l.variant.variantLabel})` : l.variant.name;
     return (
       <>
@@ -53,6 +60,7 @@ async function Content({ params }: { params: IdParams }) {
                   { label: "Stocked", value: formatDateTime(l.createdAt) },
                   { label: "Last changed", value: formatDateTime(l.updatedAt) },
                   { label: "Entered via", value: l.source ?? <NotStated /> },
+                  { label: "Import batch", value: l.batch ? <Link href={`/admin/licences/batches/${l.batch.id}`} className="hover:underline">{l.batch.purchaseReference ?? formatDateTime(l.batch.createdAt)}</Link> : <span className="text-fg-subtle">Stocked before batches were recorded</span> },
                   { label: "Supplier", value: l.supplier ? (can(ctx, "supplier:read") ? <Link href={`/admin/suppliers/${l.supplier.id}`} className="hover:underline">{l.supplier.name}</Link> : l.supplier.name) : <span className="text-fg-subtle">Internal</span> },
                   { label: "Supplier SKU", value: l.supplierSku ?? <NotStated /> },
                   { label: "Acquisition cost", value: l.acquisitionCostCents !== null && l.currency ? formatMoney(l.acquisitionCostCents, l.currency) : <NotStated /> },
@@ -72,6 +80,27 @@ async function Content({ params }: { params: IdParams }) {
                 ]}
               />
             </Panel>
+
+            {trail.length > 0 && (
+              <Panel title="Order history" description="Each time this key was reserved, sold, delivered or given back." flush>
+                <TableWrap label="Order history of this key">
+                  <table className={tableClass}>
+                    <caption className="sr-only">Order history of this key</caption>
+                    <thead><tr><Th>When</Th><Th>What</Th><Th>By</Th><Th>Order</Th></tr></thead>
+                    <tbody>
+                      {trail.map((e, i) => (
+                        <tr key={i} className={trClass}>
+                          <Td className="whitespace-nowrap">{formatDateTime(e.at)}</Td>
+                          <Td>{TRAIL_TEXT[e.type] ?? e.type}</Td>
+                          <Td className="font-mono text-xs text-fg-muted">{e.actor}</Td>
+                          <Td>{can(ctx, "orders:read") ? <Link href={`/admin/orders/${e.orderId}`} className="text-primary hover:underline">View order</Link> : "—"}</Td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </TableWrap>
+              </Panel>
+            )}
 
             {history && history.length > 0 && <AuditHistory rows={history} />}
           </div>

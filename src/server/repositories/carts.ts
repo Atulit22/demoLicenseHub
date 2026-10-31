@@ -134,7 +134,7 @@ async function mutate(client: PrismaClient, owner: CartOwner, now: Date, apply: 
 /** Adds `quantity` of a product, priced by the database right now. */
 export function addCartItem(client: PrismaClient, owner: CartOwner, publicProductId: string, quantity: number, opts: { commerceEnabled: boolean; now: Date }): Promise<MutationResult> {
   return mutate(client, owner, opts.now, async ({ tx, cart, now }) => {
-    const variant = await getVariantByPublicId(tx, publicProductId, cart.currency ?? DEFAULT_CURRENCY);
+    const variant = await getVariantByPublicId(tx, publicProductId, cart.currency ?? DEFAULT_CURRENCY, opts.now);
     return addItem(cart, variant, quantity, opts.commerceEnabled, now);
   });
 }
@@ -145,7 +145,7 @@ export function setCartItemQuantity(client: PrismaClient, owner: CartOwner, publ
     const line = row.items.find((i) => i.variant.catalogueProductId === publicProductId);
     if (!line) return { ok: false, code: "not_in_cart" } as const;
     if (quantity > line.quantity) {
-      const variant = (await getVariantsByIds(tx, [line.variantId], line.currency))[0] ?? null;
+      const variant = (await getVariantsByIds(tx, [line.variantId], line.currency, opts.now))[0] ?? null;
       const o = variant ? orderability(variant, opts.commerceEnabled) : null;
       if (!o || !o.orderable) return { ok: false, code: "not_orderable", reason: o && !o.orderable ? o.reason : "variant_not_found" } as never;
     }
@@ -184,7 +184,7 @@ export interface CartCheckLine {
 export async function checkStoredCart(db: Db, owner: CartOwner, commerceEnabled: boolean, now: Date): Promise<CartCheckLine[] | null> {
   const row = await db.cart.findFirst({ where: { ...ownerWhere(owner), status: "open", OR: [{ expiresAt: null }, { expiresAt: { gt: now } }] }, select: cartSelect });
   if (!row) return null;
-  const variants = await getVariantsByIds(db, row.items.map((i) => i.variantId), row.items[0]?.currency);
+  const variants = await getVariantsByIds(db, row.items.map((i) => i.variantId), row.items[0]?.currency, now);
   const checks = checkCart(toDomain(row), lookupFrom(variants), commerceEnabled);
   const publicIds = new Map(row.items.map((i) => [i.variantId, i.variant.catalogueProductId]));
   return checks.map((check) => ({ productId: publicIds.get(check.variantId) ?? check.variantId, check }));

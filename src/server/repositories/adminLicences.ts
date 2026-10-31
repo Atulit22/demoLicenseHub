@@ -126,6 +126,16 @@ export interface ImportResult {
   imported: number;
   duplicates: number;
   invalid: number;
+  /** The batch record that ties these keys to who imported them, when, and what they cost. */
+  batchId: string;
+}
+
+/** Provenance supplied with a commit. Everything is optional; the importer and the time are always recorded. */
+export interface BatchInput {
+  purchaseReference?: string;
+  acquisitionCostCents?: number;
+  currency?: string;
+  sourceName?: string;
 }
 
 /**
@@ -133,15 +143,23 @@ export interface ImportResult {
  * said so (`acceptSkipped`): an import never silently drops anything. Keys that a concurrent import stocked between
  * planning and insert are skipped by the unique fingerprint and reported as duplicates.
  */
-export async function commitImport(client: PrismaClient, actor: AuditActor, plan: ImportPlan, opts: { acceptSkipped: boolean }): Promise<ImportResult> {
+export async function commitImport(client: PrismaClient, actor: AuditActor, plan: ImportPlan, opts: { acceptSkipped: boolean; batch?: BatchInput }): Promise<ImportResult> {
   const skipped = plan.counts.processed - plan.counts.ready;
   if (skipped > 0 && !opts.acceptSkipped) throw new AdminRuleError("conflict", `${skipped} of ${plan.counts.processed} rows cannot be imported. Fix them, or confirm that they may be skipped.`);
   if (plan.accepted.length === 0) throw new AdminRuleError("conflict", "There is nothing to import.");
+  const batch = opts.batch ?? {};
+  const cost = batch.acquisitionCostCents !== undefined && batch.currency ? { acquisitionCostCents: batch.acquisitionCostCents, currency: batch.currency } : { acquisitionCostCents: null, currency: null };
   return inTransaction(client, async (tx) => {
+    const created_ = await tx.licenceBatch.create({
+      data: { importedById: actor.adminId, importedByEmail: actor.adminEmail, purchaseReference: batch.purchaseReference ?? null, sourceName: batch.sourceName ?? null, ...cost, keyCount: plan.accepted.length },
+      select: { id: true },
+    });
     const created = await tx.licenceInventory.createMany({
-      data: plan.accepted.map((a) => ({ variantId: a.variantId, supplierId: a.supplierId, supplierProductId: a.supplierProductId, keyCiphertext: a.keyCiphertext, keyFingerprint: a.keyFingerprint, metadata: { source: "admin-import", ...(a.region ? { region: a.region } : {}) } })),
+      data: plan.accepted.map((a) => ({ variantId: a.variantId, supplierId: a.supplierId, supplierProductId: a.supplierProductId, keyCiphertext: a.keyCiphertext, keyFingerprint: a.keyFingerprint, batchId: created_.id, ...cost, metadata: { source: "admin-import", ...(a.region ? { region: a.region } : {}) } })),
       skipDuplicates: true,
     });
+    // Another import stocked every one of these keys between planning and now: nothing to record, so nothing is kept.
+    if (created.count === 0) throw new AdminRuleError("conflict", "Every key in this file was stocked by another import in the meantime. Nothing was imported.");
     const perProduct = new Map<string, number>();
     for (const a of plan.accepted) perProduct.set(a.variantId, (perProduct.get(a.variantId) ?? 0) + 1);
     const result: ImportResult = {
@@ -149,9 +167,15 @@ export async function commitImport(client: PrismaClient, actor: AuditActor, plan
       imported: created.count,
       duplicates: plan.counts.duplicateInFile + plan.counts.alreadyStocked + (plan.accepted.length - created.count),
       invalid: plan.counts.invalid,
+      batchId: created_.id,
     };
-    // Counts and product ids only: never a key, a ciphertext or a fingerprint.
-    await appendAudit(tx, actor, { action: "licence.import", entityType: "LicenceInventory", metadata: { ...result, products: Object.fromEntries(perProduct) } });
+    // The batch records what the file held as well as what landed, so a restock can be reconciled against the supplier's file.
+    await tx.licenceBatch.update({ where: { id: created_.id }, data: { keyCount: created.count, rowsTotal: result.processed, rowsDuplicate: result.duplicates, rowsInvalid: result.invalid }, select: { id: true } });
+    // Counts, product ids and the provenance the administrator typed: never a key, a ciphertext or a fingerprint.
+    await appendAudit(tx, actor, {
+      action: "licence.import", entityType: "LicenceBatch", entityId: created_.id,
+      metadata: { ...result, products: Object.fromEntries(perProduct), purchaseReference: batch.purchaseReference ?? null, acquisitionCostCents: cost.acquisitionCostCents, currency: cost.currency, sourceName: batch.sourceName ?? null },
+    });
     return result;
   });
 }

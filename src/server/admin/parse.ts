@@ -151,7 +151,7 @@ export function parseProductPatch(body: unknown): Result<ProductPatch> {
   const r = asRecord(body);
   if (!r.ok) return r;
   const b = r.value;
-  const errors = unknownKeys(b, ["name", "variantLabel", "sku", "shortDescription", "description", "features", "platforms", "licenceType", "termMonths", "devices", "devicesUnlimited", "users", "region", "taxClass", "bestSeller", "status"]);
+  const errors = unknownKeys(b, ["name", "variantLabel", "sku", "shortDescription", "description", "features", "platforms", "licenceType", "termMonths", "devices", "devicesUnlimited", "users", "region", "taxClass", "bestSeller", "lowStockThreshold", "status"]);
   const patch: ProductPatch = {};
   const set = <K extends keyof ProductPatch>(k: K, v: ProductPatch[K] | undefined) => {
     if (v !== undefined) patch[k] = v;
@@ -184,6 +184,7 @@ export function parseProductPatch(body: unknown): Result<ProductPatch> {
   set("termMonths", nullableInt(b, "termMonths", errors, 1200));
   set("devices", nullableInt(b, "devices", errors, 100_000));
   set("users", nullableInt(b, "users", errors, 1_000_000));
+  set("lowStockThreshold", nullableInt(b, "lowStockThreshold", errors, 1_000_000));
   if (b.devicesUnlimited !== undefined) {
     if (typeof b.devicesUnlimited === "boolean") patch.devicesUnlimited = b.devicesUnlimited;
     else errors.push("devicesUnlimited must be true or false");
@@ -367,28 +368,115 @@ export { dateParam, idParam, one, oneOf, searchText, sortDir };
 
 export interface LicenceImportBody {
   mode: "preview" | "commit";
-  format: "csv" | "txt";
+  format: "csv" | "txt" | "xlsx";
+  /** CSV / TXT text. Empty for xlsx. */
   content: string;
+  /** XLSX bytes, base64. */
+  contentBase64?: string;
   /** SKU, slug or name. Required for TXT; for CSV it fills in rows that have no product column. */
   product?: string;
   /** Commit only: the admin has seen that some rows will be skipped and accepts that. */
   acceptSkipped: boolean;
+  /** Provenance of the batch, recorded on commit. Cost per key and its currency are given together or not at all. */
+  purchaseReference?: string;
+  acquisitionCostCents?: number;
+  currency?: string;
+  sourceName?: string;
 }
 
 export function parseLicenceImport(body: unknown): Result<LicenceImportBody> {
   const r = asRecord(body);
   if (!r.ok) return r;
   const b = r.value;
-  const errors = unknownKeys(b, ["mode", "format", "content", "product", "acceptSkipped"]);
+  const errors = unknownKeys(b, ["mode", "format", "content", "contentBase64", "product", "acceptSkipped", "purchaseReference", "acquisitionCostCents", "currency", "sourceName"]);
   if (!oneOfValue(b.mode, ["preview", "commit"] as const)) errors.push("mode must be preview or commit");
-  if (!oneOfValue(b.format, ["csv", "txt"] as const)) errors.push("format must be csv or txt");
-  if (typeof b.content !== "string" || b.content.trim() === "") errors.push("content is required");
+  if (!oneOfValue(b.format, ["csv", "txt", "xlsx"] as const)) errors.push("format must be csv, txt or xlsx");
+  let contentBase64: string | undefined;
+  if (b.format === "xlsx") {
+    if (typeof b.contentBase64 !== "string" || b.contentBase64 === "") errors.push("contentBase64 is required");
+    else if (b.contentBase64.length > 2_900_000) errors.push("the file is too large");
+    else if (b.contentBase64.length % 4 !== 0 || !/^[A-Za-z0-9+/]+={0,2}$/.test(b.contentBase64)) errors.push("contentBase64 must be base64");
+    else contentBase64 = b.contentBase64;
+    if (b.content !== undefined) errors.push("content is only for csv and txt");
+  } else if (b.contentBase64 !== undefined) errors.push("contentBase64 is only for xlsx");
+  if (b.format === "xlsx") {
+    // checked above
+  } else if (typeof b.content !== "string" || b.content.trim() === "") errors.push("content is required");
   else if (b.content.length > 1_000_000) errors.push("content is too large");
   else if (b.content.includes("\u0000")) errors.push("content must be text");
   const product = text(b, "product", errors, { max: 200 });
   if (b.acceptSkipped !== undefined && typeof b.acceptSkipped !== "boolean") errors.push("acceptSkipped must be true or false");
+  const purchaseReference = text(b, "purchaseReference", errors, { max: 100 });
+  const sourceName = text(b, "sourceName", errors, { max: 200 });
+  let acquisitionCostCents: number | undefined;
+  let currency: string | undefined;
+  if (b.acquisitionCostCents !== undefined) {
+    if (!isCents(b.acquisitionCostCents) || b.acquisitionCostCents > 100_000_000) errors.push("acquisitionCostCents must be a whole number of cents, zero or more");
+    else acquisitionCostCents = b.acquisitionCostCents;
+  }
+  if (b.currency !== undefined) {
+    if (typeof b.currency !== "string" || !isCurrency(b.currency)) errors.push("currency must be a three-letter code such as EUR");
+    else currency = b.currency;
+  }
+  if ((acquisitionCostCents === undefined) !== (currency === undefined) && !errors.length) errors.push("acquisitionCostCents and currency must be given together");
   if (errors.length) return fail(...errors);
-  return ok({ mode: b.mode as "preview" | "commit", format: b.format as "csv" | "txt", content: b.content as string, product, acceptSkipped: b.acceptSkipped === true });
+  return ok({
+    mode: b.mode as "preview" | "commit", format: b.format as "csv" | "txt" | "xlsx", content: b.format === "xlsx" ? "" : (b.content as string), ...(contentBase64 ? { contentBase64 } : {}), product, acceptSkipped: b.acceptSkipped === true,
+    ...(purchaseReference ? { purchaseReference } : {}), ...(sourceName ? { sourceName } : {}),
+    ...(acquisitionCostCents !== undefined && currency !== undefined ? { acquisitionCostCents, currency } : {}),
+  });
+}
+
+/** Disabling a key: the same confirmation and reason as any other destructive action. */
+export const parseLicenceDisable = parseConfirmedReason;
+
+// ---------- bulk product import ----------
+
+export interface ProductImportBody {
+  mode: "inspect" | "preview" | "commit";
+  format: "csv" | "xlsx";
+  /** CSV text. */
+  content?: string;
+  /** XLSX bytes, base64. */
+  contentBase64?: string;
+  sourceName?: string;
+  /** Target field -> source column header. Required for preview and commit. */
+  mapping?: Record<string, string>;
+  acceptSkipped: boolean;
+}
+
+export function parseProductImport(body: unknown): Result<ProductImportBody> {
+  const r = asRecord(body);
+  if (!r.ok) return r;
+  const b = r.value;
+  const errors = unknownKeys(b, ["mode", "format", "content", "contentBase64", "sourceName", "mapping", "acceptSkipped"]);
+  if (!oneOfValue(b.mode, ["inspect", "preview", "commit"] as const)) errors.push("mode must be inspect, preview or commit");
+  if (!oneOfValue(b.format, ["csv", "xlsx"] as const)) errors.push("format must be csv or xlsx");
+  let content: string | undefined;
+  let contentBase64: string | undefined;
+  if (b.format === "csv") {
+    if (typeof b.content !== "string" || b.content.trim() === "") errors.push("content is required");
+    else if (b.content.length > 2_000_000) errors.push("content is too large");
+    else content = b.content;
+    if (b.contentBase64 !== undefined) errors.push("contentBase64 is only for xlsx");
+  } else if (b.format === "xlsx") {
+    if (typeof b.contentBase64 !== "string" || b.contentBase64 === "") errors.push("contentBase64 is required");
+    else if (b.contentBase64.length > 2_900_000) errors.push("the file is too large");
+    else if (b.contentBase64.length % 4 !== 0 || !/^[A-Za-z0-9+/]+={0,2}$/.test(b.contentBase64)) errors.push("contentBase64 must be base64");
+    else contentBase64 = b.contentBase64;
+    if (b.content !== undefined) errors.push("content is only for csv");
+  }
+  const sourceName = text(b, "sourceName", errors, { max: 200 });
+  let mapping: Record<string, string> | undefined;
+  if (b.mapping !== undefined) {
+    if (!isRecord(b.mapping) || Object.keys(b.mapping).length > 40) errors.push("mapping must be an object of at most 40 entries");
+    else if (Object.values(b.mapping).some((v) => typeof v !== "string" || v.length > 300)) errors.push("every mapping value must be a column name");
+    else mapping = b.mapping as Record<string, string>;
+  }
+  if ((b.mode === "preview" || b.mode === "commit") && mapping === undefined) errors.push("mapping is required");
+  if (b.acceptSkipped !== undefined && typeof b.acceptSkipped !== "boolean") errors.push("acceptSkipped must be true or false");
+  if (errors.length) return fail(...errors);
+  return ok({ mode: b.mode as ProductImportBody["mode"], format: b.format as ProductImportBody["format"], content, contentBase64, sourceName, mapping, acceptSkipped: b.acceptSkipped === true });
 }
 
 // ---------- product creation ----------
@@ -455,8 +543,8 @@ export function parseOwnStock(body: unknown): Result<{ supplierSku: string | nul
   return errors.length ? fail(...errors) : ok({ supplierSku });
 }
 
-/** Disabling a key needs an explicit confirmation flag and a short reason for the history. */
-export function parseLicenceDisable(body: unknown): Result<{ reason: string }> {
+/** A destructive action needs an explicit confirmation flag and a short reason for the history. */
+export function parseConfirmedReason(body: unknown): Result<{ reason: string }> {
   const r = asRecord(body);
   if (!r.ok) return r;
   const errors = unknownKeys(r.value, ["confirm", "reason"]);

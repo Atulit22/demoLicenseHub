@@ -20,6 +20,8 @@ export const ADMIN_NAV: NavGroup[] = [
     label: "Catalogue",
     items: [
       { href: "/admin/products", label: "Products", permission: "catalogue:read" },
+      { href: "/admin/products/import", label: "Import products", permission: "catalogue:write" },
+      { href: "/admin/products/imports", label: "Import history", permission: "catalogue:read" },
       { href: "/admin/families", label: "Product families", permission: "catalogue:read" },
       { href: "/admin/publishers", label: "Publishers", permission: "catalogue:read" },
       { href: "/admin/categories", label: "Categories", permission: "catalogue:read" },
@@ -48,6 +50,7 @@ export const ADMIN_NAV: NavGroup[] = [
     items: [
       { href: "/admin/licences", label: "Licence inventory", permission: "licences:read" },
       { href: "/admin/inventory", label: "Stock levels", permission: "licences:read" },
+      { href: "/admin/licences/batches", label: "Import batches", permission: "licences:read" },
       { href: "/admin/licences/assignments", label: "Assignments", permission: "licences:read" },
     ],
   },

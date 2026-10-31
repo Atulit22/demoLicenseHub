@@ -24,6 +24,7 @@ export interface ProductEditorValues {
   region: string | null;
   taxClass: string;
   bestSeller: boolean;
+  lowStockThreshold: number | null;
   status: string;
 }
 
@@ -69,6 +70,7 @@ export function ProductEditor({ productId, origin, initial, readOnly, canApprove
     const termMonths = num("termMonths", "Term");
     const devices = unlimited ? null : num("devices", "Devices");
     const users = num("users", "Users");
+    const lowStockThreshold = num("lowStockThreshold", "Low-stock threshold");
     setErrors(problems);
     if (Object.keys(problems).length) return;
     const body = {
@@ -87,6 +89,7 @@ export function ProductEditor({ productId, origin, initial, readOnly, canApprove
       devices,
       devicesUnlimited: unlimited,
       users,
+      lowStockThreshold,
       status: String(f.get("status") ?? initial.status),
     };
     await run(() => call(`/api/admin/products/${productId}`, { method: "PATCH", body }), { saved: "Product saved." });
@@ -115,6 +118,7 @@ export function ProductEditor({ productId, origin, initial, readOnly, canApprove
             <TextInput label="Devices" name="devices" inputMode="numeric" defaultValue={initial.devices ?? ""} disabled={unlimited} error={errors.devices} hint="Empty = not stated." />
             <Check label="Unlimited devices" checked={unlimited} onChange={(e) => setUnlimited(e.target.checked)} className="self-end pb-2" />
             <TextInput label="Users" name="users" inputMode="numeric" defaultValue={initial.users ?? ""} error={errors.users} hint="Empty = not stated." />
+            {origin === "commercial" && <TextInput label="Low-stock threshold" name="lowStockThreshold" inputMode="numeric" defaultValue={initial.lowStockThreshold ?? ""} error={errors.lowStockThreshold} hint="Flagged low at or below this many available keys. Empty = default (10)." />}
             <Check label="Best seller" name="bestSeller" defaultChecked={initial.bestSeller} hint="Lists the product under Best Sellers on the home page." className="self-end pb-2" />
           </div>
         </section>

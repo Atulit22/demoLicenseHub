@@ -99,8 +99,8 @@ Verified in the schema and routes, and previously missing from this list:
 
 | Area | Exists today | Still missing |
 |---|---|---|
-| Product model | `ProductFamily` → `ProductVariant`, slug aliases, relations, `VariantPrice`, `CatalogueOrigin` (reference vs commercial) | Storefront still reads catalogue files (§5) |
-| Customers | Registration, sign-in/out, server sessions, email verification, password reset | Rate limiting / lockout, MFA, real email provider |
+| Product model | `ProductFamily` → `ProductVariant`, slug aliases, relations, `VariantPrice`, `CatalogueOrigin` (reference vs commercial) | Nothing for the source of truth: PostgreSQL is the storefront's runtime source (§5, verified 2026-10-30) |
+| Customers | Registration, sign-in/out, server sessions, email verification, password reset | Rate limits for verify-email / resend-verification / customer password change and per-account lockout (login, register, forgot/reset password, admin login, payment and reveal are limited), MFA, real email provider (the sender only carries auth tokens and drops messages in production) |
 | Admin | `admin` / `super_admin` roles, code-defined permissions, append-only `AdminAuditLog` with DB trigger | Finer roles (§35), admin MFA, DB role without DELETE on audit table |
 | Commerce | `Cart`, `Order`, `OrderItem`, `OrderStatusEvent`, `Payment`, `PaymentWebhookEvent` (unique per event = replay protection), persistence adapters tested on PostgreSQL but switched off | Real payment provider, invoices, refunds |
 | Inventory | `LicenceInventory` with reservation expiry, `LicenceAssignment` (`inventoryId @unique` → one key can't be assigned twice) | Import pipeline at scale, reservation-expiry job scheduled |
@@ -153,9 +153,7 @@ The customer-facing website must provide:
 
 Current known issue:
 
-The storefront reads approved catalogue files while admin operates on database records.
-
-This must be eliminated.
+**Resolved (verified 2026-10-30):** the storefront reads PostgreSQL (`lib/catalogue/source.ts` → `server/repositories/storefrontCatalogue.ts`) with no file fallback; `data/catalogue/approved/*.json` is only the seed/import source. An admin edit is visible on the next request (`storefront.integration.ts`). The text below is kept as the target architecture.
 
 Target:
 
@@ -2176,7 +2174,7 @@ Server failure
 
 **Exit:** all four P0-B items signed off. If the payment provider refuses, Step 5 design changes — find out now.
 
-## STEP 2 — DATABASE-BACKED STOREFRONT (immediate next)
+## STEP 2 — DATABASE-BACKED STOREFRONT (DONE, verified 2026-10-30)
 
 - Audit catalogue files and PostgreSQL product data; map both systems.
 - Make PostgreSQL authoritative; move storefront reads to the database.
@@ -2193,13 +2191,13 @@ Server failure
 - Encryption key management (§10b) set up for staging.
 - Staging environment with its own database and secrets.
 
-**Done so far (2026-10-30):** admin licence-key detail page and *disable* (`available` → `invalid`, audited with reason; reserved/assigned/delivered refused until the Step 6 replacement/refund flow exists). Stock-levels page and key search. Not done: delivery types, bulk product import, per-key import batch id, staging environment, key-management setup.
+**Done so far (2026-10-30):** admin licence-key detail page and *disable* (`available` → `invalid`, audited with reason; reserved/assigned/delivered refused until the Step 6 replacement/refund flow exists). Stock-levels page and key search. **Licence import batch provenance (§11) done and verified:** per-batch importer, time, file, purchase reference and cost per key; batch pages; a 1,000-key import verified through the real UI and API. **Admin bulk product import (§7) done and verified (2026-10-31):** CSV and XLSX upload, column mapping, validation, duplicate detection, preview, acknowledged skip, one-transaction import, import history, rollback, audit; 100+ products verified in tests and in a browser against a production build. Not done: delivery types, configurable low-stock threshold, XLSX key import, a downloadable error report, staging environment, key-management setup, and the 100+ products / 1,000+ test keys run **on staging** (local verification is not staging acceptance).
 
 **Exit:** client imports 100+ products and 1,000+ **test** keys on staging without developer help. No real keys anywhere yet.
 
 ## STEP 4 — CUSTOMER + CART + CHECKOUT
 
-- Auth rate limiting, admin MFA.
+- Auth rate limiting (done for login, register, forgot/reset password, admin login; still to do: verify-email, resend-verification, customer password change, per-account lockout), admin MFA.
 - Checkout with server pricing, VAT display, withdrawal consent, region confirmation, reservation at checkout.
 
 **Exit:** a customer can reach the payment step on staging with correct gross price and recorded consents; reservation expiry job running.
