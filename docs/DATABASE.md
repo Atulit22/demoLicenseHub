@@ -112,3 +112,9 @@ unless `COMMERCE_ENABLED=true` **and** all of them are set. Never commit `.env`.
 Prisma 8 was a release candidate when this was built. When it is stable, follow Prisma's 7 → 8 guide: the
 schema, `prisma.config.ts`, the generated-client import in `src/server/db/prisma.ts` and the adapter are the only
 touch points.
+
+## Production access and roles
+
+The database must never be reachable from the internet, and the application must not use the schema owner or a superuser.
+Required setup: a migrator role and an app role, TLS with `sslmode=verify-full`, a private network, and timeouts. It is
+listed with sample SQL in [final-audit/06-api-database-exposure.md](final-audit/06-api-database-exposure.md#database).

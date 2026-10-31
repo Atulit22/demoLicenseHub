@@ -20,7 +20,8 @@ integrations, business inputs and the storefront checkout UI. Little of it is re
 4. B2: privacy policy, terms and company details (content comes from LicenseHub).
 5. Set up CI: `npm ci` → `typecheck` → `lint` → `catalogue:test` → `test:integration` → `build`.
 6. Edge protection and hardening from [05](05-security-abuse-protection.md#3-prioritised-hardening-plan): CDN/WAF with bot management and edge rate limits (S1), `poweredByHeader: false` (S7), body-size caps (S6), and `/admin` restricted at the edge (S4).
-7. UI trust basics from [04](04-ui-ux-review.md): legal and company pages and footer (U1), stale "no accounts" copy (U7), small-target fix (U16).
+7. API and database exposure from [06](06-api-database-exposure.md): origin reachable only through the CDN (A1), `/api/admin` restricted at the edge (A3), separate migrator and app database roles (D1), `sslmode=verify-full` (D2), private-network database (D3), timeouts and pool size (D4).
+8. UI trust basics from [04](04-ui-ux-review.md): legal and company pages and footer (U1), stale "no accounts" copy (U7), small-target fix (U16).
 
 **P1 — before enabling customer accounts (target B)**
 1. B1: a real `EmailSender`, chosen from env, with a start-up check in production.

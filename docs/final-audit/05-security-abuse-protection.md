@@ -34,6 +34,8 @@ licences are sold, and must be done before then.
 The application layer is solid. **The main gaps are at the edge**: nothing in front of the app absorbs bots or floods.
 There is also no CSP, and request bodies are fully buffered before their size is checked.
 
+For the per-endpoint access inventory and the database's own exposure, see [06-api-database-exposure.md](06-api-database-exposure.md).
+
 ## 2. Findings
 
 ### S1. No edge protection: bot management, WAF, DDoS absorption — High (deployment)
