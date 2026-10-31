@@ -7,6 +7,23 @@ on deployment or future use. Check results are in [README.md](README.md#verifica
 
 Severity: **Blocker** (must fix before delivery) · **High** · **Medium** · **Low** (worth doing, not urgent).
 
+## Resolution status (updated 2026-10-31, commit da5acd8 and the follow-up review commit)
+
+| Finding | Status |
+|---|---|
+| M5 build needs `DATABASE_URL` | **Fixed**: catalogue reads `await io()` (`src/lib/catalogue/index.ts`); build verified with no `DATABASE_URL` |
+| M6 typecheck on clean checkout | **Fixed**: `next typegen && tsc --noEmit` |
+| M7 flaky integration test | **Fixed**: deterministic `orderBy` |
+| H1 spoofable rate-limit address | **Fixed**: trusted hop (`TRUSTED_PROXY_HOPS`), per-email `account` limiter, separate `adminLogin`. Verified live: 10 attempts with a rotated `X-Forwarded-For` → 429 |
+| L2 password change / verify-email unlimited | **Fixed** |
+| M1 no catalogue caching | **Fixed**: `"use cache"` + `cacheTag("catalogue")`, expired after every successful admin write. Verified live (direct DB edit stays cached; admin edit visible on the next request) |
+| M4 silent Origin refusals | **Mitigated**: logged as `request.origin_refused`; the canonical-host redirect is still a deploy task |
+| L3 robots / sitemap | **Fixed**: `src/app/robots.ts`, `src/app/sitemap.ts`, `metadataBase` |
+| H2, M3 docs drift / README | **Fixed** |
+| B1 email, B2 legal content, M2 CSP, L1, L4, L5 | **Open**. These need a provider choice, business content, or separate work (see [03-delivery-plan.md](03-delivery-plan.md)) |
+
+New findings from the post-fix review are at the end of this file.
+
 ## Overall verdict on code quality
 
 The codebase is well built. It has clear layering, fails closed, and keeps comments close to the code. These are
@@ -96,3 +113,26 @@ There is no real payment provider (only `fake`, which is refused in production),
 tax rules, no admin MFA and no GDPR export or deletion. All of these are already listed in
 [PRODUCTION-COMMERCE-CHECKLIST.md](../PRODUCTION-COMMERCE-CHECKLIST.md). They block **commerce** launch, not
 **catalogue** launch.
+
+---
+
+## Post-fix review (fresh pass over the fix commit)
+
+I re-read every changed file, checked each decision against the Next 16 docs in `node_modules/next/dist/docs`, and
+exercised the change against a running production build (`next start` + seeded PostgreSQL).
+
+**Fixed during this review**
+- `route()` awaited the cache invalidation after an admin write, so if invalidation had thrown, a committed write would have been answered with 500. It is now caught and logged (`catalogue.invalidate_failed`), and the cache lapses on its own (`src/server/commerce/http.ts`).
+
+**Residual risks introduced or exposed by the fixes**
+
+| # | Severity | Finding | Action |
+|---|---|---|---|
+| R1 | Medium (deploy) | `TRUSTED_PROXY_HOPS` defaults to 1. If there are two proxies in front of the app (CDN + load balancer) and it stays at 1, every visitor is bucketed under the inner proxy's address, so the shared `login` budget (20 per 15 min) can block **all** sign-ins. With no proxy at all, the single header entry is client-controlled (the per-email limit still applies). | Set it per host. Verify it on the deployed host with a forged header (checklist item). |
+| R2 | Low (deploy) | The default `"use cache"` store is per process. When the app is self-hosted on several instances, an admin edit clears only the instance that served it; the others catch up within the `minutes` profile (revalidate 1 min). | Accept the lag, or configure a shared `cacheHandlers` store (worth reading: Next "self-hosting" guide). |
+| R3 | Low | Changes that do not go through the admin API (seed and import scripts, and orders changing stock once commerce is on) appear on the storefront after up to about 1 minute. Ordering re-checks orderability and price on the server, so the lag can never cause a wrong charge. | When enabling commerce, consider calling `invalidateCatalogue()` after fulfilment. |
+| R4 | Low | `metadataBase` in `src/app/layout.tsx` takes `NEXT_PUBLIC_SITE_URL` at **build** time (Next inlines `NEXT_PUBLIC_*`). `robots.txt` and `sitemap.xml` read it at runtime. | Set `NEXT_PUBLIC_SITE_URL` in the build environment too. |
+| R5 | Low (accepted) | The per-email `account` limiter lets someone who knows an address block its sign-in for one 15-minute window. | Documented trade-off (`docs/COMMERCE-SLICE.md`). Revisit with admin MFA. |
+
+No other correctness, security or performance problems were found in the diff. The test seams are unchanged:
+injected repositories and plain `node --test` bypass the Next cache.

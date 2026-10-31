@@ -171,7 +171,10 @@ export function route<T = undefined>(spec: RouteSpec<T>, deps: Partial<ApiDeps> 
         }
       }
       const response = await spec.run({ request, config, email: d.email, session, input, db: await d.db(), now: d.now(), params: ctx?.params ? flattenParams(await ctx.params) : {} });
-      if (mutating && spec.auth === "admin" && response.ok) await d.afterAdminWrite();
+      if (mutating && spec.auth === "admin" && response.ok) {
+        // The write has committed: a failed cache expiry must not turn it into an error (the cache lapses on its own).
+        await d.afterAdminWrite().catch((e: unknown) => log("error", "catalogue.invalidate_failed", { error: e instanceof Error ? e.name : "unknown" }));
+      }
       return response;
     } catch (e) {
       return errorResponse(e, `${spec.method} ${new URL(request.url).pathname}`);
