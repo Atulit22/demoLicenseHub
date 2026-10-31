@@ -28,7 +28,7 @@ A **Must before commerce** tag marks items that only matter once ordering opens,
 
 | # | Sev | Finding | Evidence | Recommendation |
 |---|---|---|---|---|
-| U1 | High | **No legal or company information anywhere.** The footer shows no company name, address, VAT ID, contact email, terms, privacy policy, refund/withdrawal policy or cookie notice. The `site.ts` legal fields are all `null`. For a licence reseller this is the first trust signal buyers look for, and in the EU it is a legal requirement (imprint, privacy notice). | `src/lib/site.ts:19-23`; footer text | Add `/legal`, `/privacy`, `/terms`, `/refunds` pages and the company block in the footer (business content, B2). |
+| U1 | High | **No legal or company information anywhere.** The footer shows no company name, address, VAT ID, contact email, terms, privacy policy or refund/withdrawal policy. A cookie *consent banner* is **not** needed today: the only cookies are the session cookies, the only storage is the basket, wishlist, compare and navigation state the user asks for, and there are no analytics or third-party scripts (verified by a code scan). The privacy policy must still describe all of these, and a consent banner becomes necessary the moment analytics or marketing tags are added. The `site.ts` legal fields are all `null`. For a licence reseller this is the first trust signal buyers look for, and in the EU it is a legal requirement (imprint, privacy notice). | `src/lib/site.ts:19-23`; footer text | Add `/legal`, `/privacy`, `/terms`, `/refunds` pages and the company block in the footer (business content, B2). |
 | U2 | High | **Prices are shown without VAT** ("Prices excl. VAT"). EU consumer-pricing rules require consumer prices to include VAT. Showing net prices is only acceptable for B2B-only sales. | Listing header; `help` page "Prices and VAT" | Decide B2C vs B2B. For B2C, show gross prices with "incl. VAT", and show net only for verified business buyers. **Must before commerce.** |
 | U3 | High | **Product pages lack what a licence buyer needs before paying.** Acrobat Pro shows only licence type and platform. Missing: delivery method and time (key by email / in account, instant?), activation and redemption steps, region lock, seats/devices, term and renewal, system requirements, whether it is new or a transferred licence, and proof of authorised resale. | `/products/adobe-acrobat-pro` page text | Add a "What you get" block (delivery, activation, region, seats, term) and a link to the authorised-reseller statement. The data model already holds region, devices, users and term. **Must before commerce.** |
 | U4 | High | **Right of withdrawal for digital content.** EU buyers must explicitly consent to immediate delivery and acknowledge that they lose the 14-day withdrawal right before a key is revealed. There is no step for this. | Checkout UI not built; reveal API has no consent record | Add a consent checkbox at checkout, store the consent on the order, and show it in order history and the confirmation email. **Must before commerce.** |
@@ -62,7 +62,24 @@ A **Must before commerce** tag marks items that only matter once ordering opens,
 | U17 | Medium | **The product page is fully streamed.** The first paint is an empty grey box until the data arrives, with no skeleton of title, price or buy box. On slow networks the page looks broken. | `/products/[slug]` first screenshot | Use a skeleton that matches the layout. With cached reads (M1 fix) the content is usually immediate anyway. |
 | U18 | Low | **10 font files preloaded on every page** (IBM Plex Sans, Serif and Mono, several weights). This costs bandwidth on mobile and competes with the LCP image. | `Link:` response header | Preload only the regular and bold Sans; load Serif and Mono without preload. |
 | U19 | Low | The filter bar needs an explicit **Apply** click, and nothing shows that a filter changed but has not been applied. | `/products` | Apply on change, or highlight Apply when the selection differs from the URL. |
-| U20 | Low | Colour contrast of the small grey helper text (`text-fg-subtle` on dark surfaces) looks close to the 4.5:1 limit. It was not measured. | Card meta lines | Check with an axe or Lighthouse run and lift the token if needed. |
+| U20 | — | **Verified pass.** I measured colour contrast on the real backgrounds: `text-fg-subtle` at 12 px has a minimum of 5.49:1, `text-fg-muted` 7.47:1, `text-primary` 7.7:1, and `text-fg` 16.4:1. All are above the 4.5:1 WCAG AA requirement. | In-page measurement on `/products` (axe could not decide contrast because of gradient backgrounds) | None |
+
+### Automated accessibility audit (axe-core 4.10.2, WCAG 2.0/2.1/2.2 A and AA + best practice)
+
+Run on the production build: `/`, `/products`, `/products/adobe-acrobat-pro`, `/publishers/microsoft`, `/categories`,
+`/compare`, `/help`, `/login`, `/register` and `/admin/login`. Admin sign-in had no violations. The storefront
+violations are few and each one is a single template, so every fix applies site-wide:
+
+| # | Sev | axe rule (impact) | Where | Fix |
+|---|---|---|---|---|
+| U26 | Medium | `list` (serious): a `<ul>` directly contains elements with `role="group"`, so screen readers mis-announce the list | Home shelf carousel `.shelf-in` (`src/components/home/CatalogueShelf.tsx`) | Keep `<li>` as the list item and put the slide role on an inner element, or drop the list semantics (`role="list"` with `role="listitem"` children). |
+| U27 | Medium | `link-in-text-block` (serious): the inline "Sign in" link is told apart from the sentence by colour only | `/register` ("Already registered? Sign in") and similar inline links | Underline inline links in running text (not only on hover). |
+| U28 | Low | `region` (moderate), every storefront page: the top utility bar (`.bg-dark-strip`) sits outside any landmark | `src/components/layout/UtilityBar.tsx` | Wrap it in `<nav aria-label="Utility">` or move it inside `<header>`. |
+| U29 | Low | `heading-order` (moderate): product cards use `h3` straight after the page `h1`, skipping `h2` | `/products`, `/publishers/[slug]` grids | Add a visually hidden `h2` ("Results") above the grid, or use `h2` in cards on those pages. |
+| U30 | Low | `aria-allowed-role` (minor): `role="group"` on `<article>` and `<li>` carousel slides (hero and shelf) | `HeroSlider.tsx`, `CatalogueShelf.tsx` | Use `<div role="group" aria-roledescription="slide">`. |
+
+axe rules marked "incomplete" (needing manual review) were colour contrast, which I measured by hand (U20), and
+`aria-allowed-role` on 4 elements, which is covered by U30. Screen-reader testing (VoiceOver, NVDA) is still recommended before launch.
 
 ### SEO and sharing
 
@@ -83,4 +100,5 @@ A **Must before commerce** tag marks items that only matter once ordering opens,
 
 - Real checkout, payment and licence reveal UI. They are not built (commerce is off). U2–U4 and U9 must be designed into them.
 - Email templates. There is no provider yet.
-- A full axe or Lighthouse audit, and screen-reader testing (VoiceOver, NVDA). I recommend both before launch.
+- Screen-reader testing with real assistive technology (VoiceOver, NVDA). The automated axe audit is done (U26–U30).
+- Lighthouse performance scores. The specific performance issues found (U17, U18) are listed instead.

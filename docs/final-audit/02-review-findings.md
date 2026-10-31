@@ -7,6 +7,8 @@ on deployment or future use. Check results are in [README.md](README.md#verifica
 
 Severity: **Blocker** (must fix before delivery) · **High** · **Medium** · **Low** (worth doing, not urgent).
 
+`file:line` references in findings already marked **Fixed** point at the pre-fix code (commit 2bc87c9). Open findings point at the current code.
+
 ## Resolution status (updated 2026-10-31, commit da5acd8 and the follow-up review commit)
 
 | Finding | Status |
@@ -39,7 +41,7 @@ log redaction, and generic error responses. The findings below are about what is
 ## Blockers for a public launch (accounts enabled)
 
 ### B1. Account emails are never delivered in production — Confirmed
-- **Evidence:** `src/server/auth/email.ts:593` — `defaultEmailSender` returns `unconfiguredSender` outside `next dev`, and that sender only logs a warning.
+- **Evidence:** `src/server/auth/email.ts:59` — `defaultEmailSender` returns `unconfiguredSender` outside `next dev`, and that sender only logs a warning.
 - **Impact:** in production, customers who register can never verify their email address, and nobody can reset a forgotten password. This is a support dead end from day one.
 - **Fix:** implement `EmailSender` for a provider (for example Postmark, SES or Resend), choose it from env, and fail the start-up health check when it is not set in production. Alternatively, hide registration and reset until the provider is ready.
 

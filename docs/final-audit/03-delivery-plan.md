@@ -29,6 +29,7 @@ integrations, business inputs and the storefront checkout UI. Little of it is re
 3. Admin MFA (checklist, S4), Turnstile + honeypot + breached-password check (S3), email abuse controls (S8), log shipping and alerts (S11).
 4. ~~H1, M1~~ done. On multi-instance self-hosting, decide on a shared cache handler (R2).
 5. Form UX: per-field friendly errors with `aria-invalid` (U13), terms and privacy on registration (U5), hide verification until email works (U6).
+6. Accessibility fixes from the axe audit: carousel list semantics (U26), underlined inline links (U27), utility-bar landmark (U28), heading order (U29), slide roles (U30), and touch-target size (U16). Then a screen-reader pass.
 
 **P2 — commerce launch (target C)**: follow the checklist end to end. Engineering items there: the payment provider
 adapter and webhook, refunds, the checkout UI connected to `/api/cart|orders|payments`, licence delivery email,
