@@ -99,7 +99,7 @@ Client code imports display helpers from `@/lib/format`, never from `@/lib/catal
 
 Visible to customers: reference listings that are `active` or `inactive`, and `active` commercial products (draft, pending review and discontinued are hidden). Orderable: only under `orderability()` (commerce/variant.ts): commercial + active + resale authorised + a LicenseHub selling price + in-stock/low-stock. Everything else reads "Not yet available to order".
 
-Development needs a database: `npm run db:dev` starts a local one (embedded PostgreSQL in `.dev-db`, migrated and seeded) and prints `DATABASE_URL`; `next dev` and `next build` need it (build tolerates an unreachable database for static params, but pages read PostgreSQL per request).
+Development needs a database: `npm run db:dev` starts a local one (embedded PostgreSQL in `.dev-db`, migrated and seeded) and prints `DATABASE_URL`; `next dev` needs it. `next build` does not: catalogue reads wait for the request (`io()` in `src/lib/catalogue/index.ts`), and at runtime they are cached and expired by administrator changes.
 
 ## Deployment note
 

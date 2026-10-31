@@ -40,7 +40,7 @@ is not `active`, `commercial`, supplier-authorised, priced by LicenseHub and in 
 ## Customers, auth, email
 
 - [x] **Customer authentication** built in phase 5: registration, sign-in/out, server-side sessions, email verification and password reset (see `docs/AUTHENTICATION.md`).
-- [ ] **Account lockout / rate limiting** on sign-in, registration, forgot-password, reset-password, verify-email and admin sign-in. NOT implemented; required before launch (list in `docs/AUTHENTICATION.md`).
+- [x] **Rate limiting** on sign-in (per address and per email), registration, forgot/reset password, verify-email, password change and admin sign-in (`docs/COMMERCE-SLICE.md`). Set `TRUSTED_PROXY_HOPS` for the host and verify it behind the real proxy.
 - [ ] **Breached-password check** and optional MFA (especially for administrators).
 - [x] **Administrator authentication and RBAC** (`admin` / `super_admin`, explicit permissions, no public admin creation; `npm run admin:create`).
 - [x] **Admin audit log** (append-only `AdminAuditLog`, written in the same transaction as each change) and the admin interface (`docs/ADMIN.md`).
@@ -64,7 +64,7 @@ is not `active`, `commercial`, supplier-authorised, priced by LicenseHub and in 
 - [ ] **Backups** with a tested restore; point-in-time recovery.
 - [ ] **Monitoring and alerting**: errors, failed payments, webhook failures, fulfilment failures, reservation backlog.
 - [ ] **Production secrets** in the host's secret store, rotated; `ENCRYPTION_KEY` backup and rotation plan (the ciphertext format is versioned `v1`).
-- [ ] **Rate limiting** at the edge or in middleware for sign-in, cart, order and payment endpoints (deliberately not implemented in code yet).
+- [ ] **Rate limiting** for the anonymous cart and order endpoints (payment and reveal are limited in code; sign-in is covered above). Consider edge limits too.
 - [ ] **Security review** and dependency audit; CSRF re-assessed once cookie sessions exist (today: Origin check + JSON-only bodies).
 - [ ] Reference products promoted to `commercial` / `active` only through a reviewed import, never by editing rows.
 

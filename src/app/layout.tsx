@@ -25,7 +25,10 @@ const plexMono = IBM_Plex_Mono({
   display: "swap",
 });
 
+const siteUrl = process.env.NEXT_PUBLIC_SITE_URL?.trim();
+
 export const metadata: Metadata = {
+  ...(siteUrl && URL.canParse(siteUrl) ? { metadataBase: new URL(siteUrl) } : {}),
   title: { default: `${site.name} · ${site.tagline}`, template: `%s · ${site.name}` },
   description: `${site.tagline} ${site.description}`,
 };

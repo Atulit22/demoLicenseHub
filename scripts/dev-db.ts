@@ -1,7 +1,7 @@
 // A local PostgreSQL for development, built, QA and screenshots, with no installation: it runs the real PostgreSQL
 // binaries from the `embedded-postgres` dev dependency in ./.dev-db (git-ignored), applies every migration, seeds the
 // reference catalogue and stays running until you stop it (Ctrl+C). The storefront needs a database now (PostgreSQL is
-// the runtime catalogue), so `next dev` / `next build` need DATABASE_URL pointing at one. The URL is printed on start:
+// the runtime catalogue), so `next dev` / `next start` need DATABASE_URL pointing at one (`next build` does not). The URL is printed on start:
 //
 //   npm run db:dev      (leave it running in its own terminal)
 //   npm run dev         (in another terminal)

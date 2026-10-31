@@ -187,7 +187,7 @@ admin role, status. Reads are not audited.
 * Errors never contain SQL, stack traces, paths or secrets (`commerce/errors.ts`); unexpected errors are logged scrubbed.
 * Configuration shows states only (`server/admin/config.ts`): never a secret value. `COMMERCE_ENABLED` is read-only here by
   design; turning ordering on is a deployment decision.
-* Rate limiting and lockout of the sign-in endpoint are **still not implemented** (see `docs/AUTHENTICATION.md`).
+* Admin sign-in is rate-limited per address (`adminLogin`) and per email (`account`), separately from customers (`docs/COMMERCE-SLICE.md`). MFA is not built yet.
 
 ## Intentionally not in this phase
 

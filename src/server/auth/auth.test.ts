@@ -10,6 +10,7 @@ import { MAX_LINE_QUANTITY } from "../commerce/cart";
 import { mergeLines, type MergeLine } from "../commerce/cartMerge";
 import { loadConfig } from "../commerce/config";
 import { hashToken, newSessionToken } from "../commerce/security";
+import { clientAddress } from "../rateLimit";
 import { AuthorizationError, authorize, requireAdmin, requireAuthenticatedCustomer, requirePermission } from "./authorization";
 import { clearedCookie, cookieName, parseCookies, readSessionToken, sessionCookie } from "./cookies";
 import { defaultEmailSender, MemoryEmailSender, unconfiguredSender } from "./email";
@@ -289,4 +290,15 @@ test("a route without dynamic segments still runs when the framework passes a co
   const h = route({ method: "GET", auth: "none", commerce: "open", run: async ({ params }) => jsonOk({ params }) }, { env: {}, db: async () => ({}) as never });
   const res = await h(new Request(`${SITE}/x`), { params: undefined } as never);
   assert.deepEqual(await res.json(), { params: {} });
+});
+
+test("the rate-limit address is the entry the trusted proxy appended, never one the client wrote", () => {
+  const at = (headers: Record<string, string>, env: Record<string, string> = {}) => clientAddress(new Request("http://x/", { headers }), env);
+  assert.equal(at({ "x-forwarded-for": "203.0.113.9" }), "203.0.113.9", "a host that overwrites the header");
+  assert.equal(at({ "x-forwarded-for": "6.6.6.6, 203.0.113.9" }), "203.0.113.9", "a forged leading entry is ignored");
+  assert.equal(at({ "x-forwarded-for": "6.6.6.6, 203.0.113.9, 10.0.0.2" }, { TRUSTED_PROXY_HOPS: "2" }), "203.0.113.9", "two proxies in front");
+  assert.equal(at({ "x-forwarded-for": "203.0.113.9" }, { TRUSTED_PROXY_HOPS: "5" }), "203.0.113.9", "more hops than entries clamps to the first");
+  assert.equal(at({ "x-forwarded-for": "6.6.6.6, 203.0.113.9" }, { TRUSTED_PROXY_HOPS: "nonsense" }), "203.0.113.9", "an invalid setting falls back to one hop");
+  assert.equal(at({ "x-real-ip": "198.51.100.1" }), "198.51.100.1");
+  assert.equal(at({}), "unknown");
 });

@@ -1,46 +1,65 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# LicenseHub
 
-## Getting Started
+A storefront and back office for software licences: a public catalogue (browse, filter, compare, wishlist, basket),
+customer accounts and an administration application at `/admin`. Built with Next.js 16 (App Router, Cache Components),
+React 19, Prisma 7 and PostgreSQL.
 
-First, run the development server:
+Ordering is **not open**. Carts, orders, payments and licence fulfilment are built and tested, but they stay off until
+`COMMERCE_ENABLED=true` and every item in [docs/PRODUCTION-COMMERCE-CHECKLIST.md](docs/PRODUCTION-COMMERCE-CHECKLIST.md)
+is signed off.
+
+## Getting started
+
+Requires Node.js 22.18+ (scripts run TypeScript directly). No PostgreSQL installation is needed for development.
+
+```bash
+npm ci
+```
+
+```bash
+npm run db:dev
+```
+
+Leave `db:dev` running: it starts an embedded PostgreSQL, applies the migrations, seeds the reference catalogue and
+writes `DATABASE_URL` and `NEXT_PUBLIC_SITE_URL` to `.env.local`. In a second terminal:
+
+```bash
+npm run admin:create -- --email you@example.com --name "Your Name" --role super_admin
+```
 
 ```bash
 npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+The storefront is at http://localhost:3000 and the admin console at http://localhost:3000/admin. In development,
+verification and reset emails can be read at `/api/dev/outbox`.
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+## Checks
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+| Command | What it runs |
+|---|---|
+| `npm run typecheck` | Route type generation + `tsc` |
+| `npm run lint` | ESLint |
+| `npm run catalogue:test` | Unit tests (no database) |
+| `npm run test:integration` | Integration tests, each file against a throw-away PostgreSQL |
+| `npm run build` | Production build (needs no database) |
 
-## Learn More
+## Configuration
 
-To learn more about Next.js, take a look at the following resources:
+Every environment variable is listed, with no values filled in, in [.env.example](.env.example). In production, set at
+least `DATABASE_URL` and `NEXT_PUBLIC_SITE_URL`. The site URL must be exactly the origin the site is served from:
+state-changing requests from any other origin are refused, and that includes sign-in. Apply migrations with
+`npm run db:migrate`. Never edit the database by hand.
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+## Documentation
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
-
-## Deploy on Vercel
-
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
-
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
-
-## Commerce foundation
-
-Ordering is **not open**. The database schema, domain rules, payment/tax/fulfilment abstractions and API gates exist as a foundation; see `docs/COMMERCE-ARCHITECTURE.md`, `docs/DATABASE.md` and `docs/PRODUCTION-COMMERCE-CHECKLIST.md`.
-
-## Accounts and administrators
-
-Customer accounts, sessions, email verification, password reset and administrator RBAC exist and are independent of commerce (ordering stays off). Read `docs/AUTHENTICATION.md`. Create the first administrator with `npm run admin:create -- --email <email> --name "<name>" --role super_admin`; there is no public admin sign-up. The administration application (`/admin`) is described in `docs/ADMIN.md`.
-
-See also `docs/PERSISTENCE.md` (repositories, transactions, idempotency). Tests: `npm run catalogue:test` (unit) and `npm run test:integration` (real PostgreSQL, throw-away per file).
+| Doc | Topic |
+|---|---|
+| [docs/final-audit/](docs/final-audit/README.md) | Architecture overview, review findings and delivery plan (start here) |
+| [docs/COMMERCE-ARCHITECTURE.md](docs/COMMERCE-ARCHITECTURE.md) | Domain model, order/payment/licence flow, API boundaries |
+| [docs/COMMERCE-SLICE.md](docs/COMMERCE-SLICE.md) | The end-to-end order → licence slice and rate limiting |
+| [docs/AUTHENTICATION.md](docs/AUTHENTICATION.md) | Accounts, sessions, cookies, RBAC, CSRF |
+| [docs/ADMIN.md](docs/ADMIN.md) | Admin routes, permissions, workflows, audit log |
+| [docs/PERSISTENCE.md](docs/PERSISTENCE.md) · [docs/DATABASE.md](docs/DATABASE.md) | Repositories, transactions, schema |
+| [data/catalogue/README.md](data/catalogue/README.md) | Catalogue import pipeline |
+| [roadmap.md](roadmap.md) | Product roadmap |
