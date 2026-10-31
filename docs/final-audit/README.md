@@ -8,6 +8,8 @@ No application code was changed.
 | [01-architecture.md](01-architecture.md) | How the system fits together: layers, directories, data model, workflows, config, commands |
 | [02-review-findings.md](02-review-findings.md) | Issues by severity, with evidence, affected files and fixes |
 | [03-delivery-plan.md](03-delivery-plan.md) | Readiness verdict, prioritised action plan, delivery checklist |
+| [04-ui-ux-review.md](04-ui-ux-review.md) | UI/UX walk-through from a licence buyer's view: trust and legal information, purchase details, forms, mobile, accessibility, SEO |
+| [05-security-abuse-protection.md](05-security-abuse-protection.md) | Bots, AI crawlers, DDoS, injection, script attacks, account abuse, licence fraud: what protects the app today and what is missing |
 
 The existing design docs in `docs/` stay the source of truth for each subsystem. The audit links to them rather than repeating them.
 
@@ -16,6 +18,8 @@ The existing design docs in `docs/` stay the source of truth for each subsystem.
 - **Code quality: high.** The layering is clear, it fails closed, RBAC is enforced by tests, writes are audited, and order, payment and licence flows are idempotent and safe under concurrency.
 - **Ready as a catalogue site** once the deploy items are done (canonical host, `TRUSTED_PROXY_HOPS`, privacy page, CI). **Not ready for accounts** until an email provider is integrated. **Not ready for commerce** by design: see the checklist.
 - Initial audit: 2 blockers, 2 high, 7 medium, 5 low. **After the fix commit:** both highs, 6 of the 7 mediums and 2 of the 5 lows are fixed, and M4 is mitigated. Still open: B1 (email provider), B2 (legal content), M2 (CSP), L1, L4 and L5, plus 5 low or deployment residuals from the post-fix review (R1–R5).
+
+**UI/UX and abuse review (2026-10-31):** 25 UI/UX findings, 4 of them High: no legal or company information, prices shown without VAT, missing purchase details, and no withdrawal-right consent. 12 security findings. The application layer is solid (no SQL injection or XSS sinks; CSRF, clickjacking and session protections are in place and verified). The gaps are at the **edge**: no CDN/WAF, bot management or DDoS absorption (public HTML is `no-store`); no CSP; request bodies buffered before the size check (a 50 MB body was accepted into memory); the admin console is public and has no MFA; no human challenge on sign-up or sign-in; and carding and licence-fraud controls are needed before commerce.
 
 ## Verification run
 
@@ -47,4 +51,5 @@ The before-fix run used the integration tests only; the after-fix run also exerc
 ## Progress log (for later sessions)
 
 - 2026-10-31: full audit done (2bc87c9).
-- 2026-10-31: fixes for M1, M4–M7, H1, H2, M3, L2 and L3 (da5acd8), then a post-fix review (R1–R5, one fix). Next: B1 email provider, B2 legal content, M2 CSP, and the deploy items in [03-delivery-plan.md](03-delivery-plan.md). When a finding is fixed, mark it in 02 with the commit hash rather than deleting it.
+- 2026-10-31: fixes for M1, M4–M7, H1, H2, M3, L2 and L3 (da5acd8), then a post-fix review (R1–R5, one fix).
+- 2026-10-31: UI/UX review (04) and security / abuse-protection review (05). Documentation only, no code changes. Next: B1 email provider, B2 legal content, M2 CSP, and the deploy items in [03-delivery-plan.md](03-delivery-plan.md). When a finding is fixed, mark it in 02 with the commit hash rather than deleting it.

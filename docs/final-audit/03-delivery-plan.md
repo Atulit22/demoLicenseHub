@@ -19,17 +19,20 @@ integrations, business inputs and the storefront checkout UI. Little of it is re
 3. R1: set `TRUSTED_PROXY_HOPS` to the number of proxies in front of the app, and verify it.
 4. B2: privacy policy, terms and company details (content comes from LicenseHub).
 5. Set up CI: `npm ci` → `typecheck` → `lint` → `catalogue:test` → `test:integration` → `build`.
+6. Edge protection and hardening from [05](05-security-abuse-protection.md#3-prioritised-hardening-plan): CDN/WAF with bot management and edge rate limits (S1), `poweredByHeader: false` (S7), body-size caps (S6), and `/admin` restricted at the edge (S4).
+7. UI trust basics from [04](04-ui-ux-review.md): legal and company pages and footer (U1), stale "no accounts" copy (U7), small-target fix (U16).
 
 **P1 — before enabling customer accounts (target B)**
 1. B1: a real `EmailSender`, chosen from env, with a start-up check in production.
 2. M2: nonce CSP, at least on `/admin`. Note: a nonce makes the affected pages dynamic, so check it against Partial Prerendering.
-3. Admin MFA (checklist).
+3. Admin MFA (checklist, S4), Turnstile + honeypot + breached-password check (S3), email abuse controls (S8), log shipping and alerts (S11).
 4. ~~H1, M1~~ done. On multi-instance self-hosting, decide on a shared cache handler (R2).
+5. Form UX: per-field friendly errors with `aria-invalid` (U13), terms and privacy on registration (U5), hide verification until email works (U6).
 
 **P2 — commerce launch (target C)**: follow the checklist end to end. Engineering items there: the payment provider
 adapter and webhook, refunds, the checkout UI connected to `/api/cart|orders|payments`, licence delivery email,
 scheduled `releaseExpiredReservations` (L1), monitoring and alerting, backups and restore drill, and DB role
-hardening for `AdminAuditLog`.
+hardening for `AdminAuditLog`. Also: VAT-inclusive consumer prices (U2), purchase details on product pages (U3), withdrawal-right consent (U4), basket sync for signed-in users (U9), carding and licence-fraud controls (S10), and a third-party penetration test.
 
 **Optional:** L4 (ESLint upgrade) and L5 (roadmap tidy-up). L2 and L3 are done.
 
