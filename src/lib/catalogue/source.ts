@@ -20,6 +20,9 @@ export function getRepository(): CatalogueRepository {
   return (repository ??= createStorefrontRepository(getDb()));
 }
 
+/** True while a test repository is injected (index.ts then skips the Next cache). */
+export const hasRepositoryOverride = (): boolean => override !== null;
+
 /** Test seam: serve this repository instead of PostgreSQL (null restores the default). */
 export function setCatalogueRepository(repo: CatalogueRepository | null): void {
   override = repo;

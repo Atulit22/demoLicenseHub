@@ -91,7 +91,7 @@ export function buildAuthHandlers(deps: Partial<ApiDeps> = {}) {
     /** POST /api/auth/login { email, password }. Header `x-cart-token` (optional) merges that anonymous cart into the account. */
     login: r<{ email: string; password: string }>({
       method: "POST",
-      rateLimit: { name: "login", by: "address" },
+      rateLimit: [{ name: "login", by: "address" }, { name: "account", by: "input", key: (i) => `customer:${i.email}` }],
       auth: "none",
       parse: (body) => {
         if (!isRecord(body)) return fail("body must be a JSON object");
@@ -145,6 +145,7 @@ export function buildAuthHandlers(deps: Partial<ApiDeps> = {}) {
     /** POST /api/auth/verify-email { token }. POST, not GET: a mail scanner following a link must not spend the token. */
     verifyEmail: r<{ token: unknown }>({
       method: "POST",
+      rateLimit: { name: "password", by: "address" },
       auth: "none",
       parse: (body) => (isRecord(body) && typeof body.token === "string" && Object.keys(body).length === 1 ? ok({ token: body.token }) : fail('body must be { "token": "..." }')),
       run: async (ctx) => ((await verifyEmail(ctxOf(ctx), ctx.input.token)) ? jsonOk({ verified: true }) : jsonError(400, "invalid_token", "This link is invalid or has expired.")),
@@ -164,7 +165,7 @@ export function buildAuthHandlers(deps: Partial<ApiDeps> = {}) {
     /** POST /api/auth/forgot-password { email }: the same 202 for every well-formed address. */
     forgotPassword: r<{ email: string }>({
       method: "POST",
-      rateLimit: { name: "password", by: "address" },
+      rateLimit: [{ name: "password", by: "address" }, { name: "account", by: "input", key: (i) => `reset:${i.email}` }],
       auth: "none",
       parse: (body) => {
         if (!isRecord(body)) return fail("body must be a JSON object");
@@ -243,6 +244,7 @@ export function buildAuthHandlers(deps: Partial<ApiDeps> = {}) {
     /** POST /api/customer/password { currentPassword, newPassword }: ends every session and starts a fresh one here. */
     passwordChange: r<{ currentPassword: unknown; newPassword: unknown }>({
       method: "POST",
+      rateLimit: { name: "password", by: "session" },
       auth: "customer",
       parse: (body) => {
         if (!isRecord(body)) return fail("body must be a JSON object");

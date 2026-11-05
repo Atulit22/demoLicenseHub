@@ -28,7 +28,7 @@ const MIN = 60_000;
 const stock = async (variantId: string, n: number, prefix = "TEST-KEY") => {
   for (let i = 0; i < n; i++) await stockLicenceKey(t.db, { variantId, plaintextKey: `${prefix}-${variantId.slice(-6)}-${i}` }, TEST_KEY);
 };
-const statuses = async () => (await t.db.licenceInventory.findMany({ select: { status: true }, orderBy: { createdAt: "asc" } })).map((k) => k.status);
+const statuses = async () => (await t.db.licenceInventory.findMany({ select: { status: true }, orderBy: [{ createdAt: "asc" }, { id: "asc" }] })).map((k) => k.status);
 
 let seq = 0;
 /** An order for `quantity` units of `variantId`, already paid (state set directly: payment flow is tested elsewhere). */

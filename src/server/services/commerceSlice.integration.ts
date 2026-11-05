@@ -361,6 +361,8 @@ test("rate limits also protect sign-in and starting a payment; the counters hold
   const adminLimited = buildAuthHandlers(testDeps(t.db, { env: { ...ENABLED_ENV, RATE_LIMITS: JSON.stringify({ adminLogin: { limit: 1, windowSec: 900 } }) } }));
   const adminAttempt = () => adminLimited.adminLogin(req("POST", "/api/admin/auth/login", { body: { email: "root@example.test", password: "wrong password here" }, headers: { "x-forwarded-for": "203.0.113.77" } }));
   assert.deepEqual([(await adminAttempt()).status, (await adminAttempt()).status], [401, 429], "and the adminLogin limiter is configurable like the others");
+  // The client controls every X-Forwarded-For entry left of the one the trusted proxy appended: forging them changes nothing.
+  assert.equal((await attempt("198.51.100.77, 203.0.113.9")).status, 429, "a forged leading entry does not open a fresh bucket");
   const buckets = JSON.stringify(await t.db.rateLimitBucket.findMany());
   assert.equal(buckets.includes("203.0.113") || buckets.includes("nobody@example.test"), false);
 
@@ -370,6 +372,18 @@ test("rate limits also protect sign-in and starting a payment; the counters hold
   const h = shop(limited);
   const start = (k: string) => h.paymentsPost(req("POST", "/api/payments", { as: buyer.as, body: { orderId }, headers: idem(k) }));
   assert.deepEqual([(await start("pay-key-00012")).status, (await start("pay-key-00012")).status, (await start("pay-key-00013")).status], [201, 200, 429]);
+});
+
+test("sign-in is also limited per email, so rotating addresses does not allow unlimited guesses at one account", async () => {
+  const limited = { ...ENABLED_ENV, RATE_LIMITS: JSON.stringify({ account: { limit: 2, windowSec: 900 } }) };
+  const auth = buildAuthHandlers(testDeps(t.db, { env: limited }));
+  const attempt = (email: string, ip: string) => auth.login(req("POST", "/api/auth/login", { body: { email, password: "wrong password here" }, headers: { "x-forwarded-for": ip } }));
+  const statuses = [];
+  for (const ip of ["192.0.2.1", "192.0.2.2", "192.0.2.3"]) statuses.push((await attempt("target@example.test", ip)).status);
+  assert.deepEqual(statuses, [401, 401, 429]);
+  assert.equal((await attempt("someone-else@example.test", "192.0.2.3")).status, 401, "other accounts are unaffected");
+  const admin = await auth.adminLogin(req("POST", "/api/admin/auth/login", { body: { email: "target@example.test", password: "wrong password here" }, headers: { "x-forwarded-for": "192.0.2.4" } }));
+  assert.equal(admin.status, 401, "the customer and administrator account budgets are separate");
 });
 
 test("registration and password reset are rate-limited too", async () => {

@@ -67,6 +67,7 @@ test(".env.example lists exactly the variables the code reads, with no values fi
   );
   for (const v of ["CATALOGUE_APPROVED_DIR"]) read.delete(v); // optional build/runtime override documented in data/catalogue/README.md
   read.delete("NODE_ENV");
+  read.delete("NEXT_RUNTIME"); // set by Next itself (tells the catalogue it runs under Next, where its cache exists)
   assert.deepEqual(names, [...read].sort());
   for (const m of documented) assert.equal(m[2].trim() === "" || m[2].trim() === "false", true, `${m[1]} must not ship a value`);
 });

@@ -41,7 +41,7 @@ is not `active`, `commercial`, supplier-authorised, priced by LicenseHub and in 
 ## Customers, auth, email
 
 - [x] **Customer authentication** built in phase 5: registration, sign-in/out, server-side sessions, email verification and password reset (see `docs/AUTHENTICATION.md`).
-- [ ] **Account lockout / rate limiting**: per-address limits exist for sign-in, admin sign-in, registration, forgot/reset password, payment and reveal. Still required: verify-email, resend-verification, customer password change, and per-account lockout (see `docs/AUTHENTICATION.md`).
+- [x] **Rate limiting** on sign-in (per address and per email), registration, forgot/reset password, verify-email, password change and admin sign-in (`docs/COMMERCE-SLICE.md`). Set `TRUSTED_PROXY_HOPS` for the host and verify it behind the real proxy.
 - [ ] **Breached-password check** (customers and administrators).
 - [x] **Administrator MFA** (TOTP + recovery codes, mandatory in production by default), password change/reset, invitations and session management: built and tested. **Still needs the real email provider** for reset and invitation emails to reach anyone (see docs/EMAIL-PROVIDER-REQUIREMENTS.md).
 - [x] **Administrator authentication and RBAC** (`admin` / `super_admin`, explicit permissions, no public admin creation; `npm run admin:create`).
@@ -66,7 +66,7 @@ is not `active`, `commercial`, supplier-authorised, priced by LicenseHub and in 
 - [ ] **Backups** with a tested restore; point-in-time recovery.
 - [ ] **Monitoring and alerting**: errors, failed payments, webhook failures, fulfilment failures, reservation backlog.
 - [ ] **Production secrets** in the host's secret store, rotated; `ENCRYPTION_KEY` backup and rotation plan (the ciphertext format is versioned `v1`).
-- [ ] **Rate limiting** for cart and order endpoints and at the edge (sign-in and payment are limited in code; cart and order are not).
+- [ ] **Rate limiting** for the anonymous cart and order endpoints (payment and reveal are limited in code; sign-in is covered above). Consider edge limits too.
 - [ ] **Security review** and dependency audit; CSRF re-assessed once cookie sessions exist (today: Origin check + JSON-only bodies).
 - [ ] Reference products promoted to `commercial` / `active` only through a reviewed import, never by editing rows.
 

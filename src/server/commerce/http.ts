@@ -15,8 +15,8 @@
 //   7. the operation     runs against the repositories; failures are mapped to a stable error code and
 //                        never leak SQL, Prisma messages, stack traces or secrets (see errors.ts)
 //
-// A route may declare `rateLimit` (see ../rateLimit.ts); docs/AUTHENTICATION.md lists which endpoints use it and
-// which still need it.
+// Rate limiting (src/server/rateLimit.ts) runs last, just before the operation, so refused requests are not counted;
+// docs/AUTHENTICATION.md lists the limiters and the routes that use them.
 
 import { clientAddress, consume, type LimiterName } from "../rateLimit";
 import { authenticateRequest } from "../auth/authenticate";
@@ -26,6 +26,7 @@ import type { Audience, Permission, Session } from "../auth/types";
 import { loadConfig, type CommerceConfig } from "./config";
 import { fail, ok, type Result } from "./validation";
 import { errorResponse } from "./errors";
+import { log } from "../logger";
 import type { PrismaClient } from "../db/prisma";
 
 export type { AuthLevel } from "../auth/authorization";
@@ -76,6 +77,8 @@ export interface ApiDeps {
   email: EmailSender;
   db: () => Promise<PrismaClient>;
   now: () => Date;
+  /** Runs after every successful administrator mutation, before the response is sent: expires the storefront's cached catalogue reads. */
+  afterAdminWrite: () => Promise<void>;
 }
 
 export function defaultDeps(): ApiDeps {
@@ -84,6 +87,7 @@ export function defaultDeps(): ApiDeps {
     email: defaultEmailSender(),
     db: async () => (await import("../db/prisma")).getDb(),
     now: () => new Date(),
+    afterAdminWrite: async () => (await import("../../lib/catalogue")).invalidateCatalogue(),
   };
 }
 
@@ -98,13 +102,6 @@ export interface RouteContext<T> {
   params: Record<string, string>;
 }
 
-/** One rate-limit rule. `input` keys the counter on a value from the parsed body (such as the e-mail address), so one account cannot be hammered from many addresses. */
-export interface RateRule<T> {
-  name: LimiterName;
-  by: "address" | "session" | "input";
-  key?: (input: T) => string;
-}
-
 export interface RouteSpec<T> {
   method: "GET" | "POST" | "PATCH" | "DELETE";
   auth: AuthLevel;
@@ -112,8 +109,12 @@ export interface RouteSpec<T> {
   permission?: Permission;
   /** "open" = not a commerce operation, so the commerce switch does not apply (accounts, admin, sign-in). Default: gated. */
   commerce?: "gated" | "open";
-  /** Rate limit: counted once per request that passes every other gate, just before the operation runs. `address` = the client address, `session` = the signed-in caller. */
-  rateLimit?: RateRule<T> | RateRule<T>[];
+  /**
+   * Rate limits: each is counted once per request that passes every other gate, just before the operation runs, and the
+   * first one exceeded refuses it. `address` = the client address, `session` = the signed-in caller, `input` = a key
+   * taken from the parsed body (e.g. the email being signed in to).
+   */
+  rateLimit?: RateLimitRule<T> | readonly RateLimitRule<T>[];
   /** Admin routes only: reachable by an administrator who has not yet set up two-step verification, even when it is required (enrolment, sign-out, own-account reads). */
   allowWithoutMfa?: boolean;
   /** Largest accepted JSON body in bytes. Default 16 KB; only bulk endpoints (the licence import) raise it. */
@@ -123,6 +124,8 @@ export interface RouteSpec<T> {
   /** The operation, reached only when every gate passes. */
   run?: (ctx: RouteContext<T>) => Promise<Response>;
 }
+
+export type RateLimitRule<T> = { name: LimiterName; by: "address" | "session" } | { name: LimiterName; by: "input"; key: (input: T) => string };
 
 export type Handler = (request: Request, ctx?: { params: Promise<Record<string, string | string[]>> }) => Promise<Response>;
 
@@ -137,7 +140,11 @@ export function route<T = undefined>(spec: RouteSpec<T>, deps: Partial<ApiDeps> 
     if (request.method !== spec.method) return jsonError(405, "method_not_allowed");
     const mutating = spec.method !== "GET";
 
-    if (mutating && !originAllowed(request, config)) return jsonError(403, "origin_not_allowed");
+    if (mutating && !originAllowed(request, config)) {
+      // Logged because a NEXT_PUBLIC_SITE_URL that differs from the served host (www vs apex, a preview URL) refuses every write, sign-in included.
+      log("warn", "request.origin_refused", { path: new URL(request.url).pathname, origin: (request.headers.get("origin") ?? "none").slice(0, 200), siteUrlSet: config.siteUrl !== null });
+      return jsonError(403, "origin_not_allowed");
+    }
 
     // 3-4. authentication, then authorization, both before the body is touched
     const authenticate = d.authenticate ?? ((req, audience) => authenticateRequest(req, audience, { db: d.db, now: d.now, secureCookies: config.secureCookies }));
@@ -160,14 +167,20 @@ export function route<T = undefined>(spec: RouteSpec<T>, deps: Partial<ApiDeps> 
     if (spec.commerce !== "open" && !config.enabled) return jsonError(503, "commerce_disabled", "Ordering is not open.");
     if (!spec.run) return jsonError(501, "not_implemented", "This operation is not available.");
     try {
-      for (const rule of spec.rateLimit ? [spec.rateLimit].flat() : []) {
-        const identity = rule.by === "input" && rule.key ? `input:${rule.key(input)}` : rule.by === "session" && session ? `${session.kind}:${session.id}` : clientAddress(request);
+      const rules: readonly RateLimitRule<T>[] = spec.rateLimit ? ("name" in spec.rateLimit ? [spec.rateLimit] : spec.rateLimit) : [];
+      for (const rule of rules) {
+        const identity = rule.by === "input" ? `input:${rule.key(input)}` : rule.by === "session" && session ? `${session.kind}:${session.id}` : clientAddress(request, d.env);
         const decision = await consume(await d.db(), rule.name, identity, d.now(), d.env);
         if (!decision.allowed) {
           return Response.json({ error: { code: "rate_limited", message: "Too many attempts. Please wait and try again." } }, { status: 429, headers: { "Cache-Control": "no-store", "Retry-After": String(decision.retryAfterSec) } });
         }
       }
-      return await spec.run({ request, config, email: d.email, session, input, db: await d.db(), now: d.now(), params: ctx?.params ? flattenParams(await ctx.params) : {} });
+      const response = await spec.run({ request, config, email: d.email, session, input, db: await d.db(), now: d.now(), params: ctx?.params ? flattenParams(await ctx.params) : {} });
+      if (mutating && spec.auth === "admin" && response.ok) {
+        // The write has committed: a failed cache expiry must not turn it into an error (the cache lapses on its own).
+        await d.afterAdminWrite().catch((e: unknown) => log("error", "catalogue.invalidate_failed", { error: e instanceof Error ? e.name : "unknown" }));
+      }
+      return response;
     } catch (e) {
       return errorResponse(e, `${spec.method} ${new URL(request.url).pathname}`);
     }

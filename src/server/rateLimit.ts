@@ -7,9 +7,16 @@
 //   RATE_LIMITS={"login":{"limit":5,"windowSec":900},"reveal":{"limit":10,"windowSec":60}}
 // Anything invalid in it is ignored (the default applies); it can never switch limiting off.
 //
-// Client address: the first hop of X-Forwarded-For, or X-Real-IP. These headers are only trustworthy behind a
-// reverse proxy that sets them (every common host does); a deployment without one must not rely on per-address limits.
-// With no address at all the caller falls into one shared "unknown" bucket (fail closed, not open).
+// Client address: the X-Forwarded-For entry written by the outermost trusted proxy, i.e. the TRUSTED_PROXY_HOPS-th
+// entry from the RIGHT (default 1: one proxy in front of the app). Entries left of it are whatever the client sent, so
+// they are never used: a client cannot pick its own bucket by forging the header. Hosts that overwrite the header
+// (one entry) give the same answer. X-Real-IP is used only when there is no X-Forwarded-For. A deployment with no
+// proxy at all must not rely on per-address limits. With no address the caller falls into one shared "unknown"
+// bucket (fail closed, not open).
+//
+// Per-address limits alone do not stop a distributed guess at one account, so sign-in and password reset are also
+// limited per email address (`account`). The trade-off: someone who knows an email can lock its sign-in for one
+// window; the window is short and the account is never disabled.
 
 import { createHash } from "node:crypto";
 import type { Db } from "./db/prisma";
@@ -19,9 +26,10 @@ export interface Limit {
   windowSec: number;
 }
 
-/** Defaults. Sign-in style limiters are per client address; `reveal` and `payment` are per signed-in customer. */
+/** Defaults. Sign-in style limiters are per client address, `account` per email, `reveal` and `payment` per signed-in customer. */
 export const DEFAULT_LIMITS = {
   login: { limit: 20, windowSec: 900 },
+  account: { limit: 10, windowSec: 900 },
   register: { limit: 10, windowSec: 3600 },
   password: { limit: 10, windowSec: 3600 },
   payment: { limit: 20, windowSec: 600 },
@@ -58,9 +66,16 @@ export function limitFor(name: LimiterName, env: Env): Limit {
   return DEFAULT_LIMITS[name];
 }
 
-export function clientAddress(request: Request): string {
-  const forwarded = request.headers.get("x-forwarded-for")?.split(",")[0]?.trim();
-  return forwarded || request.headers.get("x-real-ip")?.trim() || "unknown";
+/** Number of proxies in front of the app that append to X-Forwarded-For. Invalid values fall back to 1. */
+export function trustedHops(env: Env): number {
+  const n = Number(env.TRUSTED_PROXY_HOPS);
+  return Number.isInteger(n) && n >= 1 && n <= 10 ? n : 1;
+}
+
+export function clientAddress(request: Request, env: Env = {}): string {
+  const hops = (request.headers.get("x-forwarded-for") ?? "").split(",").map((h) => h.trim()).filter(Boolean);
+  if (hops.length) return hops[Math.max(0, hops.length - trustedHops(env))];
+  return request.headers.get("x-real-ip")?.trim() || "unknown";
 }
 
 export interface RateDecision {

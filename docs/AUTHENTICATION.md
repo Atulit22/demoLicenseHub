@@ -107,15 +107,13 @@ Every non-GET request must carry an `Origin` equal to `NEXT_PUBLIC_SITE_URL` (mi
 
 `next.config.ts` sets `X-Content-Type-Options`, `X-Frame-Options: DENY`, `Referrer-Policy`, `Permissions-Policy` and HSTS on all routes, and `no-referrer` + `no-store` on the token pages. **No Content-Security-Policy yet**: Next's inline bootstrap scripts need a per-request nonce, which is separate work.
 
-## Rate limiting: what exists and what is still required
+## Rate limiting
 
-**Implemented** (`src/server/rateLimit.ts`, DB-backed fixed windows, per client address or session, configurable with `RATE_LIMITS`): `POST /api/auth/login`, `/api/admin/auth/login`, `/api/auth/register`, `/api/auth/forgot-password`, `/api/auth/reset-password`, payment start and licence reveal.
-
-**Still required before launch:** `POST /api/auth/verify-email`, `/api/auth/resend-verification` and `POST /api/customer/password` (current-password guessing) are not limited, and there is no per-account/email lockout or back-off. The original requirement, for reference: per IP and per account/email, with back-off: `POST /api/auth/login`, `/api/admin/auth/login` (strictest, plus alerting), `POST /api/auth/register`, `/api/auth/forgot-password` (also per target email so a victim is not mail-bombed), `/api/auth/reset-password`, `/api/auth/verify-email`, `/api/auth/resend-verification`, `POST /api/customer/password` (current-password guessing). Until the remaining items exist, per-account brute force and enumeration through `409 email_taken` are only mitigated by the per-address limits above.
+Implemented in `src/server/rateLimit.ts` and declared per route: sign-in (per address and per email, administrators in their own buckets), registration, forgot / reset password (per address, forgot also per email), verify-email and password change. The limiters, defaults, keys and `TRUSTED_PROXY_HOPS` are listed in [COMMERCE-SLICE.md](COMMERCE-SLICE.md#rate-limiting). Still open: alerting on admin sign-in failures, exponential back-off, and `resend-verification` (signed-in only).
 
 ## Environment
 
-No new variables: session tokens are random and stored hashed, so there is no signing secret. Auth reads `NEXT_PUBLIC_SITE_URL` (Origin check, cookie `Secure`), `DATABASE_URL` and `NODE_ENV`. Nothing secret is `NEXT_PUBLIC_*`.
+No signing secret: session tokens are random and stored hashed. Auth reads `NEXT_PUBLIC_SITE_URL` (Origin check, cookie `Secure`; it must equal the origin the site is served from, or every write including sign-in is refused and logged as `request.origin_refused`), `DATABASE_URL`, `NODE_ENV`, and optionally `RATE_LIMITS` and `TRUSTED_PROXY_HOPS`. Nothing secret is `NEXT_PUBLIC_*`.
 
 ## Migration
 
@@ -123,4 +121,4 @@ No new variables: session tokens are random and stored hashed, so there is no si
 
 ## Later phases
 
-Per-account lockout and the remaining rate limits; real email provider; breached-password check; CSP; email change flow; customer session list / "sign out everywhere" UI (administrators have one); scheduled session purge; GDPR export/deletion.
+Alerting on sign-in abuse; real email provider; breached-password check; CSP; email change flow; customer session list / "sign out everywhere" UI (administrators have one); scheduled session purge; GDPR export/deletion.

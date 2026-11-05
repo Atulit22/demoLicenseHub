@@ -19,5 +19,13 @@ export async function resolve(specifier, context, nextResolve) {
   else if ((specifier.startsWith("./") || specifier.startsWith("../")) && parent?.startsWith("file:") && !parent.includes("node_modules") && !HAS_EXT.test(specifier)) {
     file = probe(join(dirname(fileURLToPath(parent)), specifier));
   }
+  if (!file && /^next\/[a-z-]+$/.test(specifier)) {
+    // `next` ships "next/cache.js" etc. without an exports map; Next's bundler resolves the bare name, plain Node ESM does not.
+    try {
+      return await nextResolve(specifier, context);
+    } catch {
+      return nextResolve(`${specifier}.js`, context);
+    }
+  }
   return nextResolve(file ? pathToFileURL(file).href : specifier, context);
 }

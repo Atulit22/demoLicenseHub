@@ -223,7 +223,7 @@ admin role, status. Reads are not audited.
 * Errors never contain SQL, stack traces, paths or secrets (`commerce/errors.ts`); unexpected errors are logged scrubbed.
 * Configuration shows states only (`server/admin/config.ts`): never a secret value. `COMMERCE_ENABLED` is read-only here by
   design; turning ordering on is a deployment decision.
-* Rate limiting: customer and admin sign-in, register, forgot/reset password, payment and licence reveal are limited per client address or session (`src/server/rateLimit.ts`, `RATE_LIMITS`). There is **no per-account lockout**, and `verify-email`, `resend-verification` and `POST /api/customer/password` are not limited yet (see `docs/PRODUCTION-GATE.md`).
+* Admin sign-in is rate-limited per address (`adminLogin`) and per email (`adminAccount`), separately from customers (`docs/COMMERCE-SLICE.md`); second-factor, reset and own-account actions have their own limiters. Two-step verification is described above.
 
 ## Intentionally not in this phase
 

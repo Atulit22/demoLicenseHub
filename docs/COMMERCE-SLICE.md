@@ -44,9 +44,23 @@ logged as `reveal_denied`. Both endpoints stay available when ordering is closed
 ## Rate limiting
 
 `server/rateLimit.ts`: fixed windows in `RateLimitBucket`, keyed by a SHA-256 of limiter name + identity. Declared on a route with
-`rateLimit: { name, by: "address" | "session" }` and counted just before the operation runs. Limits: `login` (customer and admin
-sign-in), `register`, `password` (forgot and reset), `payment`, `reveal`. Override with `RATE_LIMITS` (see `.env.example`).
-The client address comes from `X-Forwarded-For` / `X-Real-IP`, which are only trustworthy behind a proxy that sets them.
+`rateLimit` (one rule or a list; `by: "address" | "session" | "input"`) and counted just before the operation runs; the first
+exceeded rule answers 429 with `Retry-After`. Override any default with `RATE_LIMITS` (see `.env.example`).
+
+| Limiter | Default | Key | Routes |
+|---|---|---|---|
+| `login` | 20 / 15 min | address | `POST /api/auth/login` |
+| `adminLogin` | 10 / 15 min | address | `POST /api/admin/auth/login` |
+| `account` | 10 / 15 min | email (customer, admin and reset kept apart) | customer sign-in, admin sign-in, forgot-password |
+| `register` | 10 / hour | address | `POST /api/auth/register` |
+| `password` | 10 / hour | address, or session for password change | forgot-password, reset-password, verify-email, `POST /api/customer/password` |
+| `payment` | 20 / 10 min | session | `POST /api/payments` |
+| `reveal` | 30 / 10 min | session | licence reveal |
+
+Client address: the `X-Forwarded-For` entry `TRUSTED_PROXY_HOPS` places from the right (default 1), so entries the client wrote
+are ignored; `X-Real-IP` only when there is no `X-Forwarded-For`. Set `TRUSTED_PROXY_HOPS` to the number of proxies in front of
+the app. Not covered: `resend-verification` (needs a session; the email boundary decides how often mail is sent) and back-off
+beyond fixed windows. The `account` limiter lets someone who knows an email lock its sign-in for one window, never longer.
 
 ## Database
 
