@@ -974,3 +974,67 @@ model FulfilmentEvent {
 
   @@index([orderId, createdAt])
 }
+
+// ---------- background jobs and outgoing email ----------
+
+enum JobRunStatus {
+  running
+  succeeded
+  failed
+}
+
+/// One execution of a background job (src/server/jobs). Written when a run starts and closed when it ends. A partial unique index
+/// (JobRun_one_running_per_job, in the migration) allows at most one `running` row per job, which is the overlap protection: a second
+/// concurrent trigger cannot insert and is reported as skipped. `leaseUntil` lets a run that died be taken over after it lapses.
+model JobRun {
+  id         String       @id @default(cuid())
+  jobName    String
+  /// "schedule" (the host's cron) or "manual".
+  trigger    String
+  status     JobRunStatus @default(running)
+  startedAt  DateTime     @default(now())
+  leaseUntil DateTime
+  finishedAt DateTime?
+  durationMs Int?
+  /// Counts the job reports (never personal data, keys or tokens).
+  summary    Json?
+  /// Error class and a short sanitised message when the run failed.
+  error      String?
+
+  @@index([jobName, startedAt(sort: Desc)])
+  @@index([startedAt(sort: Desc)])
+}
+
+enum EmailOutboxStatus {
+  pending
+  sending
+  sent
+  dead
+}
+
+/// A transactional email waiting to be sent. Written in the SAME transaction as the business change that causes it (so a crash after
+/// commit cannot lose it, and a rollback cannot send it); the `sendEmails` job delivers it with retries and backoff. Bodies must never
+/// contain a licence key, a password or a login token. `dedupeKey` makes enqueueing idempotent.
+model EmailOutbox {
+  id                String            @id @default(cuid())
+  template          String
+  toEmail           String
+  subject           String
+  textBody          String
+  htmlBody          String?
+  dedupeKey         String?           @unique
+  /// A copy, not a foreign key: the trail outlives anything it points at.
+  orderId           String?
+  status            EmailOutboxStatus @default(pending)
+  attempts          Int               @default(0)
+  nextAttemptAt     DateTime          @default(now())
+  /// While `sending`: when another worker may take the message over (the first one crashed).
+  lockedUntil       DateTime?
+  providerMessageId String?
+  lastError         String?
+  createdAt         DateTime          @default(now())
+  sentAt            DateTime?
+
+  @@index([status, nextAttemptAt])
+  @@index([orderId])
+}

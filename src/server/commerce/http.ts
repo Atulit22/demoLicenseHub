@@ -19,9 +19,11 @@
 // docs/AUTHENTICATION.md lists the limiters and the routes that use them.
 
 import { clientAddress, consume, type LimiterName } from "../rateLimit";
+import { createHash, timingSafeEqual } from "node:crypto";
 import { authenticateRequest } from "../auth/authenticate";
 import { authorize, type AuthLevel } from "../auth/authorization";
 import { defaultEmailSender, type EmailSender } from "../auth/email";
+import { defaultMailTransport, type MailTransport } from "../mail/transport";
 import type { Audience, Permission, Session } from "../auth/types";
 import { loadConfig, type CommerceConfig } from "./config";
 import { fail, ok, type Result } from "./validation";
@@ -75,6 +77,8 @@ export interface ApiDeps {
   /** Overridable in tests. The default validates the session cookie against the database. */
   authenticate?: (request: Request, audience: Audience) => Promise<Session | null>;
   email: EmailSender;
+  /** Outbound transactional mail (the outbox sender job). */
+  mail: MailTransport;
   db: () => Promise<PrismaClient>;
   now: () => Date;
   /** Runs after every successful administrator mutation, before the response is sent: expires the storefront's cached catalogue reads. */
@@ -85,6 +89,7 @@ export function defaultDeps(): ApiDeps {
   return {
     env: process.env,
     email: defaultEmailSender(),
+    mail: defaultMailTransport(),
     db: async () => (await import("../db/prisma")).getDb(),
     now: () => new Date(),
     afterAdminWrite: async () => (await import("../../lib/catalogue")).invalidateCatalogue(),
@@ -115,6 +120,11 @@ export interface RouteSpec<T> {
    * taken from the parsed body (e.g. the email being signed in to).
    */
   rateLimit?: RateLimitRule<T> | readonly RateLimitRule<T>[];
+  /**
+   * "jobs" = called by the host's scheduler, not a browser: no cookie, no Origin check (there is no CSRF risk without ambient credentials),
+   * and instead `Authorization: Bearer <JOBS_SECRET>`. Without a configured secret (32+ characters) the route answers 503, never open.
+   */
+  internal?: "jobs";
   /** Admin routes only: reachable by an administrator who has not yet set up two-step verification, even when it is required (enrolment, sign-out, own-account reads). */
   allowWithoutMfa?: boolean;
   /** Largest accepted JSON body in bytes. Default 16 KB; only bulk endpoints (the licence import) raise it. */
@@ -126,6 +136,18 @@ export interface RouteSpec<T> {
 }
 
 export type RateLimitRule<T> = { name: LimiterName; by: "address" | "session" } | { name: LimiterName; by: "input"; key: (input: T) => string };
+
+const MIN_JOBS_SECRET = 32;
+
+/** null = the caller presented the right secret. Compares digests in constant time. */
+export function checkJobsSecret(request: Request, env: Env): Response | null {
+  const secret = env.JOBS_SECRET?.trim();
+  if (!secret || secret.length < MIN_JOBS_SECRET) return jsonError(503, "jobs_not_configured", "Background jobs are not configured.");
+  const given = /^Bearer (.+)$/.exec(request.headers.get("authorization") ?? "")?.[1] ?? "";
+  const a = createHash("sha256").update(given).digest();
+  const b = createHash("sha256").update(secret).digest();
+  return timingSafeEqual(a, b) ? null : jsonError(401, "unauthorized");
+}
 
 export type Handler = (request: Request, ctx?: { params: Promise<Record<string, string | string[]>> }) => Promise<Response>;
 
@@ -140,7 +162,12 @@ export function route<T = undefined>(spec: RouteSpec<T>, deps: Partial<ApiDeps> 
     if (request.method !== spec.method) return jsonError(405, "method_not_allowed");
     const mutating = spec.method !== "GET";
 
-    if (mutating && !originAllowed(request, config)) {
+    if (spec.internal === "jobs") {
+      const denied = checkJobsSecret(request, d.env);
+      if (denied) return denied;
+    }
+
+    if (mutating && !spec.internal && !originAllowed(request, config)) {
       // Logged because a NEXT_PUBLIC_SITE_URL that differs from the served host (www vs apex, a preview URL) refuses every write, sign-in included.
       log("warn", "request.origin_refused", { path: new URL(request.url).pathname, origin: (request.headers.get("origin") ?? "none").slice(0, 200), siteUrlSet: config.siteUrl !== null });
       return jsonError(403, "origin_not_allowed");

@@ -1,0 +1,66 @@
+# Background jobs and the email outbox
+
+LicenseHub has no in-process timers. The host's scheduler calls one authenticated endpoint per job; every call runs that job once
+and is recorded in the `JobRun` table (visible at **Admin ▸ System ▸ Jobs**).
+
+```
+POST /api/internal/jobs/<name>
+Authorization: Bearer <JOBS_SECRET>
+```
+
+| Job | Schedule | What it does |
+|---|---|---|
+| `sendEmails` | every minute | Delivers queued transactional email with retries and backoff. |
+| `releaseExpiredReservations` | every minute | Returns licence keys held for unpaid orders to stock once the hold has run out. |
+
+More jobs (stale-payment settlement, order expiry, reconciliation) are added to `src/server/jobs/index.ts` as they are built.
+
+## Calling it
+
+`JOBS_SECRET` is a shared secret of 32+ characters (see `.env.example`). Without one the endpoint answers **503**, never open. A wrong
+or missing `Authorization` header answers **401**. The endpoint needs no cookie and no `Origin` header (a scheduler is not a browser).
+
+| Response | Meaning |
+|---|---|
+| `200` `status: "succeeded"` | The run finished; `summary` holds counts. |
+| `200` `status: "skipped"` | The same job is already running. Not an error. |
+| `500` `status: "failed"` | The run failed and is recorded. Alert on any non-2xx. |
+| `404` | Unknown job name. |
+
+Examples (replace the host):
+
+```sh
+# crontab on any server
+* * * * * curl -fsS -X POST -H "Authorization: Bearer $JOBS_SECRET" https://shop.example.com/api/internal/jobs/sendEmails
+* * * * * curl -fsS -X POST -H "Authorization: Bearer $JOBS_SECRET" https://shop.example.com/api/internal/jobs/releaseExpiredReservations
+```
+
+On a platform cron (Vercel, GitHub Actions `schedule`, a cloud scheduler) configure the same two requests. Which host is used is an
+open decision (D5/D7 in `MASTER_ROADMAP.md`); nothing here depends on it.
+
+## Overlap protection
+
+At most one run per job is in progress. A partial unique index (`JobRun_one_running_per_job`) lets a second trigger fail to insert; it is
+answered `skipped`. A run that dies leaves a `running` row; once its lease (5 minutes) lapses the next trigger marks it failed and runs.
+Jobs are also idempotent on their own (row locks, status checks), so the guard is a safety net, not the only defence.
+
+## The email outbox
+
+Business code never sends mail directly. It calls `enqueueEmail(tx, …)` **inside the same database transaction** as the change that
+causes the mail, so the message exists if and only if that change committed. The `sendEmails` job then:
+
+1. claims due messages with `FOR UPDATE SKIP LOCKED` and a 5-minute lease (two concurrent senders never take the same message),
+2. hands each to the configured `MailTransport` with the outbox id as the provider message key,
+3. marks it `sent` with the provider's message id, or on failure returns it to `pending` with exponential backoff
+   (1, 2, 4 … minutes, capped at 6 h), and after 8 attempts marks it `dead` (kept and shown in the admin console, never dropped).
+
+**Delivery guarantee.** A message is delivered once in normal operation. If a worker dies after the provider accepted a message but before it
+was marked `sent`, the lease lapses and it is sent again; the outbox id is passed as an idempotency/message key so a provider that honours
+one drops the duplicate. That is the only at-least-once window.
+
+**No provider configured** (the default outside `next dev`): the job claims nothing, so messages are not counted as failed; they wait.
+`next dev` uses an in-memory transport readable at `/api/dev/outbox`. A real provider is an adapter implementing `MailTransport`
+(`src/server/mail/transport.ts`); none is chosen yet.
+
+**Content rules.** An outbox body must never contain a licence key, a password or a login token (they would sit in the database in
+clear text). The token emails (verification, reset, invitation) still use the direct `EmailSender` in `src/server/auth/email.ts`.

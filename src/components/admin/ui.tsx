@@ -92,6 +92,7 @@ const STATUS_TONE: Record<string, Tone> = {
   // price
   priced: "success", "reference-only": "warning", unpriced: "neutral",
   // customers, suppliers, admins
+  succeeded: "success", running: "info", sending: "info", sent: "success", dead: "danger",
   suspended: "warning", deleted: "danger", disabled: "danger", super_admin: "brand", admin: "neutral",
   // mapping and authorisation
   mapped: "success", unmapped: "neutral", rejected: "danger", authorised: "success", agreement_missing: "warning", supplier_inactive: "warning", not_mapped: "neutral", not_commercial: "neutral",

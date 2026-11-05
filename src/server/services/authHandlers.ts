@@ -11,6 +11,7 @@ import { clearedCookie, readSessionToken, sessionCookie } from "../auth/cookies"
 import { adminSignIn, adminSignOut, toAdminProfile } from "../auth/admin";
 import { changePassword, registerAccount, requestPasswordReset, resendVerification, resetPassword, signIn, signOut, toProfile, verifyEmail } from "../auth/customer";
 import { devOutbox } from "../auth/email";
+import { devMailTransport } from "../mail/transport";
 import { describeUserAgent, resolveSession } from "../auth/session";
 import { normalizeEmail, validateName, validatePassword } from "../auth/policy";
 import { jsonError, jsonOk, route, type ApiDeps, type Handler, type RouteContext } from "../commerce/http";
@@ -329,7 +330,7 @@ export function buildAuthHandlers(deps: Partial<ApiDeps> = {}) {
     devOutbox: r({
       method: "GET",
       auth: "none",
-      run: async () => (envOf().NODE_ENV === "development" ? jsonOk({ sent: devOutbox().sent }) : jsonError(404, "not_found")),
+      run: async () => (envOf().NODE_ENV === "development" ? jsonOk({ sent: devOutbox().sent, mail: devMailTransport().sent }) : jsonError(404, "not_found")),
     }),
   };
 }

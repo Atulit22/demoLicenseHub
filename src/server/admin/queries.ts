@@ -12,6 +12,9 @@ import * as imp from "../repositories/adminProductImport";
 import * as sup from "../repositories/adminSupply";
 import { listMySessions, mySecurity } from "../auth/adminAccount";
 import { loadConfig } from "../commerce/config";
+import { JOBS } from "../jobs";
+import { outboxCounts } from "../repositories/emailOutbox";
+import { latestRuns, listJobRuns } from "../repositories/jobRuns";
 import { listInvitations } from "../repositories/adminLifecycle";
 import { findAdminById } from "../repositories/auth";
 import { describeConfig, type ConfigReport } from "./config";
@@ -334,6 +337,13 @@ export async function accountOverview(ctx: ReadCtx) {
 export async function invitations(ctx: ReadCtx, sp: SearchInput) {
   requirePermission(ctx.session, "admins:read");
   return { list: await listInvitations(ctx.db, pageOf(sp), ctx.now) };
+}
+
+/** System > Jobs: each job's schedule and last run, the email queue, and the run history. */
+export async function jobsOverview(ctx: ReadCtx, sp: SearchInput) {
+  requirePermission(ctx.session, "settings:read");
+  const [latest, runs, queue] = await Promise.all([latestRuns(ctx.db, JOBS.map((j) => j.name)), listJobRuns(ctx.db, pageOf(sp)), outboxCounts(ctx.db)]);
+  return { jobs: JOBS.map((j) => ({ name: j.name, description: j.description, every: j.every, last: latest.get(j.name) ?? null })), runs, queue, schedulerConfigured: Boolean(ctx.env.JOBS_SECRET && ctx.env.JOBS_SECRET.trim().length >= 32) };
 }
 
 export async function configuration(ctx: ReadCtx): Promise<ConfigReport> {
