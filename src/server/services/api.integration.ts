@@ -208,6 +208,7 @@ test("customers cannot reach each other's carts, orders or payments", async () =
   const h = handlers();
   registerPaymentProvider(provider);
   const v = await createVariant(t.db, { key: "priv" });
+  await stockLicenceKey(t.db, { variantId: v.id, plaintextKey: "TEST-PRIV-KEY-1" }, TEST_KEY); // payment starts only for an order that holds a key
   const alice = await shopper();
   const bob = await shopper();
   await h.cartCreate(req("POST", "/api/cart", { as: alice.as, body: {} }));

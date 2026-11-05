@@ -86,6 +86,7 @@ export interface OrderSummary {
   id: string;
   orderNumber: string;
   status: OrderStatus;
+  paymentStatus: string;
   currency: string;
   totalCents: number;
   itemCount: number;
@@ -97,14 +98,14 @@ export async function listOrdersForCustomer(db: Db, customerId: string, opts: { 
   const limit = Math.min(Math.max(opts.limit ?? 20, 1), 50);
   const rows = await db.order.findMany({
     where: { customerId },
-    select: { id: true, orderNumber: true, status: true, currency: true, totalCents: true, createdAt: true, _count: { select: { items: true } } },
+    select: { id: true, orderNumber: true, status: true, paymentStatus: true, currency: true, totalCents: true, createdAt: true, _count: { select: { items: true } } },
     orderBy: [{ createdAt: "desc" }, { id: "desc" }],
     take: limit + 1,
     ...(opts.cursor ? { cursor: { id: opts.cursor }, skip: 1 } : {}),
   });
   const page = rows.slice(0, limit);
   return {
-    orders: page.map((r) => ({ id: r.id, orderNumber: r.orderNumber, status: r.status, currency: r.currency, totalCents: r.totalCents, itemCount: r._count.items, createdAt: r.createdAt })),
+    orders: page.map((r) => ({ id: r.id, orderNumber: r.orderNumber, status: r.status, paymentStatus: r.paymentStatus, currency: r.currency, totalCents: r.totalCents, itemCount: r._count.items, createdAt: r.createdAt })),
     nextCursor: rows.length > limit ? page[page.length - 1].id : null,
   };
 }

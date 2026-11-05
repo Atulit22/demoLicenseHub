@@ -14,7 +14,7 @@ import type { Currency } from "../money";
 import { WebhookVerificationError, type CreateCheckoutInput, type PaymentProvider, type ProviderEvent, type ProviderEventType, type ProviderPaymentState } from "../payment";
 
 export const FAKE_SIGNATURE_HEADER = "x-fake-signature";
-const EVENT_TYPES: readonly ProviderEventType[] = ["payment.pending", "payment.authorized", "payment.paid", "payment.failed", "payment.refunded"];
+const EVENT_TYPES: readonly ProviderEventType[] = ["payment.pending", "payment.authorized", "payment.paid", "payment.failed", "payment.refunded", "refund.succeeded", "refund.failed"];
 
 const sign = (secret: string, rawBody: string) => createHmac("sha256", secret).update(rawBody).digest("hex");
 
@@ -44,7 +44,7 @@ export function createFakePaymentProvider(opts: { webhookSecret: string }): Fake
     },
 
     async refundPayment(input) {
-      return { providerRefundId: `fake_refund_${createHash("sha256").update(`${input.providerPaymentId}:${input.idempotencyKey}`).digest("hex").slice(0, 24)}` };
+      return { providerRefundId: `fake_refund_${createHash("sha256").update(`${input.providerPaymentId}:${input.idempotencyKey}`).digest("hex").slice(0, 24)}`, status: "processing" };
     },
 
     verifyWebhook({ rawBody, headers }) {
@@ -70,6 +70,7 @@ export function createFakePaymentProvider(opts: { webhookSecret: string }): Fake
         amountCents: e.amountCents as number,
         currency: e.currency as Currency,
         ...(typeof e.refundedCents === "number" ? { refundedCents: e.refundedCents } : {}),
+        ...(typeof e.providerRefundId === "string" ? { providerRefundId: e.providerRefundId } : {}),
         ...(typeof e.failureCode === "string" ? { failureCode: e.failureCode } : {}),
       };
     },

@@ -36,12 +36,14 @@ is not `active`, `commercial`, supplier-authorised, priced by LicenseHub and in 
 - [ ] **Refund workflow** (full and partial) built, tested and permissioned.
 - [ ] Provider account in live mode, payout details, dispute process.
 - [ ] Confirmed: no card data is ever stored or logged (hosted payment page only).
+- [x] Payment start re-validates the order's reserved keys and extends the hold (`PAYMENT_HOLD_MINUTES`, default 30) in one transaction; see `docs/COMMERCE-SLICE.md`. **When wiring a real provider, set its checkout-session expiry to no more than that window**, so a payment cannot complete after the hold has ended.
 
 ## Customers, auth, email
 
 - [x] **Customer authentication** built in phase 5: registration, sign-in/out, server-side sessions, email verification and password reset (see `docs/AUTHENTICATION.md`).
 - [ ] **Account lockout / rate limiting**: per-address limits exist for sign-in, admin sign-in, registration, forgot/reset password, payment and reveal. Still required: verify-email, resend-verification, customer password change, and per-account lockout (see `docs/AUTHENTICATION.md`).
-- [ ] **Breached-password check** and optional MFA (especially for administrators).
+- [ ] **Breached-password check** (customers and administrators).
+- [x] **Administrator MFA** (TOTP + recovery codes, mandatory in production by default), password change/reset, invitations and session management: built and tested. **Still needs the real email provider** for reset and invitation emails to reach anyone (see docs/EMAIL-PROVIDER-REQUIREMENTS.md).
 - [x] **Administrator authentication and RBAC** (`admin` / `super_admin`, explicit permissions, no public admin creation; `npm run admin:create`).
 - [x] **Admin audit log** (append-only `AdminAuditLog`, written in the same transaction as each change) and the admin interface (`docs/ADMIN.md`).
 - [ ] **Database role for the application must not hold DELETE / TRUNCATE / ALTER on `AdminAuditLog`** (the trigger blocks UPDATE and DELETE, not a superuser).

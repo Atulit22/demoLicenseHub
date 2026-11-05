@@ -3,7 +3,8 @@ import { after, before, beforeEach, test } from "node:test";
 import type { ProviderEvent } from "../commerce/payment";
 import { parseTaxConfig } from "../commerce/tax";
 import { startTestDatabase, type TestDatabase } from "../testing/testdb";
-import { ADDRESS, createCustomer, createVariant, ENABLED_ENV, NOW } from "../testing/fixtures";
+import { ADDRESS, createCustomer, createVariant, ENABLED_ENV, NOW, TEST_KEY } from "../testing/fixtures";
+import { stockLicenceKey } from "./licences";
 import { addCartItem, getOrCreateCart } from "./carts";
 import { createOrderFromCart, getOrderById } from "./orders";
 import { attachProviderReference, failStartedPayment, getPaymentByProviderRef, getPaymentForCustomer, processProviderEvent, startPayment } from "./payments";
@@ -24,6 +25,8 @@ async function newOrder() {
   const n = ++seq;
   const customerId = await createCustomer(t.db, `p${n}@example.test`);
   const v = await createVariant(t.db, { key: `p${n}`, priceCents: 10_000 });
+  // Payment can only start for an order that holds a key, so the product is sold from a stocked key (reserved by createOrderFromCart).
+  await stockLicenceKey(t.db, { variantId: v.id, plaintextKey: `TEST-PAYMENTS-KEY-${n}` }, TEST_KEY);
   await getOrCreateCart(t.db, { customerId }, NOW);
   await addCartItem(t.db, { customerId }, v.publicId, 1, { commerceEnabled: true, now: NOW });
   const r = await createOrderFromCart(t.db, { customerId, idempotencyKey: `order-key-${n}-0001`, billingAddress: ADDRESS, taxConfig: parseTaxConfig(ENABLED_ENV.TAX_RULES_JSON), commerceEnabled: true, now: NOW });

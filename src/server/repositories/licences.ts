@@ -52,9 +52,16 @@ export function countAvailable(db: Db, variantId: string, now: Date): Promise<nu
 
 export function releaseExpiredReservations(client: PrismaClient, now: Date): Promise<number> {
   return inTransaction(client, async (tx) => {
-    const lapsed = await tx.licenceInventory.findMany({ where: { status: "reserved", reservedUntil: { lte: now } }, select: { id: true, reservedForOrderItemId: true } });
+    // Lock the lapsed rows and SKIP any another transaction holds: a payment start that is re-checking (and extending) a hold keeps its rows
+    // locked until it commits, so the sweep can neither release a key the payment is about to rely on nor release it twice. Rows the
+    // payment extended are no longer lapsed by the time they are looked at again.
+    const lapsed = await tx.$queryRaw<{ id: string; reservedForOrderItemId: string | null }[]>`
+      SELECT id, "reservedForOrderItemId" FROM "LicenceInventory"
+      WHERE status = 'reserved' AND "reservedUntil" <= ${now}
+      ORDER BY id
+      FOR UPDATE SKIP LOCKED`;
     if (lapsed.length === 0) return 0;
-    // Only the rows seen above are released, and only if they are still lapsed reservations.
+    // Only the rows locked above are released, and only if they are still lapsed reservations.
     const released = await tx.licenceInventory.updateMany({ where: { id: { in: lapsed.map((k) => k.id) }, status: "reserved", reservedUntil: { lte: now } }, data: { status: "available", reservedUntil: null, reservedForOrderItemId: null } });
     await recordReleases(tx, lapsed, "reservation expired", "system");
     return released.count;

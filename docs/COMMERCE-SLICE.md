@@ -102,8 +102,9 @@ order orderability check (`keyStockFor`), the storefront "orderable" filter, the
 Before, only the reserve rule did, so an abandoned order on the last key hid the product from sale for good (nothing sweeps lapsed holds).
 
 **Late payment.** If a hold lapses, another buyer takes the key and the first buyer then pays, the money is recorded, the order stays paid with
-fulfilment `failed`, the other buyer keeps the key, and an administrator retries after a restock (`POST /api/fulfilment`). Starting a payment does
-not yet check that the hold is still live; closing that gap belongs with checkout (see below).
+fulfilment `failed`, the other buyer keeps the key, and an administrator retries after a restock (`POST /api/fulfilment`). Starting a payment now
+checks that the hold is still live (see "Payment start" below), so a payment can no longer START on a lapsed hold; this path remains only for a customer who
+starts paying and then takes longer than the payment window (default 30 minutes) to complete.
 
 **Closed shop, open library.** With ordering closed (for example tax rules missing, which fails closed), a customer can still list their orders, open
 them, list their licences and reveal them. Creating carts, orders and payments stays closed.
@@ -113,4 +114,57 @@ available or reserved again; an assignment must be for the same product as the k
 `20261105000000` are validated.
 
 **Deferred, on purpose:** refunds that revoke or replace keys, and unit-level partial refunds (a partial refund keeps access because the system does not
-record which units were refunded); a real payment provider; expiring abandoned pending orders; extending or re-checking the hold when a payment starts.
+record which units were refunded); a real payment provider; expiring abandoned pending orders.
+
+## Payment start: reservation re-check and hold extension
+
+`POST /api/payments` (`startPayment` in `repositories/payments.ts`) is where an order with reserved licences becomes an order with a payment. The
+reservation is handled at three points, and nowhere else:
+
+| When | What happens | Where |
+| --- | --- | --- |
+| Order creation | Keys of key-sold products are reserved for 15 minutes (`RESERVATION_TTL_MS`), in the order's transaction. | `createOrderFromCart` |
+| **Payment start** | The reservation is **re-validated and extended** (below), in the same transaction that records the payment. | `startPayment`, `lockAndCheckHold`, `extendHold` |
+| Verified paid event | Fulfilment assigns the reserved keys (and tolerates a lapsed hold only if nobody else took the key). | `processEventAndFulfil`, `fulfilOrder` |
+
+**The invariant.** Under the order's row lock, and before any payment row exists, the server checks all of:
+
+* the order is `pending`, `unpaid` and `unfulfilled` (cancelled, failed, paid, fulfilled and refunded orders are refused: `order_not_payable`);
+* the stored amounts agree with each other: each line is quantity x its stored unit price, and the order totals are the sums of the lines
+  (`orderTotalsConsistent`; `order_totals_mismatch`). It uses the order's own snapshot, so a catalogue price change after the order cannot fail it,
+  and no client value is read: the request body is `{ orderId }` and nothing else;
+* every line still links to a product that is still sellable (active, commercial, resale authorised, priced; `item_unavailable`). Stock is
+  deliberately not asked of the catalogue here: the order's own keys are reserved, so the catalogue correctly shows them as taken;
+* every line holds **exactly** its quantity of keys that are `reserved`, belong to the line's own product, are held for this order's line, and whose hold
+  has not run out (`reservedUntil > now`). A missing, expired, reassigned, wrong-product, already-sold or surplus key refuses the payment
+  (`reservation_unavailable`). A product with no key inventory holds nothing, so it cannot be paid for (fulfilment could never deliver it).
+
+**Locking.** The check reads the keys with `SELECT ... FOR UPDATE` (in id order) inside the transaction that holds the order lock, and keeps those row
+locks until commit. Meanwhile `releaseExpiredReservations` now selects with `FOR UPDATE SKIP LOCKED`, so it skips keys a payment start is deciding on and
+never releases them, and `reserveInTransaction` already skipped locked rows, so no other buyer can take them. If the sweep or another buyer got there
+first, the rows have already changed and the check sees a missing key, never a stale success. Two payment starts for one order serialise on the order
+lock: the second finds the first's payment (same key: returned unchanged; different key: `payment_conflict`). A webhook or fulfilment on the same order
+takes the same lock.
+
+**Extension (decision: revalidate, then extend once, for a fixed window).** A hold that is still valid is lengthened to `now + window` and never
+shortened. The window is `PAYMENT_HOLD_MINUTES` (whole minutes, 5 to 120, default 30; an invalid value keeps commerce off). It is longer than the
+15 minute order hold because it has to cover the customer's time on the provider's page. The extension is written in the same transaction as the
+payment row and the order's move to `payment_pending`, so the three commit or roll back together. It cannot be repeated: a repeat of the same request
+returns the existing payment without re-checking or extending, an order can hold only one open or settled payment, and a failed payment fails the order
+(final) and releases its keys. An expired hold is **never** revived: the customer must check out again. No fulfilment event is written for the extension
+(the order's status event records the payment start).
+
+**When it cannot start.** A refusal writes nothing: no payment, no order change, no key change. The API answers `409` with
+`{ error: { code, message } }`, for example `reservation_unavailable`: "The licence reserved for this order is no longer available. Please start a new
+checkout to reserve it again." The reason (`missing`, `expired`, ...) and the order id go to the server log only; the response carries no key, id,
+fingerprint, ciphertext or SQL. The refused order stays `pending`; its lapsed keys go back to the pool when someone else reserves them or a sweep runs.
+If a payment already exists (an earlier request with the same key), it is returned as it is and nothing is hidden or rolled back; if the hold has since
+lapsed, the provider's confirmation is handled by the late-payment path above.
+
+**Who decides what.** The browser can only ask to start a payment for its own order. It cannot send an amount, price, status, key or hold length (unknown
+body fields are rejected with 400). An order becomes `paid` only from a signature-verified provider event through `processEventAndFulfil`, and fulfilment
+runs only after that event (or from the admin-only `POST /api/fulfilment`). Proven in `services/paymentStart.integration.ts`.
+
+**Not covered.** A hold is not extended again for a customer who is still on the provider's page when the window ends (keep the provider's checkout
+session no longer than `PAYMENT_HOLD_MINUTES`); there is no database trigger that forbids inserting a payment for an unreserved order (the application
+path is the only writer); abandoned `pending` orders are still not expired.

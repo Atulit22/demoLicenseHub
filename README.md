@@ -41,6 +41,6 @@ Ordering is **not open**. The database schema, domain rules, payment/tax/fulfilm
 
 ## Accounts and administrators
 
-Customer accounts, sessions, email verification, password reset and administrator RBAC exist and are independent of commerce (ordering stays off). Read `docs/AUTHENTICATION.md`. Create the first administrator with `npm run admin:create -- --email <email> --name "<name>" --role super_admin`; there is no public admin sign-up. The administration application (`/admin`) is described in `docs/ADMIN.md`.
+Customer accounts, sessions, email verification, password reset and administrator RBAC exist and are independent of commerce (ordering stays off). Read `docs/AUTHENTICATION.md`. Create the first administrator with `npm run admin:create -- --email <email> --name "<name>" --role super_admin`; there is no public admin sign-up; further administrators are invited from the Admin users page and use two-step verification (see `docs/ADMIN.md`, "Administrator lifecycle"). The administration application (`/admin`) is described in `docs/ADMIN.md`.
 
 See also `docs/PERSISTENCE.md` (repositories, transactions, idempotency). Tests: `npm run catalogue:test` (unit) and `npm run test:integration` (real PostgreSQL, throw-away per file).

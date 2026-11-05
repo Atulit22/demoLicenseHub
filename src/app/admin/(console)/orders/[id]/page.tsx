@@ -1,6 +1,8 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
+import { OrderCancelControl } from "@/components/admin/OrderControls";
+import { RefundPanel } from "@/components/admin/RefundPanel";
 import { EmptyState, KV, Mono, Notice, PageHead, Panel, StatusBadge, Td, TableSkeleton, TableWrap, Th, tableClass, trClass } from "@/components/admin/ui";
 import { formatBps, formatDateTime, formatMoney, humanize } from "@/lib/admin/format";
 import { can } from "@/server/admin/pageAuth";
@@ -33,6 +35,7 @@ async function Content({ params }: { params: IdParams }) {
     if (!o) notFound();
     const canPayments = can(ctx, "payments:read");
     const canLicences = can(ctx, "licences:read");
+    const cancellable = can(ctx, "orders:cancel") && o.status === "pending" && o.paymentStatus === "unpaid" && o.fulfilmentStatus === "unfulfilled" && !o.payments.some((p) => ["pending", "authorized", "paid"].includes(p.status));
     return (
       <>
         <PageHead
@@ -61,7 +64,7 @@ async function Content({ params }: { params: IdParams }) {
                         <Td align="right">{formatBps(i.taxRateBps)}</Td>
                         <Td align="right">{formatMoney(i.taxCents, o.currency)}</Td>
                         <Td align="right">{formatMoney(i.totalCents, o.currency)}</Td>
-                        {canLicences && <Td align="right">{i.licencesAssigned}</Td>}
+                        {canLicences && <Td align="right">{i.licences.assigned + i.licences.delivered} live{i.licences.delivered > 0 && <span className="block text-xs text-fg-muted">{i.licences.delivered} revealed</span>}{i.licences.revoked > 0 && <span className="block text-xs text-fg-muted">{i.licences.revoked} withdrawn</span>}</Td>}
                       </tr>
                     ))}
                   </tbody>
@@ -122,6 +125,16 @@ async function Content({ params }: { params: IdParams }) {
                 )}
               </Panel>
             )}
+
+            {canPayments && (
+              <RefundPanel
+                orderNumber={o.orderNumber}
+                canRefund={can(ctx, "refunds:process")}
+                payments={o.refundable.map((r) => ({ ...r, provider: o.payments.find((p) => p.id === r.paymentId)?.provider ?? "", currency: o.currency, status: o.payments.find((p) => p.id === r.paymentId)?.status ?? "" }))}
+                items={o.items.map((i) => ({ id: i.id, name: i.productName, totalCents: i.totalCents, revealed: i.licences.delivered, live: i.licences.assigned + i.licences.delivered }))}
+                refunds={o.refunds.map((r) => ({ ...r, currency: r.currency, createdAt: r.createdAt.toISOString(), completedAt: r.completedAt ? r.completedAt.toISOString() : null }))}
+              />
+            )}
           </div>
 
           <div className="space-y-4">
@@ -131,6 +144,7 @@ async function Content({ params }: { params: IdParams }) {
             </Panel>
             <Panel title="Billing address (as at order time)"><Address value={o.billingAddress} /></Panel>
             <Panel title="Shipping address (as at order time)"><Address value={o.shippingAddress} /></Panel>
+            {cancellable && <Panel title="Actions"><OrderCancelControl id={o.id} orderNumber={o.orderNumber} /></Panel>}
             <Panel title="Order">
               <KV columns={1} items={[{ label: "Order number", value: <Mono>{o.orderNumber}</Mono> }, { label: "Placed", value: o.placedAt ? formatDateTime(o.placedAt) : "Not placed" }, { label: "Created", value: formatDateTime(o.createdAt) }, { label: "Currency", value: o.currency }]} />
             </Panel>

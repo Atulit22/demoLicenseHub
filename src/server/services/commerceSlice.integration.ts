@@ -357,7 +357,10 @@ test("rate limits also protect sign-in and starting a payment; the counters hold
   assert.deepEqual([(await attempt("203.0.113.9")).status, (await attempt("203.0.113.9")).status, (await attempt("203.0.113.9")).status, (await attempt("203.0.113.9")).status], [401, 401, 401, 429]);
   assert.equal((await attempt("203.0.113.10")).status, 401, "a different address has its own budget");
   const adminLogin = await auth.adminLogin(req("POST", "/api/admin/auth/login", { body: { email: "root@example.test", password: "wrong password here" }, headers: { "x-forwarded-for": "203.0.113.9" } }));
-  assert.equal(adminLogin.status, 429, "admin sign-in shares the sign-in limiter");
+  assert.equal(adminLogin.status, 401, "admin sign-in has its OWN budget: a customer-side flood from one address cannot lock administrators out");
+  const adminLimited = buildAuthHandlers(testDeps(t.db, { env: { ...ENABLED_ENV, RATE_LIMITS: JSON.stringify({ adminLogin: { limit: 1, windowSec: 900 } }) } }));
+  const adminAttempt = () => adminLimited.adminLogin(req("POST", "/api/admin/auth/login", { body: { email: "root@example.test", password: "wrong password here" }, headers: { "x-forwarded-for": "203.0.113.77" } }));
+  assert.deepEqual([(await adminAttempt()).status, (await adminAttempt()).status], [401, 429], "and the adminLogin limiter is configurable like the others");
   const buckets = JSON.stringify(await t.db.rateLimitBucket.findMany());
   assert.equal(buckets.includes("203.0.113") || buckets.includes("nobody@example.test"), false);
 
@@ -533,8 +536,10 @@ test("a lapsed hold that was released and sold to someone else is NOT stolen bac
   const slowOrder = (await json(await placeOrder(slow, publicId, "order-key-0016"))).order.id as string;
   const { payment } = await startPayment(slow, slowOrder, "pay-key-00016");
 
-  // 20 minutes pass with no payment; the expiry sweep returns the key to the pool and another customer buys it.
-  const later = new Date(NOW.getTime() + 20 * 60_000);
+  // Starting the payment extended the hold to 30 minutes, so a sweep 20 minutes in must not touch it ...
+  assert.equal(await releaseExpiredReservations(t.db, new Date(NOW.getTime() + 20 * 60_000)), 0);
+  // ... but 45 minutes pass with no payment; the expiry sweep returns the key to the pool and another customer buys it.
+  const later = new Date(NOW.getTime() + 45 * 60_000);
   assert.equal(await releaseExpiredReservations(t.db, later), 1);
   const h = buildHandlers(testDeps(t.db, { env: ENABLED_ENV, now: later }));
   const quickOrder = await placeOrder(quick, publicId, "order-key-0017", h);

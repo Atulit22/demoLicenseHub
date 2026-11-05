@@ -17,10 +17,18 @@ const CHECKS: Record<string, string> = {
   "a key held for an order that ended unpaid": `
     SELECT l.id FROM "LicenceInventory" l JOIN "OrderItem" i ON i.id = l."reservedForOrderItemId" JOIN "Order" o ON o.id = i."orderId"
     WHERE l.status = 'reserved' AND o.status IN ('failed','cancelled','refunded')`,
-  "a fulfilled order line whose number of live licences is not its quantity": `
+  // every unit of a fulfilled line is either a live licence or one that was deliberately withdrawn (revokedAt: refund or replacement)
+  "a fulfilled order line whose live plus withdrawn licences are not its quantity": `
     SELECT i.id FROM "OrderItem" i JOIN "Order" o ON o.id = i."orderId"
     WHERE o."fulfilmentStatus" = 'fulfilled'
-      AND (SELECT COUNT(*) FROM "LicenceAssignment" a WHERE a."orderItemId" = i.id AND a."revokedAt" IS NULL) <> i.quantity`,
+      AND (SELECT COUNT(*) FROM "LicenceAssignment" a WHERE a."orderItemId" = i.id) <> i.quantity`,
+  "a withdrawn assignment whose key is still sold (assigned or delivered)": `
+    SELECT a.id FROM "LicenceAssignment" a JOIN "LicenceInventory" l ON l.id = a."inventoryId" WHERE a."revokedAt" IS NOT NULL AND l.status IN ('assigned','delivered')`,
+  "a refunded or partially refunded payment whose succeeded refunds do not add up": `
+    SELECT p.id FROM "Payment" p WHERE p.status IN ('refunded','partially_refunded')
+      AND (p.status = 'refunded') <> ((SELECT COALESCE(SUM(r."amountCents"),0) FROM "Refund" r WHERE r."paymentId" = p.id AND r.status = 'succeeded') = p."amountCents")`,
+  "a payment refunded beyond what was paid": `
+    SELECT p.id FROM "Payment" p WHERE (SELECT COALESCE(SUM(r."amountCents"),0) FROM "Refund" r WHERE r."paymentId" = p.id AND r.status IN ('requested','processing','succeeded')) > p."amountCents"`,
   "an assignment on an order that is not fulfilled": `
     SELECT a.id FROM "LicenceAssignment" a JOIN "OrderItem" i ON i.id = a."orderItemId" JOIN "Order" o ON o.id = i."orderId" WHERE o."fulfilmentStatus" <> 'fulfilled'`,
   "a licence for a different product than its order line": `

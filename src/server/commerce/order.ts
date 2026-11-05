@@ -176,6 +176,25 @@ export function createOrder(input: CreateOrderInput): CreateOrderResult {
   };
 }
 
+/**
+ * True when the stored amounts agree with each other: every line is quantity x unit price (net or gross, depending on the
+ * price basis it was sold at), and the order totals are the sums of the lines. It re-derives from the order's own snapshot,
+ * not from today's catalogue, so a later price change cannot fail an order the customer already agreed to.
+ */
+export function orderTotalsConsistent(order: Order): boolean {
+  if (order.items.length === 0) return false;
+  let net = 0;
+  let tax = 0;
+  for (const l of order.items) {
+    if (!Number.isInteger(l.quantity) || l.quantity < 1) return false;
+    const expected = l.unitPriceCents * l.quantity;
+    if (l.totalCents !== expected && l.totalCents - l.taxCents !== expected) return false;
+    net += l.totalCents - l.taxCents;
+    tax += l.taxCents;
+  }
+  return order.subtotalCents === net && order.taxCents === tax && order.totalCents === order.subtotalCents - order.discountCents + order.taxCents && order.totalCents > 0;
+}
+
 // ---------- status changes ----------
 
 export interface Actor {

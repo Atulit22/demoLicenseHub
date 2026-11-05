@@ -9,14 +9,14 @@ export interface ApiError {
 }
 export type ApiResult<T> = { ok: true; status: number; data: T } | { ok: false; status: number; error: ApiError };
 
-export async function api<T = Record<string, unknown>>(path: string, init: { method?: "GET" | "POST" | "PATCH" | "DELETE"; body?: unknown } = {}): Promise<ApiResult<T>> {
+export async function api<T = Record<string, unknown>>(path: string, init: { method?: "GET" | "POST" | "PATCH" | "DELETE"; body?: unknown; headers?: Record<string, string> } = {}): Promise<ApiResult<T>> {
   const method = init.method ?? "GET";
   try {
     const res = await fetch(path, {
       method,
       credentials: "same-origin",
       cache: "no-store",
-      headers: method === "GET" ? undefined : { "content-type": "application/json" },
+      headers: method === "GET" ? undefined : { "content-type": "application/json", ...init.headers },
       body: method === "GET" || method === "DELETE" ? undefined : JSON.stringify(init.body ?? {}),
     });
     const json = (await res.json().catch(() => null)) as (T & { error?: ApiError }) | null;

@@ -9,9 +9,11 @@ interface OrderRow {
   id: string;
   orderNumber: string;
   status: string;
+  paymentStatus: string;
   currency: string;
   totalCents: number;
   itemCount: number;
+  refund?: { refundedCents: number; pendingCents: number };
   createdAt: string;
 }
 interface LicenceRow {
@@ -66,7 +68,8 @@ export function OrdersPanel() {
   );
 }
 
-function OrderCard({ order }: { order: OrderRow }) {
+function OrderCard({ order: initial }: { order: OrderRow }) {
+  const [order, setOrder] = useState(initial);
   const [licences, setLicences] = useState<"idle" | "loading" | "error" | OrderLicences>("idle");
 
   const load = useCallback(async () => {
@@ -84,6 +87,9 @@ function OrderCard({ order }: { order: OrderRow }) {
       <p className="mt-1 text-sm text-fg-muted">
         {label(order.status)} · {order.itemCount} item{order.itemCount === 1 ? "" : "s"} · {money(order.totalCents, order.currency)}
       </p>
+      {order.status === "pending" && order.paymentStatus === "unpaid" && <CancelOrder order={order} onCancelled={() => setOrder({ ...order, status: "cancelled" })} />}
+      {order.status === "cancelled" && <p className="mt-2 text-sm text-fg-muted">This order was cancelled. Nothing was charged.</p>}
+      <PaymentNote order={order} />
       {licences === "idle" && (
         <button type="button" onClick={() => void load()} className="mt-3 text-sm font-medium text-primary hover:underline">
           View licences
@@ -93,6 +99,67 @@ function OrderCard({ order }: { order: OrderRow }) {
       {licences === "error" && <Notice kind="error">The licences could not be loaded. Try again in a moment.</Notice>}
       {typeof licences === "object" && <LicenceList data={licences} orderStatus={order.status} />}
     </li>
+  );
+}
+
+/**
+ * Why there is no cancel button, and where a refund stands. Amounts only: nothing here is a provider reference, and a refund
+ * is never described as completed until it has been confirmed.
+ */
+function PaymentNote({ order }: { order: OrderRow }) {
+  const refunded = order.refund?.refundedCents ?? 0;
+  const pending = order.refund?.pendingCents ?? 0;
+  const lines: string[] = [];
+  if (order.status === "payment_pending") lines.push("A payment for this order is in progress, so it cannot be cancelled right now.");
+  else if (["paid", "processing", "fulfilled", "completed"].includes(order.status) && pending === 0) lines.push("This order has been paid, so it cannot be cancelled online. If you need a refund, contact support.");
+  if (pending > 0) lines.push(`A refund of ${money(pending, order.currency)} is being processed. We will update this page when it has been confirmed.`);
+  if (refunded > 0) lines.push(`${money(refunded, order.currency)} has been refunded to your original payment method.`);
+  if (lines.length === 0) return null;
+  return (
+    <div className="mt-2 space-y-1 text-sm text-fg-muted" role="status">
+      {lines.map((l) => (
+        <p key={l}>{l}</p>
+      ))}
+    </div>
+  );
+}
+
+/** Cancel is offered only while the order is unpaid. The server re-checks ownership and state; this is only the ask. */
+function CancelOrder({ order, onCancelled }: { order: OrderRow; onCancelled: () => void }) {
+  const [step, setStep] = useState<"idle" | "confirm" | "busy" | "failed">("idle");
+  const [problem, setProblem] = useState<string | null>(null);
+
+  async function cancel() {
+    setStep("busy");
+    setProblem(null);
+    const res = await api<{ already: boolean }>(`/api/orders/${order.id}/cancel`, { method: "POST", body: {} });
+    if (res.ok) return onCancelled();
+    setStep("failed");
+    setProblem(res.status === 429 ? "Too many requests. Wait a moment and try again." : res.status === 409 ? res.error.message || "This order can no longer be cancelled." : "The order could not be cancelled. Try again in a moment.");
+  }
+
+  if (step === "idle" || step === "failed") {
+    return (
+      <div className="mt-3">
+        <button type="button" onClick={() => setStep("confirm")} className="text-sm font-medium text-danger hover:underline">
+          Cancel order
+        </button>
+        {problem && <p role="alert" className="mt-1 text-xs font-medium text-danger">{problem}</p>}
+      </div>
+    );
+  }
+  return (
+    <div role="group" aria-label="Confirm cancellation" className="mt-3 rounded-store-sm bg-surface-muted px-3 py-2 text-sm">
+      <p>Cancel order {order.orderNumber}? You have not paid, so nothing is charged. The reserved licences are released and this cannot be undone.</p>
+      <div className="mt-2 flex gap-3">
+        <button type="button" disabled={step === "busy"} onClick={() => void cancel()} className="font-medium text-danger hover:underline disabled:opacity-60">
+          {step === "busy" ? "Cancelling…" : "Yes, cancel order"}
+        </button>
+        <button type="button" disabled={step === "busy"} onClick={() => setStep("idle")} className="font-medium text-primary hover:underline disabled:opacity-60">
+          Keep order
+        </button>
+      </div>
+    </div>
   );
 }
 

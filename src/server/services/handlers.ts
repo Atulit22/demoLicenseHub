@@ -19,11 +19,21 @@ import { addCartItem, checkStoredCart, clearCartItems, getCart, getOrCreateCart,
 import { createCustomer } from "../repositories/customers";
 import { fulfilOrder } from "../repositories/licences";
 import { createOrderFromCart, getOrderForCustomer, listOrdersForCustomer } from "../repositories/orders";
+import { cancelOrder, type CancelRefusal } from "../repositories/orderCancellation";
+import { customerRefundStates } from "../repositories/refunds";
 import { listLicencesForCustomerOrder, revealLicence } from "../repositories/customerLicences";
-import { attachProviderReference, failStartedPayment, getPaymentForCustomer, processEventAndFulfil, startPayment } from "../repositories/payments";
+import { attachProviderReference, failStartedPayment, getPaymentForCustomer, processEventAndFulfil, startPayment, type StartPaymentFailure } from "../repositories/payments";
 import { newSessionToken } from "../commerce/security";
 
 // ---------- helpers ----------
+
+/** What a customer is told when a payment cannot start. Reasons, ids and row details stay in the server log. */
+const PAYMENT_REFUSAL_TEXT: Partial<Record<StartPaymentFailure, string>> = {
+  reservation_unavailable: "The licence reserved for this order is no longer available. Please start a new checkout to reserve it again.",
+  item_unavailable: "An item in this order is no longer available. Please start a new checkout.",
+  order_not_payable: "This order can no longer be paid. Please check your orders or start a new checkout.",
+  order_totals_mismatch: "This order could not be verified for payment. Please start a new checkout or contact support.",
+};
 
 const TOKEN_RE = /^[A-Za-z0-9_-]{20,200}$/;
 const KEY_RE = /^[A-Za-z0-9_-]{8,128}$/;
@@ -65,6 +75,14 @@ function orderView(o: Order) {
     createdAt: o.createdAt,
   };
 }
+
+/** What a customer is told when an order cannot be cancelled. */
+const CANCEL_REFUSAL_TEXT: Record<CancelRefusal, string> = {
+  order_paid: "This order has been paid, so it cannot be cancelled. Contact support to ask for a refund.",
+  payment_in_progress: "A payment for this order is in progress. It can be cancelled once that payment has failed or been settled by support.",
+  order_in_fulfilment: "This order is already being fulfilled and cannot be cancelled.",
+  order_closed: "This order can no longer be cancelled.",
+};
 
 const ORDER_ERROR_STATUS: Record<string, number> = { empty_cart: 422, not_orderable: 422, price_changed: 409, currency_mismatch: 409, tax_unavailable: 422, insufficient_stock: 409 };
 
@@ -206,7 +224,10 @@ export function buildHandlers(deps: Partial<ApiDeps> = {}) {
       run: async ({ request, session, db }) => {
         const cursor = new URL(request.url).searchParams.get("cursor") ?? undefined;
         if (cursor !== undefined && !isId(cursor)) return jsonError(400, "invalid_request", "invalid cursor");
-        return jsonOk(await listOrdersForCustomer(db, session!.id, { cursor }));
+        const page = await listOrdersForCustomer(db, session!.id, { cursor });
+        // Refund state in plain amounts only (no provider reference, no failure detail): "pending" covers requested, processing and awaiting-support.
+        const refunds = await customerRefundStates(db, page.orders.map((o) => o.id));
+        return jsonOk({ ...page, orders: page.orders.map((o) => ({ ...o, refund: refunds.get(o.id) ?? { refundedCents: 0, pendingCents: 0 } })) });
       },
     }),
 
@@ -219,6 +240,30 @@ export function buildHandlers(deps: Partial<ApiDeps> = {}) {
         if (!isId(params.id)) return jsonError(404, "not_found");
         const order = await getOrderForCustomer(db, session!.id, params.id);
         return order ? jsonOk({ order: orderView(order) }) : jsonError(404, "not_found");
+      },
+    }),
+
+    /**
+     * POST /api/orders/<id>/cancel { reason? }: the signed-in customer cancels their OWN unpaid order. Ownership, state and the
+     * reservation release are all decided on the server under the order lock; repeating the call is harmless (200, already: true).
+     * A paid order, or one with a payment in progress, answers 409 with a plain-language reason. Someone else's order is a 404.
+     */
+    orderCancelPost: r({
+      method: "POST",
+      auth: "customer",
+      commerce: "open",
+      rateLimit: { name: "orderCancel", by: "session" },
+      parse: (body) => {
+        if (!isRecord(body)) return fail("body must be a JSON object");
+        const errors = unknownKeys(body, ["reason"]);
+        if (body.reason !== undefined && (typeof body.reason !== "string" || body.reason.length > 200)) errors.push("reason must be text of at most 200 characters");
+        return errors.length ? fail(...errors) : ok({ reason: typeof body.reason === "string" && body.reason.trim() ? body.reason.trim() : null });
+      },
+      run: async ({ session, input, db, params, now }) => {
+        if (!isId(params.id)) return jsonError(404, "not_found");
+        const out = await cancelOrder(db, { orderId: params.id, actor: { kind: "customer", customerId: session!.id }, reason: input.reason, now });
+        if (!out.ok) return out.code === "not_found" ? jsonError(404, "not_found") : jsonError(409, "not_cancellable", CANCEL_REFUSAL_TEXT[out.reason]);
+        return jsonOk({ order: orderView(out.order), already: out.already });
       },
     }),
 
@@ -246,7 +291,11 @@ export function buildHandlers(deps: Partial<ApiDeps> = {}) {
       },
     }),
 
-    /** POST /api/payments { orderId } with Idempotency-Key. 503 unless a payment provider is configured. */
+    /**
+     * POST /api/payments { orderId } with Idempotency-Key. 503 unless a payment provider is configured. Re-checks the order's reserved
+     * keys and extends the hold (config.paymentHoldMs) in the same transaction that creates the payment; 409 with a plain-language
+     * message (reservation_unavailable, ...) when the order can no longer be paid, and then no payment is created.
+     */
     paymentsPost: r({
       method: "POST",
       auth: "customer",
@@ -263,8 +312,8 @@ export function buildHandlers(deps: Partial<ApiDeps> = {}) {
         if (!key.ok) return jsonError(400, "invalid_request", undefined, key.errors);
         const provider = providerFor(ctx, deps.env ?? process.env);
         if (provider === unconfiguredPaymentProvider) return jsonError(503, "payments_not_configured"); // before anything is written
-        const started = await startPayment(db, { customerId: session!.id, orderId: input.orderId, idempotencyKey: key.value, provider: provider.key, now });
-        if (!started.ok) return jsonError(started.code === "order_not_found" ? 404 : 409, started.code);
+        const started = await startPayment(db, { customerId: session!.id, orderId: input.orderId, idempotencyKey: key.value, provider: provider.key, now, holdMs: config.paymentHoldMs });
+        if (!started.ok) return jsonError(started.code === "order_not_found" ? 404 : 409, started.code, PAYMENT_REFUSAL_TEXT[started.code]);
         let redirectUrl: string | null = null;
         if (started.created) {
           try {
@@ -364,6 +413,7 @@ export function buildHandlers(deps: Partial<ApiDeps> = {}) {
         const event = provider.verifyWebhook({ rawBody, headers: Object.fromEntries(request.headers) });
         const outcome = await processEventAndFulfil(await d.db(), provider.key, event, d.now());
         if (outcome.outcome === "unknown_payment") return jsonError(404, "unknown_payment");
+        if (outcome.outcome === "unknown_refund") return jsonError(404, "unknown_refund");
         if (outcome.outcome === "rejected") return jsonError(422, "event_rejected");
         return jsonOk({ outcome: outcome.outcome, ...(outcome.fulfilment ? { fulfilment: outcome.fulfilment } : {}) });
       } catch (e) {

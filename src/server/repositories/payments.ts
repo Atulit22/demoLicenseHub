@@ -5,6 +5,9 @@
 // webhooks) the processed-event marker in ONE transaction, under a lock on the order, so two events for the
 // same order are applied one after the other and never half-applied.
 //
+// Starting a payment also re-checks the order's reserved licence keys and extends their hold, in that same transaction
+// (startPayment / checkPayable); a refused start writes nothing. See docs/COMMERCE-SLICE.md, "Payment start".
+//
 // Idempotency
 //   - starting a payment: the stored key is "<orderId>:<client key>", so a repeated request returns the same
 //     payment, and one customer's key can never collide with (or reveal) another's.
@@ -14,10 +17,14 @@
 import { randomUUID } from "node:crypto";
 import { inTransaction, isUniqueViolation, type Db, type Prisma, type PrismaClient } from "../db/prisma";
 import { applyProviderEvent, beginPayment, PaymentMismatchError, type PaymentRecord, type ProviderEvent } from "../commerce/payment";
-import { setPaymentStatus, transitionOrder, type Order } from "../commerce/order";
+import { orderTotalsConsistent, setPaymentStatus, transitionOrder, type Order } from "../commerce/order";
+import { orderability } from "../commerce/variant";
 import { log } from "../logger";
 import { fulfilOrder } from "./licences";
 import { getOrderById, lockOrder, orderSelect, persistOrderChange, toDomainOrder } from "./orders";
+import { getVariantsByIds, lookupFrom } from "./products";
+import { applyRefundEvent, findRefundByProviderRef, isRefundEvent } from "./refunds";
+import { extendHold, lockAndCheckHold, PAYMENT_HOLD_MS } from "./reservations";
 
 const paymentSelect = { id: true, orderId: true, provider: true, providerPaymentId: true, idempotencyKey: true, amountCents: true, currency: true, status: true, failureCode: true } as const;
 type PaymentRow = Prisma.PaymentGetPayload<{ select: typeof paymentSelect }>;
@@ -35,30 +42,75 @@ export async function getPaymentByProviderRef(db: Db, provider: string, provider
   return row ? toRecord(row) : null;
 }
 
-export type StartPaymentOutcome = { ok: true; payment: PaymentRecord; order: Order; created: boolean } | { ok: false; code: "order_not_found" | "payment_conflict"; message?: string };
+export type StartPaymentFailure = "order_not_found" | "payment_conflict" | "order_not_payable" | "item_unavailable" | "order_totals_mismatch" | "reservation_unavailable";
+export type StartPaymentOutcome = { ok: true; payment: PaymentRecord; order: Order; created: boolean } | { ok: false; code: StartPaymentFailure; message?: string; reason?: string };
 
 /**
- * Starts (or repeats) a payment for the customer's own order. The amount is the order's stored total; no
- * amount can be passed. Moves the order to payment_pending and records the event, atomically.
+ * Starts (or repeats) a payment for the customer's own order. The amount is the order's stored total; no amount can be passed.
+ *
+ * Under the order lock, and before any payment exists, the order is re-checked against the database (see checkPayable):
+ * it is still unpaid and open, its stored amounts agree with each other, its products are still sellable, and every line still
+ * holds exactly its quantity of live reserved keys for its own product. Only then are, in ONE transaction: the payment created,
+ * the order moved to payment_pending with its event, and the keys' hold lengthened to now + holdMs. Any refusal writes nothing.
+ *
+ * A repeat of an earlier request (same idempotency key) returns that payment untouched: it is not re-checked and extends nothing,
+ * so retrying cannot stretch a hold. Only creating a payment extends, and an order can have one open payment, so a hold is
+ * extended once at most.
  */
-export function startPayment(client: PrismaClient, input: { customerId: string; orderId: string; idempotencyKey: string; provider: string; now: Date }): Promise<StartPaymentOutcome> {
-  return inTransaction(client, async (tx) => {
+export function startPayment(client: PrismaClient, input: { customerId: string; orderId: string; idempotencyKey: string; provider: string; now: Date; holdMs?: number }): Promise<StartPaymentOutcome> {
+  return inTransaction(client, async (tx): Promise<StartPaymentOutcome> => {
     await lockOrder(tx, input.orderId);
     const order = await tx.order.findFirst({ where: { id: input.orderId, customerId: input.customerId }, select: { id: true } });
-    if (!order) return { ok: false, code: "order_not_found" } as const;
+    if (!order) return { ok: false, code: "order_not_found" };
     const before = (await getOrderById(tx, input.orderId))!;
     const existing = (await tx.payment.findMany({ where: { orderId: input.orderId }, select: paymentSelect })).map(toRecord);
+    const key = storedKey(input.orderId, input.idempotencyKey);
+    // A repeat, or an order that already has an open or settled payment, is decided by beginPayment exactly as before.
+    const decidedByHistory = existing.some((p) => p.idempotencyKey === key || p.status === "pending" || p.status === "authorized" || p.status === "paid");
+    let held: string[] = [];
+    if (!decidedByHistory) {
+      const check = await checkPayable(tx, before, input.now);
+      if (!check.ok) {
+        log("warn", "payment.start.refused", { orderId: before.id, code: check.code, reason: check.reason });
+        return check;
+      }
+      held = check.keyIds;
+    }
     try {
-      const r = beginPayment({ order: before, existing, idempotencyKey: storedKey(input.orderId, input.idempotencyKey), paymentId: randomUUID(), provider: input.provider, now: input.now });
-      if (!r.created) return { ok: true, payment: r.payment, order: r.order, created: false } as const;
+      const r = beginPayment({ order: before, existing, idempotencyKey: key, paymentId: randomUUID(), provider: input.provider, now: input.now });
+      if (!r.created) return { ok: true, payment: r.payment, order: r.order, created: false };
       await tx.payment.create({ data: { id: r.payment.id, orderId: r.payment.orderId, provider: r.payment.provider, idempotencyKey: r.payment.idempotencyKey, amountCents: r.payment.amountCents, currency: r.payment.currency, status: r.payment.status } });
       await persistOrderChange(tx, before, r.order);
-      return { ok: true, payment: r.payment, order: r.order, created: true } as const;
+      await extendHold(tx, held, new Date(input.now.getTime() + (input.holdMs ?? PAYMENT_HOLD_MS)));
+      return { ok: true, payment: r.payment, order: r.order, created: true };
     } catch (e) {
-      if (e instanceof PaymentMismatchError) return { ok: false, code: "payment_conflict", message: e.message } as const;
+      if (e instanceof PaymentMismatchError) return { ok: false, code: "payment_conflict", message: e.message };
       throw e;
     }
   });
+}
+
+/**
+ * The payment-start invariant, evaluated inside the transaction that holds the order lock. On success the keys' rows are locked
+ * (FOR UPDATE) until that transaction ends, so what was checked cannot change before the payment is recorded.
+ */
+async function checkPayable(tx: Prisma.TransactionClient, order: Order, now: Date): Promise<{ ok: true; keyIds: string[] } | { ok: false; code: StartPaymentFailure; reason: string }> {
+  const no = (code: StartPaymentFailure, reason: string) => ({ ok: false, code, reason }) as const;
+  if (order.status !== "pending" || order.paymentStatus !== "unpaid" || order.fulfilmentStatus !== "unfulfilled") return no("order_not_payable", `order is ${order.status}`);
+  if (!orderTotalsConsistent(order)) return no("order_totals_mismatch", "stored amounts disagree");
+  if (order.items.some((i) => !i.variantId)) return no("item_unavailable", "an item no longer links to a product");
+  // Still sellable (active, commercial, resale authorised, priced). Stock is NOT asked of the catalogue here: the order's own keys are
+  // reserved, so the catalogue rightly shows them as taken. Whether the order still holds them is the hold check below.
+  const variants = lookupFrom(await getVariantsByIds(tx, order.items.map((i) => i.variantId), order.currency, now));
+  for (const i of order.items) {
+    const v = variants(i.variantId);
+    if (!v) return no("item_unavailable", "product no longer exists");
+    const o = orderability({ ...v, availability: "in_stock", stockQuantity: null }, true); // payments are only reachable when commerce is enabled
+    if (!o.orderable) return no("item_unavailable", o.reason);
+  }
+  const hold = await lockAndCheckHold(tx, order.items.map((i) => ({ id: i.id, variantId: i.variantId, quantity: i.quantity })), now);
+  if (!hold.ok) return no("reservation_unavailable", hold.reason);
+  return { ok: true, keyIds: hold.keyIds };
 }
 
 /** Records the provider's own id for a payment the provider has accepted. Only fills an empty reference. */
@@ -87,7 +139,7 @@ export function failStartedPayment(client: PrismaClient, paymentId: string, code
 // ---------- provider events ----------
 
 export type EventOutcome =
-  | { outcome: "applied" | "ignored" | "duplicate" | "unknown_payment" }
+  | { outcome: "applied" | "ignored" | "duplicate" | "unknown_payment" | "unknown_refund" }
   | { outcome: "rejected"; reason: string };
 
 /** Applies one VERIFIED provider event. Safe to call any number of times with the same event. */
@@ -97,6 +149,12 @@ export async function processProviderEvent(client: PrismaClient, provider: strin
     // Not recorded as processed, so the provider's retry can succeed once the payment reference is attached.
     log("warn", "payment.event.unknown_payment", { provider, eventId: event.id, type: event.type });
     return { outcome: "unknown_payment" };
+  }
+  // A refund event for a refund we have no record of (yet) is not recorded as processed, so the provider's retry can succeed once the
+  // refund carries the provider's reference.
+  if ((event.type === "refund.succeeded" || event.type === "refund.failed") && !(event.providerRefundId && (await findRefundByProviderRef(client, payment.id, event.providerRefundId)))) {
+    log("warn", "payment.event.unknown_refund", { provider, eventId: event.id, type: event.type });
+    return { outcome: "unknown_refund" };
   }
   try {
     return await inTransaction(client, async (tx): Promise<EventOutcome> => {
@@ -109,6 +167,13 @@ export async function processProviderEvent(client: PrismaClient, provider: strin
       const orderRow = await tx.order.findUniqueOrThrow({ where: { id: payment.orderId }, select: orderSelect });
       const before = toDomainOrder(orderRow);
       const current = toRecord(await tx.payment.findUniqueOrThrow({ where: { id: payment.id }, select: paymentSelect }));
+      if (isRefundEvent(event)) {
+        // Refunds go through the ledger (refunds.ts): it owns the payment/order refund states and the licence effects.
+        const applied = await applyRefundEvent(tx, provider, payment.id, event, now);
+        if (applied === "ignored") log("info", "payment.event.ignored", { provider, eventId: event.id, type: event.type, reason: "no change to the refund ledger" });
+        await tx.paymentWebhookEvent.update({ where: { provider_eventId: { provider, eventId: event.id } }, data: { processedAt: now } });
+        return { outcome: applied };
+      }
       const result = applyProviderEvent({ order: before, payment: current, event, processedEventIds: new Set(), now });
       if (result.outcome === "applied") {
         await tx.payment.update({ where: { id: payment.id }, data: { status: result.payment.status, failureCode: result.payment.failureCode, providerPaymentId: result.payment.providerPaymentId } });

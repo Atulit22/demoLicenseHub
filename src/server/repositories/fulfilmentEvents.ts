@@ -4,7 +4,7 @@
 
 import type { Db, Prisma } from "../db/prisma";
 
-export type FulfilmentEventType = "licence_reserved" | "licence_assigned" | "licence_delivered" | "reservation_released" | "order_fulfilled" | "fulfilment_failed";
+export type FulfilmentEventType = "licence_reserved" | "licence_assigned" | "licence_delivered" | "reservation_released" | "licence_revoked" | "order_fulfilled" | "fulfilment_failed";
 
 export interface FulfilmentEventInput {
   orderId: string;

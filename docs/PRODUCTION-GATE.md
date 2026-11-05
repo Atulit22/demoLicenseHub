@@ -15,7 +15,7 @@ items marked **[ADVISER]** need a qualified accountant or lawyer, and the applic
 | Payments | Provider-neutral interface + replay ledger + webhook processing; **only a fake provider** (refused in production). No refund ledger, no dispute model. |
 | Licences | Encrypted + fingerprinted; reserve/assign/deliver under row locks (`FOR UPDATE SKIP LOCKED`); customer reveal is owner-only, rate-limited, logged; admin import, detail, disable. |
 | Customers | Registration, login, server sessions, verification, reset: built. **Nothing is emailed in production.** |
-| Admin | RBAC (`admin`/`super_admin`), append-only audit, ~30 pages. No MFA. |
+| Admin | RBAC (`admin`/`super_admin`), append-only audit, ~30 pages. TOTP MFA, invitations, password change/reset and session management built; reset/invitation **emails** await the email provider. |
 | Rate limiting | **Implemented** (DB-backed, per address/session) for customer + admin login, register, forgot/reset password, payment, reveal. **Not** covered: `verify-email`, `resend-verification`, `POST /api/customer/password`; no per-account lockout. |
 | Email | Auth tokens only; unconfigured in production (see email doc). |
 | Support, refunds, replacement | **Do not exist.** Blocked on payment + email providers. |
@@ -94,5 +94,5 @@ Missing, in order:
 ## 9. Blockers
 
 * **BLOCKING:** payment provider selection + written acceptance; email provider selection; reseller authorisations and supplier agreements; tax and legal adviser sign-off; encryption-key escrow/restore.
-* **NON-BLOCKING (before launch, not before building):** MFA for admins; CSP nonce; rate limits for verify/resend/customer-password; audit-table database role without DELETE/TRUNCATE; separate fingerprint key.
+* **NON-BLOCKING (before launch, not before building):** CSP nonce; rate limits for verify/resend/customer-password; audit-table database role without DELETE/TRUNCATE; separate fingerprint key.
 * **FUTURE:** support cases, replacement, refunds (blocked on the two providers); invoices and credit notes; analytics; finer admin roles.

@@ -11,6 +11,8 @@ import { paged, skipTake, type PageRequest, type Paged, type SortDir } from "../
 import { AdminRuleError, checkAdminChange, checkCustomerStatus } from "../admin/rules";
 import { permissionsOf } from "../auth/permissions";
 import { orderSelect } from "./orders";
+import { listRefundsForOrder } from "./refunds";
+import { refundableCents } from "../commerce/refund";
 import { appendAudit, type AuditActor } from "./adminAudit";
 
 const notFound = (what: string) => new AdminRuleError("not_found", `${what} was not found.`);
@@ -221,9 +223,13 @@ export interface OrderDetail {
   shippingAddress: unknown;
   placedAt: Date | null;
   createdAt: Date;
-  items: { id: string; productName: string; variantLabel: string | null; publisherName: string; sku: string | null; productSnapshot: unknown; quantity: number; unitPriceCents: number; taxRateBps: number; taxCents: number; totalCents: number; licencesAssigned: number }[];
+  items: { id: string; productName: string; variantLabel: string | null; publisherName: string; sku: string | null; productSnapshot: unknown; quantity: number; unitPriceCents: number; taxRateBps: number; taxCents: number; totalCents: number; licencesAssigned: number; licences: { assigned: number; delivered: number; revoked: number } }[];
   events: { fromStatus: string | null; toStatus: string; actor: string; reason: string | null; createdAt: Date }[];
   payments: { id: string; provider: string; providerPaymentId: string | null; amountCents: number; currency: string; status: string; failureCode: string | null; createdAt: Date }[];
+  /** The refund ledger for this order, oldest first. */
+  refunds: { id: string; paymentId: string; orderItemId: string | null; amountCents: number; currency: string; reason: string; status: string; actor: string; providerRefundId: string | null; failureCode: string | null; attempts: number; createdAt: Date; completedAt: Date | null }[];
+  /** Derived, never stored: what each payment can still be refunded for. */
+  refundable: { paymentId: string; paidCents: number; refundedCents: number; pendingCents: number; refundableCents: number }[];
 }
 
 /** The order exactly as it was sold: line items, prices, tax and addresses are the stored snapshot, never today's catalogue. */
@@ -238,12 +244,25 @@ export async function getOrderDetail(db: Db, id: string): Promise<OrderDetail | 
     },
   });
   if (!row) return null;
+  const [refunds, assignments] = await Promise.all([
+    listRefundsForOrder(db, id),
+    db.licenceAssignment.findMany({ where: { orderItem: { orderId: id } }, select: { orderItemId: true, revokedAt: true, inventory: { select: { status: true } } } }),
+  ]);
+  const licenceState = (itemId: string) => {
+    const mine = assignments.filter((a) => a.orderItemId === itemId);
+    return { assigned: mine.filter((a) => !a.revokedAt && a.inventory.status === "assigned").length, delivered: mine.filter((a) => !a.revokedAt && a.inventory.status === "delivered").length, revoked: mine.filter((a) => a.revokedAt).length };
+  };
   return {
     id: row.id, orderNumber: row.orderNumber, customer: row.customer, status: row.status, paymentStatus: row.paymentStatus, fulfilmentStatus: row.fulfilmentStatus, currency: row.currency,
     subtotalCents: row.subtotalCents, discountCents: row.discountCents, taxCents: row.taxCents, totalCents: row.totalCents, taxBasis: row.taxBasis,
     billingAddress: row.billingAddress, shippingAddress: row.shippingAddress, placedAt: row.placedAt, createdAt: row.createdAt,
-    items: row.items.map((i) => ({ id: i.id, productName: i.productName, variantLabel: i.variantLabel, publisherName: i.publisherName, sku: i.sku, productSnapshot: i.productSnapshot, quantity: i.quantity, unitPriceCents: i.unitPriceCents, taxRateBps: i.taxRateBps, taxCents: i.taxCents, totalCents: i.totalCents, licencesAssigned: i._count.assignments })),
+    items: row.items.map((i) => ({ id: i.id, productName: i.productName, variantLabel: i.variantLabel, publisherName: i.publisherName, sku: i.sku, productSnapshot: i.productSnapshot, quantity: i.quantity, unitPriceCents: i.unitPriceCents, taxRateBps: i.taxRateBps, taxCents: i.taxCents, totalCents: i.totalCents, licencesAssigned: i._count.assignments, licences: licenceState(i.id) })),
     events: row.events, payments: row.payments,
+    refunds: refunds.map((r) => ({ id: r.id, paymentId: r.paymentId, orderItemId: r.orderItemId, amountCents: r.amountCents, currency: r.currency, reason: r.reason, status: r.status, actor: r.actor, providerRefundId: r.providerRefundId, failureCode: r.failureCode, attempts: r.attempts, createdAt: r.createdAt, completedAt: r.completedAt })),
+    refundable: row.payments.filter((p) => p.status === "paid" || p.status === "partially_refunded" || p.status === "refunded").map((p) => {
+      const mine = refunds.filter((r) => r.paymentId === p.id);
+      return { paymentId: p.id, paidCents: p.amountCents, refundedCents: mine.filter((r) => r.status === "succeeded").reduce((n, r) => n + r.amountCents, 0), pendingCents: mine.filter((r) => r.status === "requested" || r.status === "processing").reduce((n, r) => n + r.amountCents, 0), refundableCents: refundableCents(p.amountCents, mine) };
+    }),
   };
 }
 
@@ -380,6 +399,8 @@ export interface AdminUserRow {
   name: string;
   role: "admin" | "super_admin";
   status: "active" | "disabled";
+  /** Two-step verification is on. */
+  mfaEnabled: boolean;
   createdAt: Date;
   lastActiveAt: Date | null;
 }
@@ -387,12 +408,12 @@ export interface AdminUserRow {
 /** Credentials are not selectable here: no password hash, session token or session id. */
 export async function listAdminUsers(db: Db, page: PageRequest): Promise<Paged<AdminUserRow>> {
   const [rows, total] = await Promise.all([
-    db.adminUser.findMany({ orderBy: [{ createdAt: "asc" }, { id: "asc" }], ...skipTake(page), select: { id: true, email: true, name: true, role: true, status: true, createdAt: true } }),
+    db.adminUser.findMany({ orderBy: [{ createdAt: "asc" }, { id: "asc" }], ...skipTake(page), select: { id: true, email: true, name: true, role: true, status: true, mfaEnabledAt: true, createdAt: true } }),
     db.adminUser.count(),
   ]);
   const activity = rows.length ? await db.authSession.groupBy({ by: ["adminId"], where: { adminId: { in: rows.map((r) => r.id) } }, _max: { lastUsedAt: true } }) : [];
   const last = new Map(activity.map((a) => [a.adminId, a._max.lastUsedAt]));
-  return paged(rows.map((r) => ({ ...r, lastActiveAt: last.get(r.id) ?? null })), total, page);
+  return paged(rows.map(({ mfaEnabledAt, ...r }) => ({ ...r, mfaEnabled: mfaEnabledAt !== null, lastActiveAt: last.get(r.id) ?? null })), total, page);
 }
 
 /**

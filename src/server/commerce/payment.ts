@@ -29,7 +29,7 @@ export interface ProviderPaymentState {
   currency: Currency;
 }
 
-export type ProviderEventType = "payment.pending" | "payment.authorized" | "payment.paid" | "payment.failed" | "payment.refunded";
+export type ProviderEventType = "payment.pending" | "payment.authorized" | "payment.paid" | "payment.failed" | "payment.refunded" | "refund.succeeded" | "refund.failed";
 
 /** A provider webhook after signature verification, in LicenseHub's own vocabulary. */
 export interface ProviderEvent {
@@ -41,6 +41,8 @@ export interface ProviderEvent {
   currency: Currency;
   /** For payment.refunded: the total refunded so far. */
   refundedCents?: number;
+  /** For refund.succeeded / refund.failed: the provider's id of that refund (amountCents is then the REFUND amount). */
+  providerRefundId?: string;
   failureCode?: string;
 }
 
@@ -48,7 +50,7 @@ export interface PaymentProvider {
   readonly key: string;
   createCheckout(input: CreateCheckoutInput): Promise<{ providerPaymentId: string; redirectUrl: string | null }>;
   retrievePayment(providerPaymentId: string): Promise<ProviderPaymentState>;
-  refundPayment(input: { providerPaymentId: string; amountCents: number; idempotencyKey: string }): Promise<{ providerRefundId: string }>;
+  refundPayment(input: { providerPaymentId: string; amountCents: number; idempotencyKey: string }): Promise<{ providerRefundId: string; /** "processing" (the default) = accepted, not yet paid out: only a refund.succeeded event completes it. */ status?: "processing" | "succeeded" }>;
   /** Must verify the signature over the RAW body and throw WebhookVerificationError when it does not match. */
   verifyWebhook(input: { rawBody: string; headers: Readonly<Record<string, string | undefined>> }): ProviderEvent;
 }
@@ -156,6 +158,10 @@ export function applyProviderEvent(input: { order: Order; payment: PaymentRecord
         const next = failed.status === "payment_pending" ? transitionOrder(failed, "failed", { id: "webhook" }, event.failureCode ?? "payment failed", now) : failed;
         return { outcome: "applied", order: next, payment: { ...bound, status: "failed", failureCode: event.failureCode ?? null } };
       }
+      case "refund.succeeded":
+      case "refund.failed":
+        // Refund events are applied to the refund ledger by the repository (refunds.ts), never to the payment alone.
+        return { outcome: "ignored", order, payment, reason: "refund events are handled by the refund ledger" };
       case "payment.refunded": {
         const refunded = event.refundedCents ?? event.amountCents;
         if (refunded <= 0 || refunded > payment.amountCents) throw new PaymentMismatchError("refunded amount is out of range");

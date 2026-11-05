@@ -682,6 +682,7 @@ model Order {
   shippingAddress  Json?
   items            OrderItem[]
   payments         Payment[]
+  refunds          Refund[]
   events           OrderStatusEvent[]
   /// Client-supplied key that makes "create this order" safe to repeat: the same (customer, key) is the same order.
   idempotencyKey   String?
@@ -715,6 +716,10 @@ model OrderItem {
   totalCents       Int
   assignments      LicenceAssignment[]
   reservedLicences LicenceInventory[]
+  refunds          Refund[]
+
+  /// Lets a Refund reference (line, order) together, so the database itself guarantees a refunded line belongs to the refunded order.
+  @@unique([id, orderId])
   @@index([orderId])
 }
 
@@ -747,12 +752,57 @@ model Payment {
   currency          String        @db.Char(3)
   status            PaymentStatus @default(pending)
   failureCode       String?
+  refunds           Refund[]
   createdAt         DateTime      @default(now())
   updatedAt         DateTime      @updatedAt
 
   @@unique([provider, providerPaymentId])
   @@index([orderId])
   @@index([createdAt])
+}
+
+enum RefundStatus {
+  requested
+  processing
+  succeeded
+  failed
+}
+
+/// One refund of (part of) one payment: an append-only financial ledger entry. A database trigger refuses DELETE and any change to
+/// what was refunded (payment, order, amount, currency, reason, who asked, the key); only the progress fields move (status, provider
+/// reference/status, failure, completion). The refundable amount is always DERIVED: payment amount minus every refund that is requested,
+/// processing or succeeded, computed under the order row lock, so nothing can drift. "succeeded" is set only by the payment provider
+/// (a verified webhook or a synchronous confirmation); a database update alone never means the customer has the money.
+/// `orderItemId` is set when the refund is for one order line; (orderItemId, orderId) is a composite foreign key to the line.
+model Refund {
+  id               String       @id @default(cuid())
+  paymentId        String
+  payment          Payment      @relation(fields: [paymentId], references: [id])
+  orderId          String
+  order            Order        @relation(fields: [orderId], references: [id])
+  orderItemId      String?
+  /// Composite key (line, order): a line of ANOTHER order cannot be referenced, and a line with refunds cannot be deleted.
+  orderItem        OrderItem?   @relation(fields: [orderItemId, orderId], references: [id, orderId], onDelete: Restrict)
+  amountCents      Int
+  currency         String       @db.Char(3)
+  reason           String
+  status           RefundStatus @default(requested)
+  /// "<paymentId>:<client key>" for an administrator request, "evt:<provider>:<event id>" for a refund the provider reported itself.
+  idempotencyKey   String       @unique
+  /// "admin:<id>", "system" or "provider:<key>". Copies, not foreign keys, so the history survives account changes.
+  actor            String
+  actorEmail       String?
+  providerRefundId String?
+  providerStatus   String?
+  failureCode      String?
+  attempts         Int          @default(0)
+  createdAt        DateTime     @default(now())
+  updatedAt        DateTime     @updatedAt
+  completedAt      DateTime?
+
+  @@unique([paymentId, providerRefundId])
+  @@index([orderId, createdAt])
+  @@index([paymentId, status])
 }
 
 /// Webhook deliveries already handled, so a replayed event does nothing twice.
