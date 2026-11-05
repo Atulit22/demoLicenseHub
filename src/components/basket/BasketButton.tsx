@@ -5,7 +5,9 @@ import { useBasket } from "./BasketProvider";
 
 /** Header trigger. Shows total quantity (2 + 1 = 3), not the number of distinct products. */
 export function BasketButton({ className }: { className?: string }) {
-  const { itemCount, openDrawer, isOpen } = useBasket();
+  const { itemCount, openDrawer, isOpen, commerceOpen } = useBasket();
+  // No basket while the shop is not taking orders (there is nothing that could be ordered).
+  if (commerceOpen === false) return null;
   return (
     <button
       type="button"

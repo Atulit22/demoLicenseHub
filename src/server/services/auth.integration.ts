@@ -1023,3 +1023,36 @@ test("a session row must belong to exactly one identity, and expire after it was
   assert.equal(await t.db.authSession.count({ where: { customerId: c.id } }), 0);
   assert.equal(await t.db.emailVerificationToken.count(), 0);
 });
+
+test("registering with an anonymous cart token keeps the basket: the cart moves to the new account", async () => {
+  const h = app(ENABLED_ENV);
+  const v = await createVariant(t.db, { key: "reg-merge", priceCents: 10_000 });
+  const anon = new Browser(h);
+  const cartToken = (await json(await anon.send(h.cartCreate, "POST", "/api/cart", { body: {} }))).token as string;
+  await anon.send(h.cartItemsPost, "POST", "/api/cart/items", { body: { variantId: v.publicId, quantity: 2 }, headers: { "x-cart-token": cartToken } });
+
+  const ann = new Browser(h);
+  const res = await ann.send(h.register, "POST", "/api/auth/register", { body: { email: "ann@example.test", name: "Ann Example", password: PW }, headers: { "x-cart-token": cartToken } });
+  assert.equal(res.status, 201);
+  assert.equal((await json(res)).cart.outcome, "adopted");
+  const mine = await json(await ann.send(h.cartGet, "GET", "/api/cart"));
+  assert.deepEqual(mine.cart.lines.map((l: { productId: string; quantity: number }) => [l.productId, l.quantity]), [[v.publicId, 2]]);
+
+  // a registration with no token, or a malformed one, is unchanged
+  const bob = new Browser(h);
+  const plain = await bob.send(h.register, "POST", "/api/auth/register", { body: { email: "bob@example.test", name: "Bob Example", password: PW }, headers: { "x-cart-token": "bad token!" } });
+  assert.equal(plain.status, 201);
+  assert.equal((await json(plain)).cart, undefined);
+});
+
+test("GET /api/commerce/status says only whether ordering is open: closed when the tax rules are missing, with no reasons given", async () => {
+  const status = async (env: Record<string, string | undefined>) => {
+    const h = app(env);
+    const res = await h.commerceStatus(new Request(`${SITE}/api/commerce/status`));
+    assert.equal(res.status, 200);
+    return json(res);
+  };
+  assert.deepEqual(await status(ENABLED_ENV), { open: true });
+  assert.deepEqual(await status({ ...ENABLED_ENV, TAX_RULES_JSON: undefined }), { open: false }, "commerce requested but tax rules missing: not open");
+  assert.deepEqual(await status({}), { open: false });
+});

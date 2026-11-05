@@ -17,25 +17,41 @@ const FEEDBACK_MS = 1600;
 export function AddToBasketButton({ productId, name, availability, quantity = 1, variant = "full", className }: { productId: string; name: string; availability: AvailabilityStatus; quantity?: number; variant?: "compact" | "card" | "full"; className?: string }) {
   const inStock = canPurchase(availability);
   const unavailableText = AVAILABILITY_TEXT[availability];
-  const { addItem, getItemQuantity, openDrawer } = useBasket();
+  const { addItem, getItemQuantity, openDrawer, commerceOpen, error } = useBasket();
+  // Ordering switched off on the server: no Add buttons at all, and the product says why. (null = still asking: a disabled button, no flash of "Add".)
+  const closed = commerceOpen === false;
+  const canClick = inStock && commerceOpen === true;
   const [justAdded, setJustAdded] = useState(false);
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
   useEffect(() => () => clearTimeout(timer.current), []);
 
   const inBasket = getItemQuantity(productId);
-  const add = () => {
-    addItem(productId, quantity);
+  const add = async () => {
+    if (!(await addItem(productId, quantity))) return; // the server refused (see `error`): no "Added" feedback
     setJustAdded(true);
     clearTimeout(timer.current);
     timer.current = setTimeout(() => setJustAdded(false), FEEDBACK_MS);
   };
+
+  if (closed) {
+    if (variant === "compact") return null;
+    if (variant === "card") return <p className={cx("relative z-10 text-center text-[13px] text-fg-muted", className)}>Not available to order</p>;
+    return (
+      <div className={className}>
+        <p role="status" className="rounded-store-sm border border-line bg-surface-muted px-4 py-3 text-sm font-medium">
+          Not available to order
+          <span className="mt-0.5 block text-xs font-normal text-fg-muted">Online ordering isn’t open yet, so nothing can be added to a basket.</span>
+        </p>
+      </div>
+    );
+  }
 
   if (variant === "card") {
     return (
       <button
         type="button"
         onClick={add}
-        disabled={!inStock}
+        disabled={!canClick}
         aria-label={inStock ? `Add ${name} to basket` : `${name}: ${unavailableText.toLowerCase()}`}
         className={cx(
           // z-10 keeps the button above the card's stretched product link
@@ -55,7 +71,7 @@ export function AddToBasketButton({ productId, name, availability, quantity = 1,
       <button
         type="button"
         onClick={add}
-        disabled={!inStock}
+        disabled={!canClick}
         aria-label={inStock ? `Add ${name} to basket` : `${name}: ${unavailableText.toLowerCase()}`}
         className={cx(
           // z-10 keeps the button above the card's stretched "View details" link
@@ -72,11 +88,12 @@ export function AddToBasketButton({ productId, name, availability, quantity = 1,
 
   return (
     <div className={className}>
-      <Button type="button" size="lg" onClick={add} disabled={!inStock} className="w-full">
+      <Button type="button" size="lg" onClick={add} disabled={!canClick} className="w-full">
         {justAdded && <Check className="size-4" aria-hidden />}
         {!inStock ? unavailableText : justAdded ? "Added to basket" : "Add to basket"}
       </Button>
       <p role="status" className="mt-2 min-h-5 text-xs text-fg-muted">
+        {error && <span className="block text-danger">{error}</span>}
         {inBasket > 0 && (
           <>
             {inBasket} in your basket ·{" "}

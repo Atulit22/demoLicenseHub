@@ -18,6 +18,7 @@ import { jsonError, jsonOk, route, type ApiDeps, type Handler, type RouteContext
 import { hashToken } from "../commerce/security";
 import { fail, isId, isRecord, ok, parseAddress, type AddressInput, type Result } from "../commerce/validation";
 import { findAdminById, findCustomerAuthById, updateOwnProfile } from "../repositories/auth";
+import { log } from "../logger";
 import { mergeAnonymousCart, type MergeOutcome } from "../repositories/cartMerge";
 import { addAddress, countAddresses, deleteAddress, getAddress, listAddresses, MAX_ADDRESSES_PER_CUSTOMER, updateAddress, type AddressKind } from "../repositories/customers";
 
@@ -47,6 +48,18 @@ const COUNTRY_RE = /^[A-Z]{2}$/;
 
 function ctxOf(ctx: RouteContext<unknown>) {
   return { db: ctx.db, now: ctx.now, email: ctx.email };
+}
+
+/** Moves the anonymous cart named by `x-cart-token` (if any) into the customer's own cart. Never fails sign-in or registration: a cart problem is reported, not thrown. */
+async function adoptAnonymousCart(ctx: RouteContext<unknown>, customerId: string): Promise<ReturnType<typeof cartSummary>> {
+  const token = ctx.request.headers.get("x-cart-token");
+  if (!token || !CART_TOKEN_RE.test(token)) return undefined;
+  try {
+    return cartSummary(await mergeAnonymousCart(ctx.db, customerId, hashToken(token), { commerceEnabled: ctx.config.enabled, now: ctx.now }));
+  } catch (e) {
+    log("error", "cart.merge_failed", { error: e instanceof Error ? e.name : "unknown" });
+    return undefined;
+  }
 }
 
 const cartSummary = (m: MergeOutcome) => (m.outcome === "none" ? undefined : m.outcome === "currency_conflict" ? { outcome: m.outcome } : { outcome: m.outcome, notes: m.notes, flagged: m.flagged });
@@ -84,8 +97,9 @@ export function buildAuthHandlers(deps: Partial<ApiDeps> = {}) {
       run: async (ctx) => {
         const out = await registerAccount(ctxOf(ctx), ctx.input);
         if (!out.ok) return jsonError(409, "email_taken", "An account with this email address may already exist. Sign in, or reset your password.");
+        const cart = await adoptAnonymousCart(ctx, out.customer.id); // a visitor who fills a basket and then registers keeps it
         const cookie = sessionCookie("customer", out.session.token, out.session.maxAgeSeconds, ctx.config.secureCookies);
-        return jsonOk({ customer: toProfile(out.customer) }, 201, [cookie]);
+        return jsonOk({ customer: toProfile(out.customer), ...(cart ? { cart } : {}) }, 201, [cookie]);
       },
     }),
 
@@ -106,11 +120,7 @@ export function buildAuthHandlers(deps: Partial<ApiDeps> = {}) {
         const secure = ctx.config.secureCookies;
         const out = await signIn(ctxOf(ctx), { email: ctx.input.email, password: ctx.input.password, previousToken: readSessionToken(ctx.request, "customer", secure) });
         if (!out.ok) return INVALID_CREDENTIALS();
-        let cart: ReturnType<typeof cartSummary>;
-        const cartToken = ctx.request.headers.get("x-cart-token");
-        if (cartToken && CART_TOKEN_RE.test(cartToken)) {
-          cart = cartSummary(await mergeAnonymousCart(ctx.db, out.customer.id, hashToken(cartToken), { commerceEnabled: ctx.config.enabled, now: ctx.now }));
-        }
+        const cart = await adoptAnonymousCart(ctx, out.customer.id);
         const cookie = sessionCookie("customer", out.session.token, out.session.maxAgeSeconds, secure);
         return jsonOk({ customer: toProfile(out.customer), ...(cart ? { cart } : {}) }, 200, [cookie]);
       },

@@ -18,7 +18,7 @@ const iconButton =
  * page inert, closes on Escape and returns focus to whatever opened it. The provider owns open/closed.
  */
 export function BasketDrawer() {
-  const { isOpen, closeDrawer, lines, itemCount, subtotalCents, updateQuantity, removeItem, clearBasket } = useBasket();
+  const { isOpen, closeDrawer, lines, itemCount, subtotalCents, updateQuantity, removeItem, clearBasket, error, commerceOpen } = useBasket();
   const ref = useRef<HTMLDialogElement>(null);
 
   useEffect(() => {
@@ -108,12 +108,13 @@ export function BasketDrawer() {
           </ul>
 
           <footer className="shrink-0 space-y-4 border-t border-line bg-surface-muted px-5 py-4">
+            {error && <p role="alert" className="text-sm text-danger">{error}</p>}
             <BasketTotals subtotalCents={subtotalCents} />
             <ButtonLink href="/checkout" onClick={closeDrawer} size="lg" className="w-full">
               Continue to checkout
             </ButtonLink>
             <div className="flex items-center justify-between gap-3 text-xs text-fg-subtle">
-              <span>Your basket is saved on this device</span>
+              <span>{commerceOpen ? "Prices are confirmed at checkout" : "Your basket is saved on this device"}</span>
               {/* Re-keyed on open/close so an unanswered "Clear basket?" never lingers. */}
               <ClearBasket key={String(isOpen)} onConfirm={clearBasket} />
             </div>
@@ -125,7 +126,7 @@ export function BasketDrawer() {
 }
 
 /** Two-step inline confirmation: no second modal. */
-function ClearBasket({ onConfirm }: { onConfirm: () => void }) {
+function ClearBasket({ onConfirm }: { onConfirm: () => void | Promise<unknown> }) {
   const [asking, setAsking] = useState(false);
   if (!asking) {
     return (

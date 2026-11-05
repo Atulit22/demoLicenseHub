@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { useState, type FormEvent } from "react";
 import { Button } from "@/components/ui/Button";
 import { api, errorText, safeNext } from "@/lib/auth/client";
+import { clearCartToken, getCartToken } from "@/lib/basket/serverCart";
 import { useAuth } from "./AuthProvider";
 import { Errors, Field, PasswordField } from "./fields";
 
@@ -20,7 +21,9 @@ export function LoginForm() {
     const form = new FormData(e.currentTarget);
     setBusy(true);
     setErrors([]);
-    const res = await api("/api/auth/login", { method: "POST", body: { email: form.get("email"), password: form.get("password") } });
+    const cartToken = getCartToken(); // an anonymous basket is merged into the account's cart by the server
+    const res = await api("/api/auth/login", { method: "POST", body: { email: form.get("email"), password: form.get("password") }, headers: cartToken ? { "x-cart-token": cartToken } : undefined });
+    if (res.ok) clearCartToken(); // the token's cart now belongs to the account
     if (!res.ok) {
       setErrors(errorText(res.error, res.status));
       setBusy(false);

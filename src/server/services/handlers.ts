@@ -105,6 +105,17 @@ export function buildHandlers(deps: Partial<ApiDeps> = {}) {
   const r = <T = undefined>(spec: Parameters<typeof route<T>>[0]) => route<T>(spec, deps);
 
   return {
+    /**
+     * GET /api/commerce/status: public, answers only whether ordering is open (the same switch the commerce routes obey, so the storefront
+     * and the server cannot disagree). No reasons are given: what is missing is for administrators (Configuration), not for visitors.
+     */
+    commerceStatus: r({
+      method: "GET",
+      auth: "none",
+      commerce: "open",
+      run: async ({ config }) => jsonOk({ open: config.enabled }),
+    }),
+
     /** GET /api/cart: the caller's open cart (404 if none). */
     cartGet: r({
       method: "GET",

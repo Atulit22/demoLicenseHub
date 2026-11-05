@@ -16,7 +16,7 @@ const FEEDBACK_MS = 1600;
  * it and uses the shared basket. A reference price is shown only when the catalogue has a real one.
  */
 export function ShowcaseProductCard({ product }: { product: ProductView }) {
-  const { addItem } = useBasket();
+  const { addItem, commerceOpen } = useBasket();
   const [added, setAdded] = useState(false);
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
   useEffect(() => () => clearTimeout(timer.current), []);
@@ -26,8 +26,8 @@ export function ShowcaseProductCard({ product }: { product: ProductView }) {
   const family = product.family;
   const hasReference = !family && !!list && product.priceCents !== null && list > product.priceCents;
 
-  const add = () => {
-    addItem(product.id);
+  const add = async () => {
+    if (!(await addItem(product.id))) return;
     setAdded(true);
     clearTimeout(timer.current);
     timer.current = setTimeout(() => setAdded(false), FEEDBACK_MS);
@@ -67,11 +67,13 @@ export function ShowcaseProductCard({ product }: { product: ProductView }) {
         >
           Choose option
         </Link>
+      ) : commerceOpen === false ? (
+        <p className="relative z-10 mt-3 text-sm text-on-dark-muted">Not available to order</p>
       ) : (
       <button
         type="button"
         onClick={add}
-        disabled={!inStock}
+        disabled={!inStock || commerceOpen !== true}
         aria-label={inStock ? `Add ${product.name} to basket` : `${product.name}: ${AVAILABILITY_TEXT[product.availability.status].toLowerCase()}`}
         className="relative z-10 mt-3 inline-flex h-9 items-center gap-1.5 rounded-full bg-white px-5 text-sm font-semibold text-fg transition-colors hover:bg-slate-200 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-tb-orange disabled:cursor-not-allowed disabled:bg-white/20 disabled:text-white/50"
       >
