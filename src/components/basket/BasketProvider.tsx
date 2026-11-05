@@ -10,9 +10,10 @@ import {
   clearCartToken,
   clearServerCart,
   fetchCart,
-  fetchCommerceOpen,
+  fetchCommerceStatus,
   getCartToken,
   openCart,
+  refreshCartPrices,
   removeFromCart,
   setCartQuantity,
   setCartToken,
@@ -39,6 +40,8 @@ export interface BasketApi {
   ready: boolean;
   /** true = the server is taking orders; false = it is not (nothing can be added); null = not known yet. */
   commerceOpen: boolean | null;
+  /** Countries orders can be placed from (empty until known and while ordering is closed). */
+  countries: string[];
   lines: BasketLine<BasketProduct>[];
   itemCount: number;
   /** Excluding VAT. VAT is worked out by the server at checkout. */
@@ -52,6 +55,8 @@ export interface BasketApi {
   clearBasket(): Promise<boolean>;
   /** Reloads the server cart (after an order is placed, for example). */
   refreshCart(): Promise<void>;
+  /** The customer saw that a price moved and accepts the current prices (server mode). */
+  acceptPriceChanges(): Promise<boolean>;
   getItemQuantity(productId: string): number;
   getItemCount(): number;
   getSubtotal(): number;
@@ -71,6 +76,7 @@ export function BasketProvider({ children }: { children: ReactNode }) {
   const signedIn = customer !== null;
   const [isOpen, setOpen] = useState(false);
   const [commerceOpen, setCommerceOpen] = useState<boolean | null>(null);
+  const [countries, setCountries] = useState<string[]>([]);
   const [cart, setCart] = useState<ServerCart | null>(null);
   const [cartLoaded, setCartLoaded] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -78,7 +84,11 @@ export function BasketProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     let live = true;
-    void fetchCommerceOpen().then((open) => live && setCommerceOpen(open ?? false)); // unknown = closed: nothing is offered that may not work
+    void fetchCommerceStatus().then((status) => {
+      if (!live) return;
+      setCommerceOpen(status?.open ?? false); // unknown = closed: nothing is offered that may not work
+      setCountries(status?.countries ?? []);
+    });
     return () => {
       live = false;
     };
@@ -105,8 +115,11 @@ export function BasketProvider({ children }: { children: ReactNode }) {
 
   /** Makes sure a cart exists for this caller; an anonymous caller's new token is stored. */
   const ensureCart = useCallback(async (): Promise<boolean> => {
-    if (signedIn || getCartToken()) return true;
+    // A signed-in customer may have no open cart (their last one was turned into an order): opening is get-or-create, so always do it.
+    // An anonymous visitor who already holds a token has a cart; one without a token needs one.
+    if (!signedIn && getCartToken()) return true;
     const res = await openCart();
+    if (signedIn) return res.ok ? (setCart(res.cart), true) : apply(res);
     if (!res.ok || !res.token) return apply(res.ok ? { ok: false, status: 0, code: "unexpected_response" } : res);
     setCartToken(res.token);
     return true;
@@ -205,6 +218,7 @@ export function BasketProvider({ children }: { children: ReactNode }) {
     return serial(async () => apply(await clearServerCart()));
   }, [serverMode, serial, apply]);
   const refreshCart = useCallback(() => serial(load), [serial, load]);
+  const acceptPriceChanges = useCallback(() => (serverMode ? serial(async () => apply(await refreshCartPrices())) : Promise.resolve(true)), [serverMode, serial, apply]);
 
   const localReady = commerceOpen === false && settled;
   const ready = hydrated && (serverMode ? cartLoaded && settled : localReady);
@@ -214,6 +228,7 @@ export function BasketProvider({ children }: { children: ReactNode }) {
     () => ({
       ready,
       commerceOpen,
+      countries,
       lines: priced.lines,
       // Until the lookup finishes, count the stored units so the header badge does not flicker to 0.
       itemCount: settled ? priced.itemCount : serverMode ? serverCount : countIn(localState),
@@ -224,6 +239,7 @@ export function BasketProvider({ children }: { children: ReactNode }) {
       updateQuantity,
       clearBasket,
       refreshCart,
+      acceptPriceChanges,
       getItemQuantity: (id) => (serverMode ? (cart?.lines.find((l) => l.productId === id)?.quantity ?? 0) : quantityIn(localState, id)),
       getItemCount: () => (settled ? priced.itemCount : serverMode ? serverCount : countIn(localState)),
       getSubtotal: () => priced.subtotalCents,
@@ -231,7 +247,7 @@ export function BasketProvider({ children }: { children: ReactNode }) {
       openDrawer,
       closeDrawer,
     }),
-    [ready, commerceOpen, settled, priced, serverMode, serverCount, localState, cart, error, addItem, removeItem, updateQuantity, clearBasket, refreshCart, isOpen, openDrawer, closeDrawer],
+    [ready, commerceOpen, countries, settled, priced, serverMode, serverCount, localState, cart, error, addItem, removeItem, updateQuantity, clearBasket, refreshCart, acceptPriceChanges, isOpen, openDrawer, closeDrawer],
   );
 
   return <BasketContext.Provider value={api}>{children}</BasketContext.Provider>;

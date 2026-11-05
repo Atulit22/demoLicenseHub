@@ -662,33 +662,40 @@ model CartItem {
 // ---------- orders ----------
 
 model Order {
-  id               String             @id @default(cuid())
+  id                   String             @id @default(cuid())
   /// Human-facing number, unique. Generated server-side.
-  orderNumber      String             @unique
-  customerId       String
-  customer         Customer           @relation(fields: [customerId], references: [id])
-  status           OrderStatus        @default(pending)
-  paymentStatus    PaymentStatus      @default(unpaid)
-  fulfilmentStatus FulfilmentStatus   @default(unfulfilled)
-  currency         String             @db.Char(3)
-  subtotalCents    Int
-  discountCents    Int                @default(0)
-  taxCents         Int
-  totalCents       Int
+  orderNumber          String             @unique
+  customerId           String
+  customer             Customer           @relation(fields: [customerId], references: [id])
+  status               OrderStatus        @default(pending)
+  paymentStatus        PaymentStatus      @default(unpaid)
+  fulfilmentStatus     FulfilmentStatus   @default(unfulfilled)
+  currency             String             @db.Char(3)
+  subtotalCents        Int
+  discountCents        Int                @default(0)
+  taxCents             Int
+  totalCents           Int
   /// How tax was determined for this order ("rule:<id>" / "none"); with the rates it is the audit trail.
-  taxBasis         String
+  taxBasis             String
   /// Address copies as they were at order time. Editing the customer's address later never changes an order.
-  billingAddress   Json
-  shippingAddress  Json?
-  items            OrderItem[]
-  payments         Payment[]
-  refunds          Refund[]
-  events           OrderStatusEvent[]
+  billingAddress       Json
+  shippingAddress      Json?
+  items                OrderItem[]
+  payments             Payment[]
+  refunds              Refund[]
+  events               OrderStatusEvent[]
   /// Client-supplied key that makes "create this order" safe to repeat: the same (customer, key) is the same order.
-  idempotencyKey   String?
-  placedAt         DateTime?
-  createdAt        DateTime           @default(now())
-  updatedAt        DateTime           @updatedAt
+  idempotencyKey       String?
+  /// What the customer agreed to at checkout (null on orders placed before consent was recorded). The VERSIONS identify the exact texts
+  /// shown (src/lib/legal.ts); the timestamp is the server's clock; the address is stored only as a keyed hash, never in clear.
+  termsVersion         String?
+  termsAcceptedAt      DateTime?
+  withdrawalAckVersion String?
+  withdrawalAckAt      DateTime?
+  consentIpHash        String?
+  placedAt             DateTime?
+  createdAt            DateTime           @default(now())
+  updatedAt            DateTime           @updatedAt
 
   @@unique([customerId, idempotencyKey])
   @@index([customerId, createdAt])

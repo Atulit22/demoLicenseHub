@@ -19,7 +19,7 @@ import { decryptSecret } from "../commerce/security";
 import { seedReferenceCatalogue } from "../repositories/catalogueSeed";
 import { setLogSink } from "../logger";
 import { startTestDatabase, type TestDatabase } from "../testing/testdb";
-import { ADDRESS, createCustomer, ENABLED_ENV, NOW, SITE, TEST_KEY, testDeps } from "../testing/fixtures";
+import { ADDRESS, CONSENT, createCustomer, ENABLED_ENV, NOW, SITE, TEST_KEY, testDeps } from "../testing/fixtures";
 import { buildAuthHandlers } from "./authHandlers";
 import { buildHandlers } from "./handlers";
 
@@ -95,7 +95,7 @@ async function placeOrder(who: { as: string }, publicId: string, key: string, h 
   assert.ok([200, 201].includes((await h.cartCreate(req("POST", "/api/cart", { as: who.as, body: {} }))).status));
   const add = await h.cartItemsPost(req("POST", "/api/cart/items", { as: who.as, body: { variantId: publicId, quantity: 1 } }));
   if (![200, 201].includes(add.status)) return add;
-  return h.ordersPost(req("POST", "/api/orders", { as: who.as, body: { billingAddress: ADDRESS }, headers: idem(key) }));
+  return h.ordersPost(req("POST", "/api/orders", { as: who.as, body: { billingAddress: ADDRESS, consent: CONSENT }, headers: idem(key) }));
 }
 
 async function startPayment(who: { as: string }, orderId: string, key: string, h = shop()) {
@@ -142,7 +142,7 @@ test("promote -> own stock -> keys -> order -> pay -> signed webhook -> auto-ful
 
   // Payment through the fake provider.
   const { res, payment } = await startPayment(buyer, orderId, "pay-key-00001");
-  assert.match((await json(res)).redirectUrl as string, /^fake:\/\/checkout\//);
+  assert.ok(((await json(res)).redirectUrl as string).startsWith("https://shop.example.test/dev/fake-checkout?payment=fake_pay_"));
   assert.equal(payment.status, "pending");
 
   // The signed webhook: verified, applied, and fulfilment follows automatically (nobody calls /api/fulfilment).
@@ -234,7 +234,7 @@ test("two buyers racing for the last key: exactly one gets it, nobody is double-
     assert.ok([200, 201].includes((await h.cartCreate(req("POST", "/api/cart", { as: who.as, body: {} }))).status));
     assert.ok([200, 201].includes((await h.cartItemsPost(req("POST", "/api/cart/items", { as: who.as, body: { variantId: publicId, quantity: 1 } }))).status));
   }
-  const results = await Promise.all([a, b].map((who, i) => h.ordersPost(req("POST", "/api/orders", { as: who.as, body: { billingAddress: ADDRESS }, headers: idem(`race-key-000${i}`) }))));
+  const results = await Promise.all([a, b].map((who, i) => h.ordersPost(req("POST", "/api/orders", { as: who.as, body: { billingAddress: ADDRESS, consent: CONSENT }, headers: idem(`race-key-000${i}`) }))));
   assert.equal(results.filter((r) => r.status === 201).length, 1, "exactly one order is created");
   const loser = results.find((r) => r.status !== 201)!;
   // Depending on timing the loser is stopped by the orderability check (key already reserved: 422) or by the reservation itself (409).

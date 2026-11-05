@@ -1,0 +1,135 @@
+// Checkout client logic. No React. The server decides everything that matters (prices, tax, stock, consent validity); this file sends
+// what the customer entered, and turns the server's stable error codes and the order's states into plain-language outcomes.
+
+import { api, type ApiResult } from "@/lib/auth/client";
+import { currentConsent } from "@/lib/legal";
+
+export interface BillingAddress {
+  name: string;
+  company: string | null;
+  line1: string;
+  line2: string | null;
+  city: string;
+  region: string | null;
+  postalCode: string | null;
+  countryCode: string;
+  vatId: string | null;
+}
+
+export interface Quote {
+  currency: string;
+  subtotalCents: number;
+  taxCents: number;
+  totalCents: number;
+  lines: { productName: string; quantity: number; unitPriceCents: number; taxRateBps: number; taxCents: number; totalCents: number }[];
+}
+
+export interface OrderView {
+  id: string;
+  orderNumber: string;
+  status: string;
+  paymentStatus: string;
+  fulfilmentStatus: string;
+  currency: string;
+  subtotalCents: number;
+  taxCents: number;
+  totalCents: number;
+}
+
+export const quoteCart = (countryCode: string) => api<{ quote: Quote }>("/api/cart/quote", { method: "POST", body: { countryCode } });
+
+export const placeOrder = (address: BillingAddress, idempotencyKey: string) =>
+  api<{ order: OrderView }>("/api/orders", { method: "POST", body: { billingAddress: address, consent: currentConsent() }, headers: { "Idempotency-Key": idempotencyKey } });
+
+export const startPayment = (orderId: string, idempotencyKey: string) =>
+  api<{ payment: { id: string; status: string }; redirectUrl: string | null }>("/api/payments", { method: "POST", body: { orderId }, headers: { "Idempotency-Key": idempotencyKey } });
+
+export const getOrder = (orderId: string) => api<{ order: OrderView }>(`/api/orders/${encodeURIComponent(orderId)}`);
+
+export const restoreBasket = (orderId: string) => api<{ restored: number; cancelled: boolean }>(`/api/orders/${encodeURIComponent(orderId)}/restore-basket`, { method: "POST", body: {} });
+
+/** A fresh idempotency key: one per checkout visit, so repeating "Place order" can never make a second order. */
+export function newIdempotencyKey(): string {
+  const bytes = crypto.getRandomValues(new Uint8Array(18));
+  return `co-${Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("")}`;
+}
+
+/** The payment key is derived from the order key, so a retry of the same checkout reuses the same payment. */
+export const paymentKeyFor = (orderKey: string): string => `${orderKey}-pay`;
+
+/**
+ * Plain-language text for a failure to quote, order or pay. The codes are the server's; `message` is the server's own customer-safe
+ * sentence when it sends one (payment refusals do). Nothing here reveals internals.
+ */
+export function checkoutErrorText(code: string, status = 0, message?: string): string {
+  switch (code) {
+    case "price_changed":
+      return "A price changed since you added it to your basket. Check the updated total below and place the order again.";
+    case "insufficient_stock":
+      return "Sorry, there aren't enough licences left to complete this order. Your basket has not been charged.";
+    case "tax_unavailable":
+      return "We can't sell to the billing country you chose. Pick another country, or contact support.";
+    case "not_orderable":
+      // The order error carries the reason as JSON in its first detail: a sold-out product gets its own plain message.
+      return notOrderableReason(message) === "out_of_stock" ? "Sorry, a product in your basket just sold out. Remove it to continue. Nothing has been charged." : "One of the products in your basket can't be ordered right now. Remove it and try again.";
+    case "empty_cart":
+      return "Your basket is empty.";
+    case "currency_mismatch":
+      return "The items in your basket are priced in different currencies. Order them separately.";
+    case "commerce_disabled":
+      return "Ordering is not open yet.";
+    case "payments_not_configured":
+      return "Payments are not available yet, so this order can't be paid. Nothing has been charged.";
+    case "payment_provider_error":
+      return "The payment service did not respond. Your order is saved; try again in a moment. Nothing has been charged.";
+    case "reservation_unavailable":
+    case "item_unavailable":
+    case "order_not_payable":
+    case "order_totals_mismatch":
+      return message ?? "This order can no longer be paid. Please return to your basket and start again.";
+    case "rate_limited":
+      return "Too many attempts. Please wait a moment and try again.";
+    case "authentication_required":
+      return "Please sign in to continue.";
+    case "invalid_request":
+      return message ?? "Some details are missing or not valid. Check the form and try again.";
+    case "network_error":
+      return "Could not reach the server. Check your connection and try again.";
+    default:
+      return status >= 500 ? "Something went wrong on our side. Try again in a moment." : "That did not work. Please try again.";
+  }
+}
+
+function notOrderableReason(detail: string | undefined): string | null {
+  try {
+    const r = (JSON.parse(detail ?? "null") as { reason?: unknown } | null)?.reason;
+    return typeof r === "string" ? r : null;
+  } catch {
+    return null;
+  }
+}
+
+// ---------- the return page: what an order's state means for the customer ----------
+
+export type ReturnOutcome =
+  | "licence_ready" //   paid and every licence assigned
+  | "preparing" //       paid, licence not assigned yet
+  | "fulfilment_problem" // paid but fulfilment failed: a person must look
+  | "payment_failed" //  failed or cancelled
+  | "waiting"; //        no payment result yet
+
+export function returnOutcome(o: Pick<OrderView, "status" | "paymentStatus" | "fulfilmentStatus">): ReturnOutcome {
+  if (o.status === "failed" || o.status === "cancelled" || o.paymentStatus === "failed") return "payment_failed";
+  if (o.paymentStatus === "paid" || o.status === "paid" || o.status === "processing" || o.status === "fulfilled" || o.status === "completed") {
+    if (o.fulfilmentStatus === "fulfilled" || o.status === "fulfilled" || o.status === "completed") return "licence_ready";
+    if (o.fulfilmentStatus === "failed") return "fulfilment_problem";
+    return "preparing";
+  }
+  return "waiting";
+}
+
+/** How long the return page keeps checking before it tells the customer it is still waiting (and that they can leave). */
+export const RETURN_POLL_MS = 2_000;
+export const RETURN_GIVE_UP_MS = 120_000;
+
+export type OrderResult = ApiResult<{ order: OrderView }>;

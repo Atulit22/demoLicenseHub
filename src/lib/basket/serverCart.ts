@@ -89,15 +89,24 @@ export const openCart = () => call("POST", "/api/cart", {});
 export const addToCart = (productId: string, quantity: number) => call("POST", "/api/cart/items", { variantId: productId, quantity });
 export const setCartQuantity = (productId: string, quantity: number) => call("PATCH", `/api/cart/items/${encodeURIComponent(productId)}`, { quantity });
 export const removeFromCart = (productId: string) => call("DELETE", `/api/cart/items/${encodeURIComponent(productId)}`);
+/** The customer accepted the current prices after a price moved. */
+export const refreshCartPrices = () => call("POST", "/api/cart/refresh", {});
 export const clearServerCart = () => call("DELETE", "/api/cart");
 
-/** Whether ordering is open. null = could not be determined (treated as closed by callers: nothing is offered that may not work). */
-export async function fetchCommerceOpen(): Promise<boolean | null> {
+export interface CommerceStatus {
+  open: boolean;
+  /** Two-letter codes of the countries orders can be placed from (those the tax rules cover). Empty while closed. */
+  countries: string[];
+}
+
+/** Whether ordering is open and where. null = could not be determined (treated as closed by callers: nothing is offered that may not work). */
+export async function fetchCommerceStatus(): Promise<CommerceStatus | null> {
   try {
     const res = await fetch("/api/commerce/status", { cache: "no-store" });
     if (!res.ok) return null;
-    const json = (await res.json()) as { open?: unknown };
-    return typeof json.open === "boolean" ? json.open : null;
+    const json = (await res.json()) as { open?: unknown; countries?: unknown };
+    if (typeof json.open !== "boolean") return null;
+    return { open: json.open, countries: Array.isArray(json.countries) ? json.countries.filter((c): c is string => typeof c === "string" && /^[A-Z]{2}$/.test(c)) : [] };
   } catch {
     return null;
   }
@@ -116,6 +125,8 @@ export function cartErrorText(code: string, status = 0): string {
       return "That quantity isn't allowed.";
     case "currency_mismatch":
       return "Your basket is in a different currency. Check out or empty it first.";
+    case "insufficient_stock":
+      return "There aren't enough licences left for that.";
     case "network_error":
       return "Could not reach the server. Check your connection and try again.";
     case "rate_limited":

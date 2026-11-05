@@ -81,5 +81,23 @@ export function checkCart(cart: Cart, lookup: (id: string) => CommerceVariant | 
   });
 }
 
+/**
+ * The customer has seen that a price moved and accepted the current one: every line that can still be ordered takes the server's price
+ * and currency NOW (a new snapshot). A line that can no longer be ordered is left exactly as it is (checkout will say so); this never
+ * removes anything and never accepts a price from the caller.
+ */
+export function refreshPrices(cart: Cart, lookup: (id: string) => CommerceVariant | null, commerceEnabled: boolean, now: Date): Cart {
+  const sameCurrency = (c: Currency) => cart.items.every((i) => i.currency === c) || cart.items.length === 1;
+  const items = cart.items.map((item): CartItem => {
+    const variant = lookup(item.variantId);
+    if (!variant) return item;
+    const o = orderability(variant, commerceEnabled);
+    if (!o.orderable || !sameCurrency(o.currency) || (o.unitPriceCents === item.unitPriceCents && o.currency === item.currency)) return item;
+    return { ...item, unitPriceCents: o.unitPriceCents, currency: o.currency, priceSnapshotAt: now };
+  });
+  const currency = items.length ? (items.every((i) => i.currency === items[0].currency) ? items[0].currency : cart.currency) : cart.currency;
+  return { ...cart, currency, items };
+}
+
 /** Net sum of the snapshot prices. Informational: an order is always priced from the server's current prices. */
 export const cartSubtotal = (cart: Cart): number => cart.items.reduce((sum, i) => sum + i.unitPriceCents * i.quantity, 0);

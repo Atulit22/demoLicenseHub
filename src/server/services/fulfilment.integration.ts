@@ -14,7 +14,7 @@ import { inventoryOverview } from "../repositories/adminCommerce";
 import { fulfilOrder, releaseExpiredReservations } from "../repositories/licences";
 import { setLogSink } from "../logger";
 import { startTestDatabase, type TestDatabase } from "../testing/testdb";
-import { ADDRESS, createCustomer, createVariant, ENABLED_ENV, NOW, SITE, testDeps } from "../testing/fixtures";
+import { ADDRESS, CONSENT, createCustomer, createVariant, ENABLED_ENV, NOW, SITE, testDeps } from "../testing/fixtures";
 import { buildHandlers } from "./handlers";
 
 const fake = createFakePaymentProvider({ webhookSecret: ENABLED_ENV.PAYMENT_WEBHOOK_SECRET });
@@ -69,7 +69,7 @@ async function placeOrder(who: { as: string }, lines: [string, number][], key: s
     const add = await h.cartItemsPost(req("POST", "/api/cart/items", { as: who.as, body: { variantId, quantity } }));
     if (![200, 201].includes(add.status)) return add;
   }
-  return h.ordersPost(req("POST", "/api/orders", { as: who.as, body: { billingAddress: ADDRESS }, headers: { "idempotency-key": key } }));
+  return h.ordersPost(req("POST", "/api/orders", { as: who.as, body: { billingAddress: ADDRESS, consent: CONSENT }, headers: { "idempotency-key": key } }));
 }
 
 async function pay(who: { as: string }, orderId: string, key: string) {

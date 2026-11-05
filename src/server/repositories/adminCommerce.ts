@@ -223,6 +223,8 @@ export interface OrderDetail {
   shippingAddress: unknown;
   placedAt: Date | null;
   createdAt: Date;
+  /** What the customer agreed to at checkout; null for an order placed before consent was recorded. The address is never returned, only whether one was recorded. */
+  consent: { termsVersion: string | null; termsAcceptedAt: Date | null; withdrawalAckVersion: string | null; withdrawalAckAt: Date | null; ipRecorded: boolean } | null;
   items: { id: string; productName: string; variantLabel: string | null; publisherName: string; sku: string | null; productSnapshot: unknown; quantity: number; unitPriceCents: number; taxRateBps: number; taxCents: number; totalCents: number; licencesAssigned: number; licences: { assigned: number; delivered: number; revoked: number } }[];
   events: { fromStatus: string | null; toStatus: string; actor: string; reason: string | null; createdAt: Date }[];
   payments: { id: string; provider: string; providerPaymentId: string | null; amountCents: number; currency: string; status: string; failureCode: string | null; createdAt: Date }[];
@@ -239,6 +241,7 @@ export async function getOrderDetail(db: Db, id: string): Promise<OrderDetail | 
     select: {
       ...orderSelect,
       customer: { select: { id: true, email: true, name: true } },
+      termsVersion: true, termsAcceptedAt: true, withdrawalAckVersion: true, withdrawalAckAt: true, consentIpHash: true,
       items: { select: { ...orderSelect.items.select, _count: { select: { assignments: true } } }, orderBy: { id: "asc" } },
       payments: { select: { id: true, provider: true, providerPaymentId: true, amountCents: true, currency: true, status: true, failureCode: true, createdAt: true }, orderBy: { createdAt: "asc" }, take: 50 },
     },
@@ -256,6 +259,7 @@ export async function getOrderDetail(db: Db, id: string): Promise<OrderDetail | 
     id: row.id, orderNumber: row.orderNumber, customer: row.customer, status: row.status, paymentStatus: row.paymentStatus, fulfilmentStatus: row.fulfilmentStatus, currency: row.currency,
     subtotalCents: row.subtotalCents, discountCents: row.discountCents, taxCents: row.taxCents, totalCents: row.totalCents, taxBasis: row.taxBasis,
     billingAddress: row.billingAddress, shippingAddress: row.shippingAddress, placedAt: row.placedAt, createdAt: row.createdAt,
+    consent: row.termsVersion || row.withdrawalAckVersion ? { termsVersion: row.termsVersion, termsAcceptedAt: row.termsAcceptedAt, withdrawalAckVersion: row.withdrawalAckVersion, withdrawalAckAt: row.withdrawalAckAt, ipRecorded: row.consentIpHash !== null } : null,
     items: row.items.map((i) => ({ id: i.id, productName: i.productName, variantLabel: i.variantLabel, publisherName: i.publisherName, sku: i.sku, productSnapshot: i.productSnapshot, quantity: i.quantity, unitPriceCents: i.unitPriceCents, taxRateBps: i.taxRateBps, taxCents: i.taxCents, totalCents: i.totalCents, licencesAssigned: i._count.assignments, licences: licenceState(i.id) })),
     events: row.events, payments: row.payments,
     refunds: refunds.map((r) => ({ id: r.id, paymentId: r.paymentId, orderItemId: r.orderItemId, amountCents: r.amountCents, currency: r.currency, reason: r.reason, status: r.status, actor: r.actor, providerRefundId: r.providerRefundId, failureCode: r.failureCode, attempts: r.attempts, createdAt: r.createdAt, completedAt: r.completedAt })),

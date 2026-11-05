@@ -7,7 +7,7 @@ import { createFakePaymentProvider } from "../commerce/providers/fake";
 import { setLogSink } from "../logger";
 import { inventoryViolations } from "../testing/invariants";
 import { startTestDatabase, type TestDatabase } from "../testing/testdb";
-import { ADDRESS, createCustomer, createVariant, ENABLED_ENV, SITE, testDeps } from "../testing/fixtures";
+import { ADDRESS, CONSENT, createCustomer, createVariant, ENABLED_ENV, SITE, testDeps } from "../testing/fixtures";
 import { buildHandlers } from "./handlers";
 
 const fake = createFakePaymentProvider({ webhookSecret: ENABLED_ENV.PAYMENT_WEBHOOK_SECRET });
@@ -48,7 +48,7 @@ async function placeOrder(who: { as: string }, publicId: string, quantity: numbe
   await h.cartCreate(req("POST", "/api/cart", { as: who.as, body: {} }));
   const add = await h.cartItemsPost(req("POST", "/api/cart/items", { as: who.as, body: { variantId: publicId, quantity } }));
   assert.ok([200, 201].includes(add.status));
-  const res = await h.ordersPost(req("POST", "/api/orders", { as: who.as, body: { billingAddress: ADDRESS }, headers: { "idempotency-key": key } }));
+  const res = await h.ordersPost(req("POST", "/api/orders", { as: who.as, body: { billingAddress: ADDRESS, consent: CONSENT }, headers: { "idempotency-key": key } }));
   assert.equal(res.status, 201, JSON.stringify(await json(res)));
   return (await json(res)).order.id as string;
 }

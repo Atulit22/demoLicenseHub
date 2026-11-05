@@ -20,7 +20,7 @@ import { planCatalogueSync } from "../commerce/catalogueSync";
 import { seedReferenceCatalogue } from "../repositories/catalogueSeed";
 import { setLogSink } from "../logger";
 import { startTestDatabase, type TestDatabase } from "../testing/testdb";
-import { ADDRESS, createVariant, ENABLED_ENV, NOW, realAuthDeps, SITE } from "../testing/fixtures";
+import { ADDRESS, CONSENT, createVariant, ENABLED_ENV, NOW, realAuthDeps, SITE } from "../testing/fixtures";
 import { buildAdminApi } from "../admin/api";
 import { buildAuthHandlers } from "./authHandlers";
 import { buildHandlers } from "./handlers";
@@ -223,7 +223,7 @@ test("registration works while commerce is off and does not turn commerce on", a
     [b.h.cartCreate, "POST", "/api/cart", {}],
     [b.h.cartGet, "GET", "/api/cart", undefined],
     [b.h.cartItemsPost, "POST", "/api/cart/items", { variantId: "v1", quantity: 1 }],
-    [b.h.ordersPost, "POST", "/api/orders", { billingAddress: ADDRESS }],
+    [b.h.ordersPost, "POST", "/api/orders", { billingAddress: ADDRESS, consent: CONSENT }],
     [b.h.paymentsPost, "POST", "/api/payments", { orderId: "o1" }],
   ] as const) {
     const res = await b.send(handler, method, path, { body, headers: { "idempotency-key": "idem-key-0001" } });
@@ -642,7 +642,7 @@ test("another customer's cart, orders and payments are unreachable with a real s
 
   assert.equal((await a.send(h.cartCreate, "POST", "/api/cart", { body: {} })).status, 200);
   assert.equal((await a.send(h.cartItemsPost, "POST", "/api/cart/items", { body: { variantId: v.publicId, quantity: 2 } })).status, 200);
-  const order = (await json(await a.send(h.ordersPost, "POST", "/api/orders", { body: { billingAddress: ADDRESS }, headers: { "idempotency-key": "order-key-0001" } }))).order;
+  const order = (await json(await a.send(h.ordersPost, "POST", "/api/orders", { body: { billingAddress: ADDRESS, consent: CONSENT }, headers: { "idempotency-key": "order-key-0001" } }))).order;
   assert.ok(order.id);
   const annCart = await t.db.cart.findFirstOrThrow({ where: { customer: { email: "ann@example.test" } } });
   const pay = await t.db.payment.create({ data: { orderId: order.id, provider: "fake", idempotencyKey: "pay-key-ownership", amountCents: order.totalCents, currency: "EUR" } });
@@ -1052,7 +1052,7 @@ test("GET /api/commerce/status says only whether ordering is open: closed when t
     assert.equal(res.status, 200);
     return json(res);
   };
-  assert.deepEqual(await status(ENABLED_ENV), { open: true });
-  assert.deepEqual(await status({ ...ENABLED_ENV, TAX_RULES_JSON: undefined }), { open: false }, "commerce requested but tax rules missing: not open");
-  assert.deepEqual(await status({}), { open: false });
+  assert.deepEqual(await status(ENABLED_ENV), { open: true, countries: ["XX"] });
+  assert.deepEqual(await status({ ...ENABLED_ENV, TAX_RULES_JSON: undefined }), { open: false, countries: [] }, "commerce requested but tax rules missing: not open");
+  assert.deepEqual(await status({}), { open: false, countries: [] });
 });

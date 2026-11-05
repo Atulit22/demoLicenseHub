@@ -13,6 +13,7 @@
 
 import { inTransaction, type PrismaClient } from "../db/prisma";
 import { transitionOrder, type Order } from "../commerce/order";
+import { addCartItem, getOrCreateCart } from "./carts";
 import { appendAudit, type AuditActor } from "./adminAudit";
 import { lockOrder, orderSelect, persistOrderChange, toDomainOrder } from "./orders";
 
@@ -52,4 +53,40 @@ export function cancelOrder(client: PrismaClient, input: { orderId: string; acto
     }
     return { ok: true, order: after, already: false };
   });
+}
+
+// ---------- put an unpaid order's items back in the basket ----------
+
+export type RestoreOutcome =
+  | { ok: true; restored: number; cancelled: boolean }
+  | { ok: false; code: "not_found" }
+  | { ok: false; code: "order_paid" };
+
+/**
+ * The customer left the payment page (or the payment failed) and wants their basket back. The order's items go back into the customer's
+ * cart. Only a line the cart does not already hold is added, so repeating the call never doubles a quantity. An order nothing has been
+ * paid for and no payment was started on is cancelled at the same time, which returns its held keys to stock straight away; an order
+ * with a payment in flight is left alone (it settles or expires on its own), but its items still come back. A paid order is refused.
+ */
+export async function restoreBasketFromOrder(client: PrismaClient, input: { customerId: string; orderId: string; commerceEnabled: boolean; now: Date }): Promise<RestoreOutcome> {
+  const order = await client.order.findFirst({ where: { id: input.orderId, customerId: input.customerId }, select: { id: true, status: true, paymentStatus: true, items: { select: { quantity: true, variant: { select: { catalogueProductId: true } } } } } });
+  if (!order) return { ok: false, code: "not_found" };
+  if (order.paymentStatus === "paid" || order.paymentStatus === "refunded" || order.paymentStatus === "partially_refunded" || order.status === "paid" || order.status === "processing" || order.status === "fulfilled" || order.status === "completed") return { ok: false, code: "order_paid" };
+
+  let cancelled = false;
+  if (order.status === "pending") {
+    const out = await cancelOrder(client, { orderId: order.id, actor: { kind: "customer", customerId: input.customerId }, reason: "returned to basket", now: input.now });
+    cancelled = out.ok;
+  }
+  const owner = { customerId: input.customerId };
+  const have = new Set((await client.cart.findFirst({ where: { customerId: input.customerId, status: "open" }, select: { items: { select: { variant: { select: { catalogueProductId: true } } } } } }))?.items.map((i) => i.variant.catalogueProductId) ?? []);
+  let restored = 0;
+  if (order.items.length > 0) await getOrCreateCart(client, owner, input.now); // addCartItem needs an open cart
+  for (const item of order.items) {
+    const id = item.variant?.catalogueProductId;
+    if (!id || have.has(id)) continue;
+    const r = await addCartItem(client, owner, id, item.quantity, { commerceEnabled: input.commerceEnabled, now: input.now });
+    if (r.ok) restored++; // a product that can no longer be ordered is simply not carried back
+  }
+  return { ok: true, restored, cancelled };
 }

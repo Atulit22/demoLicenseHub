@@ -1,0 +1,296 @@
+"use client";
+
+import Link from "next/link";
+import { useSearchParams } from "next/navigation";
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
+import { useAuth } from "@/components/auth/AuthProvider";
+import { Field, Notice } from "@/components/auth/fields";
+import { ProductVisual } from "@/components/catalogue/ProductVisual";
+import { Button, ButtonLink } from "@/components/ui/Button";
+import { api, type SavedAddress } from "@/lib/auth/client";
+import { checkoutErrorText, newIdempotencyKey, paymentKeyFor, placeOrder, quoteCart, restoreBasket, startPayment, type BillingAddress, type Quote } from "@/lib/checkout/checkout";
+import { LEGAL } from "@/lib/legal";
+import { formatPrice } from "@/lib/format";
+import { useBasket } from "./BasketProvider";
+
+const selectClass = "h-10 w-full rounded-store-sm border border-line-strong bg-surface px-3 text-sm text-fg focus-visible:border-primary focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-primary/40";
+
+const countryName = (code: string): string => {
+  try {
+    return new Intl.DisplayNames(["en"], { type: "region" }).of(code) ?? code;
+  } catch {
+    return code;
+  }
+};
+
+const EMPTY: BillingAddress = { name: "", company: null, line1: "", line2: null, city: "", region: null, postalCode: null, countryCode: "", vatId: null };
+
+/**
+ * The checkout: sign in, billing address, tax preview, consent, place the order, pay. The server owns every figure; the totals shown
+ * here come from POST /api/cart/quote, and the order recomputes them when it is placed. Placing an order is idempotent: one key per
+ * visit, a disabled button while it runs, and a server that returns the same order for the same key.
+ */
+export function CheckoutFlow() {
+  const { ready, commerceOpen, countries, lines, itemCount, error: basketError, refreshCart, acceptPriceChanges, openDrawer } = useBasket();
+  const { status: authStatus, customer } = useAuth();
+  const search = useSearchParams();
+  const cancelledOrder = search.get("cancelled");
+
+  const [address, setAddress] = useState<BillingAddress>(EMPTY);
+  const [saved, setSaved] = useState<SavedAddress[]>([]);
+  const [quote, setQuote] = useState<Quote | null>(null);
+  const [quoteError, setQuoteError] = useState<string | null>(null);
+  // A price moved since the customer added the item: they must accept the current price before they can pay.
+  const [priceChanged, setPriceChanged] = useState(false);
+  const [terms, setTerms] = useState(false);
+  const [withdrawal, setWithdrawal] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [redirecting, setRedirecting] = useState(false);
+  const [errors, setErrors] = useState<string[]>([]);
+  const [restored, setRestored] = useState<"working" | "done" | "none" | null>(cancelledOrder ? "working" : null);
+  const orderKey = useRef<string>("");
+  // Synchronous re-entry guard: state updates are batched, so three quick clicks would otherwise all pass the `busy` check.
+  const submitting = useRef(false);
+  orderKey.current ||= typeof window === "undefined" ? "" : newIdempotencyKey();
+
+  // The customer came back from the payment page without paying: their basket is put back (once).
+  const restoreStarted = useRef(false);
+  useEffect(() => {
+    if (!cancelledOrder || authStatus !== "ready" || !customer || commerceOpen !== true || restoreStarted.current) return;
+    restoreStarted.current = true;
+    void restoreBasket(cancelledOrder).then(async (res) => {
+      await refreshCart();
+      setRestored(res.ok && res.data.restored > 0 ? "done" : "none");
+    });
+  }, [cancelledOrder, authStatus, customer, commerceOpen, refreshCart]);
+
+  // Saved billing addresses (prefill the form with the default one).
+  useEffect(() => {
+    if (!customer) return;
+    let live = true;
+    void api<{ addresses: SavedAddress[] }>("/api/customer/addresses").then((res) => {
+      if (!live || !res.ok) return;
+      const billing = res.data.addresses.filter((a) => a.kind === "billing");
+      setSaved(billing);
+      const pick = billing.find((a) => a.isDefault) ?? billing[0];
+      if (pick) setAddress((cur) => (cur.line1 ? cur : toBilling(pick)));
+      else setAddress((cur) => (cur.name ? cur : { ...cur, name: customer.name ?? "" }));
+    });
+    return () => {
+      live = false;
+    };
+  }, [customer]);
+
+  // Tax preview whenever the billing country (or the basket) changes.
+  const cartKey = useMemo(() => lines.map((l) => `${l.product.id}:${l.quantity}:${l.product.priceCents}`).join("|"), [lines]);
+  const country = address.countryCode;
+  useEffect(() => {
+    if (!customer || commerceOpen !== true || lines.length === 0 || !country) return;
+    let live = true;
+    void quoteCart(country).then((res) => {
+      if (!live) return;
+      if (res.ok) {
+        setQuote(res.data.quote);
+        setQuoteError(null);
+        setPriceChanged(false);
+      } else {
+        setQuote(null);
+        setPriceChanged(res.error.code === "price_changed");
+        setQuoteError(checkoutErrorText(res.error.code, res.status, res.error.details?.[0]));
+      }
+    });
+    return () => {
+      live = false;
+    };
+    // cartKey stands in for `lines`: the quote is re-fetched when what is in the basket changes, not on every render
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [customer, commerceOpen, country, cartKey]);
+
+  const set = (k: keyof BillingAddress) => (e: { target: { value: string } }) => setAddress((a) => ({ ...a, [k]: k === "company" || k === "line2" || k === "region" || k === "postalCode" || k === "vatId" ? e.target.value || null : e.target.value }));
+
+  const canPlace = Boolean(quote) && terms && withdrawal && !busy && !redirecting && address.name.trim() !== "" && address.line1.trim() !== "" && address.city.trim() !== "" && Boolean(country);
+
+  const submit = useCallback(
+    async (e: FormEvent) => {
+      e.preventDefault();
+      if (!canPlace || submitting.current) return;
+      submitting.current = true;
+      setBusy(true);
+      setErrors([]);
+      const order = await placeOrder({ ...address, vatId: null }, orderKey.current);
+      if (!order.ok) {
+        submitting.current = false;
+        setBusy(false);
+        setErrors([checkoutErrorText(order.error.code, order.status, order.error.details?.[0])]);
+        if (order.error.code === "price_changed") {
+          setQuote(null);
+          setPriceChanged(true); // the customer must accept the new price (button below) before they can place the order
+        } else if (order.error.code === "insufficient_stock" || order.error.code === "not_orderable") await refreshCart();
+        return;
+      }
+      const pay = await startPayment(order.data.order.id, paymentKeyFor(orderKey.current));
+      if (!pay.ok) {
+        submitting.current = false;
+        setBusy(false);
+        setErrors([checkoutErrorText(pay.error.code, pay.status, pay.error.message)]);
+        return;
+      }
+      setRedirecting(true); // keep the page from showing an "empty basket" while the browser leaves
+      window.location.assign(pay.data.redirectUrl ?? `/checkout/return?order=${encodeURIComponent(order.data.order.id)}`);
+    },
+    [address, canPlace, refreshCart],
+  );
+
+  // ---------- states before the form ----------
+
+  if (commerceOpen === false) {
+    return (
+      <div className="rounded-store border border-line bg-surface px-6 py-10 text-center">
+        <p className="font-medium">Online ordering is not open yet</p>
+        <p className="mt-1 text-sm text-fg-muted">Nothing can be ordered or charged right now.</p>
+        <ButtonLink href="/products" className="mt-5">Browse software</ButtonLink>
+      </div>
+    );
+  }
+  if (!ready || authStatus !== "ready" || restored === "working") return <div className="h-64 rounded-store bg-surface-muted" aria-hidden />;
+  if (redirecting) return <p role="status" className="rounded-store border border-line bg-surface px-6 py-10 text-center font-medium">Taking you to the payment page…</p>;
+
+  const cancelNotice =
+    cancelledOrder && restored ? (
+      <Notice kind="info">{restored === "done" ? "Payment was cancelled and nothing was charged. Your basket is back as you left it." : "Payment was cancelled and nothing was charged."}</Notice>
+    ) : null;
+
+  if (lines.length === 0) {
+    return (
+      <div className="space-y-4">
+        {cancelNotice}
+        <div className="rounded-store border border-dashed border-line-strong bg-surface px-6 py-12 text-center">
+          <p className="font-medium">Your basket is empty</p>
+          <p className="mt-1 text-sm text-fg-muted">Add software licences from the catalogue to check out.</p>
+          <ButtonLink href="/products" className="mt-5">Browse software</ButtonLink>
+        </div>
+      </div>
+    );
+  }
+
+  if (!customer) {
+    return (
+      <div className="space-y-4">
+        {cancelNotice}
+        <Summary lines={lines} itemCount={itemCount} onEdit={openDrawer} quote={null} />
+        <section aria-labelledby="signin-gate" className="rounded-store border border-line bg-surface px-5 py-6">
+          <h2 id="signin-gate" className="text-lg font-semibold tracking-tight">Sign in to check out</h2>
+          <p className="mt-1 text-sm text-fg-muted">Your licence keys are delivered to your account, so you need one to order. Your basket comes with you.</p>
+          <div className="mt-4 flex flex-wrap gap-3">
+            <ButtonLink href="/login?next=/checkout">Sign in</ButtonLink>
+            <ButtonLink href="/register?next=/checkout" variant="outline">Create an account</ButtonLink>
+          </div>
+        </section>
+      </div>
+    );
+  }
+
+  return (
+    <form onSubmit={submit} className="space-y-6" noValidate={false}>
+      {cancelNotice}
+      {basketError && <Notice kind="error">{basketError}</Notice>}
+      <Summary lines={lines} itemCount={itemCount} onEdit={openDrawer} quote={quote} />
+
+      <section aria-labelledby="billing" className="rounded-store border border-line bg-surface px-5 py-5">
+        <h2 id="billing" className="text-lg font-semibold tracking-tight">Billing details</h2>
+        {saved.length > 1 && (
+          <div className="mt-3">
+            <label htmlFor="saved-address" className="mb-1 block text-sm font-medium">Saved addresses</label>
+            <select id="saved-address" className={selectClass} value="" onChange={(e) => { const a = saved.find((s) => s.id === e.target.value); if (a) setAddress(toBilling(a)); }}>
+              <option value="">Use a saved address…</option>
+              {saved.map((a) => <option key={a.id} value={a.id}>{a.name}, {a.line1}, {a.city}</option>)}
+            </select>
+          </div>
+        )}
+        <div className="mt-4 grid gap-4 sm:grid-cols-2">
+          <Field label="Full name" name="name" autoComplete="name" required maxLength={200} value={address.name} onChange={set("name")} className="sm:col-span-2" />
+          <Field label="Company (optional)" name="company" autoComplete="organization" maxLength={200} value={address.company ?? ""} onChange={set("company")} className="sm:col-span-2" />
+          <Field label="Address" name="line1" autoComplete="address-line1" required maxLength={200} value={address.line1} onChange={set("line1")} className="sm:col-span-2" />
+          <Field label="Address line 2 (optional)" name="line2" autoComplete="address-line2" maxLength={200} value={address.line2 ?? ""} onChange={set("line2")} className="sm:col-span-2" />
+          <Field label="City" name="city" autoComplete="address-level2" required maxLength={120} value={address.city} onChange={set("city")} />
+          <Field label="Postal code (optional)" name="postalCode" autoComplete="postal-code" maxLength={20} value={address.postalCode ?? ""} onChange={set("postalCode")} />
+          <Field label="Region (optional)" name="region" autoComplete="address-level1" maxLength={120} value={address.region ?? ""} onChange={set("region")} />
+          <div>
+            <label htmlFor="country" className="mb-1 block text-sm font-medium">Country</label>
+            <select id="country" name="countryCode" required className={selectClass} value={country} onChange={set("countryCode")}>
+              <option value="">Select a country…</option>
+              {countries.map((c) => <option key={c} value={c}>{countryName(c)} ({c})</option>)}
+            </select>
+          </div>
+        </div>
+        {quoteError && <div className="mt-4"><Notice kind="error">{quoteError}</Notice></div>}
+        <p className="mt-3 text-xs text-fg-subtle">Saved addresses are managed in <Link href="/account/addresses" className="underline">your account</Link>.</p>
+      </section>
+
+      <section aria-labelledby="consent" className="space-y-3 rounded-store border border-line bg-surface px-5 py-5">
+        <h2 id="consent" className="text-lg font-semibold tracking-tight">Before you pay</h2>
+        <p className="rounded-store-sm bg-surface-muted px-3 py-2 text-sm text-fg-muted">{LEGAL.withdrawalNotice}</p>
+        <label className="flex items-start gap-3 text-sm">
+          <input type="checkbox" checked={terms} onChange={(e) => setTerms(e.target.checked)} className="mt-0.5 size-4" />
+          <span>{LEGAL.termsLabel} <Link href="/terms" className="underline" target="_blank">Terms of Sale</Link></span>
+        </label>
+        <label className="flex items-start gap-3 text-sm">
+          <input type="checkbox" checked={withdrawal} onChange={(e) => setWithdrawal(e.target.checked)} className="mt-0.5 size-4" />
+          <span>{LEGAL.withdrawalLabel}</span>
+        </label>
+      </section>
+
+      {priceChanged && (
+        <div className="flex flex-wrap items-center gap-3 rounded-store-sm border border-warning/40 bg-surface px-3 py-2 text-sm">
+          <span>A price in your basket changed.</span>
+          <Button type="button" variant="outline" onClick={() => { setErrors([]); void acceptPriceChanges(); }}>Update my basket to the current prices</Button>
+        </div>
+      )}
+      {errors.length > 0 && <Notice kind="error">{errors.join(" ")}</Notice>}
+      <div className="space-y-2">
+        <Button type="submit" size="lg" disabled={!canPlace} className="w-full" aria-busy={busy}>
+          {busy ? "Placing your order…" : quote ? `Place order and pay ${formatPrice(quote.totalCents)}` : "Place order and pay"}
+        </Button>
+        {!quote && <p className="text-xs text-fg-subtle">Choose your billing country to see the total including tax.</p>}
+        <p className="text-xs text-fg-subtle">You will be taken to the payment page. Nothing is charged until you pay there.</p>
+      </div>
+    </form>
+  );
+}
+
+function toBilling(a: SavedAddress): BillingAddress {
+  return { name: a.name, company: a.company, line1: a.line1, line2: a.line2, city: a.city, region: a.region, postalCode: a.postalCode, countryCode: a.countryCode, vatId: null };
+}
+
+function Summary({ lines, itemCount, onEdit, quote }: { lines: ReturnType<typeof useBasket>["lines"]; itemCount: number; onEdit: () => void; quote: Quote | null }) {
+  const subtotal = lines.reduce((s, l) => s + l.lineTotalCents, 0);
+  return (
+    <section aria-labelledby="order-summary" className="rounded-store border border-line bg-surface">
+      <div className="flex items-center justify-between gap-4 border-b border-line px-5 py-4">
+        <h2 id="order-summary" className="text-lg font-semibold tracking-tight">
+          Order summary <span className="text-sm font-normal text-fg-muted">· {itemCount} {itemCount === 1 ? "item" : "items"}</span>
+        </h2>
+        <button type="button" onClick={onEdit} className="text-sm text-fg-muted underline hover:text-fg">Edit basket</button>
+      </div>
+      <ul className="divide-y divide-line px-5">
+        {lines.map(({ product, quantity, lineTotalCents }) => (
+          <li key={product.id} className="flex items-center gap-4 py-4">
+            <ProductVisual category={product.category} className="size-14 shrink-0 rounded-store-sm border border-line" />
+            <div className="min-w-0 flex-1">
+              <p className="font-mono text-[11px] uppercase tracking-[0.08em] text-fg-subtle">{product.publisher}</p>
+              <Link href={`/products/${product.slug}`} className="block break-words text-sm font-semibold hover:text-primary hover:underline">{product.name}</Link>
+              <p className="font-mono text-xs text-fg-subtle">{quantity} × {formatPrice(product.priceCents)} · excl. tax</p>
+            </div>
+            <p className="shrink-0 font-mono text-sm tabular-nums">{formatPrice(lineTotalCents)}</p>
+          </li>
+        ))}
+      </ul>
+      <dl className="space-y-1 border-t border-line bg-surface-muted px-5 py-4 text-sm">
+        <div className="flex justify-between"><dt>Subtotal</dt><dd className="font-mono tabular-nums">{formatPrice(quote ? quote.subtotalCents : subtotal)}</dd></div>
+        <div className="flex justify-between"><dt>Tax</dt><dd className="font-mono tabular-nums">{quote ? formatPrice(quote.taxCents) : "Calculated once you choose a country"}</dd></div>
+        <div className="flex justify-between border-t border-line pt-2 text-base font-semibold"><dt>Total</dt><dd className="font-mono tabular-nums">{quote ? formatPrice(quote.totalCents) : "—"}</dd></div>
+      </dl>
+    </section>
+  );
+}
+

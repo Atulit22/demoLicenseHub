@@ -13,7 +13,7 @@ import { stockLicenceKey } from "../repositories/licences";
 import { seedReferenceCatalogue } from "../repositories/catalogueSeed";
 import { setLogSink } from "../logger";
 import { startTestDatabase, type TestDatabase } from "../testing/testdb";
-import { ADDRESS, createCustomer, createVariant, ENABLED_ENV, NOW, SITE, TEST_KEY, testDeps } from "../testing/fixtures";
+import { ADDRESS, CONSENT, createCustomer, createVariant, ENABLED_ENV, NOW, SITE, TEST_KEY, testDeps } from "../testing/fixtures";
 import { buildHandlers } from "./handlers";
 
 let t: TestDatabase;
@@ -59,7 +59,7 @@ test("with the switch OFF every commerce endpoint refuses and the database is ne
     h.cartCreate(req("POST", "/api/cart", { as, body: {} })),
     h.cartItemsPost(req("POST", "/api/cart/items", { as, body: { variantId: v.publicId, quantity: 1 } })),
     h.cartCheck(req("GET", "/api/cart/check", { as })),
-    h.ordersPost(req("POST", "/api/orders", { as, body: { billingAddress: ADDRESS }, headers: idem("idem-key-0001") })),
+    h.ordersPost(req("POST", "/api/orders", { as, body: { billingAddress: ADDRESS, consent: CONSENT }, headers: idem("idem-key-0001") })),
     h.ordersGet(req("GET", "/api/orders", { as })),
     h.paymentsPost(req("POST", "/api/payments", { as, body: { orderId: "o1" }, headers: idem("idem-key-0001") })),
     h.customersPost(req("POST", "/api/customers", { as: "admin:root", body: { email: "x@example.test" } })),
@@ -122,16 +122,16 @@ test("end to end: cart -> check -> order -> (no provider: refused) -> payment ->
   await t.sql(`UPDATE "VariantPrice" SET "sellingPriceCents"=11000`);
   const stale = await json(await h.cartCheck(req("GET", "/api/cart/check", { as })));
   assert.deepEqual([stale.ready, stale.lines[0].status, stale.lines[0].snapshotCents, stale.lines[0].currentCents], [false, "price_changed", 10_000, 11_000]);
-  const blocked = await h.ordersPost(req("POST", "/api/orders", { as, body: { billingAddress: ADDRESS }, headers: idem("order-key-0001") }));
+  const blocked = await h.ordersPost(req("POST", "/api/orders", { as, body: { billingAddress: ADDRESS, consent: CONSENT }, headers: idem("order-key-0001") }));
   assert.deepEqual([blocked.status, (await json(blocked)).error.code], [409, "price_changed"]);
   assert.equal(await t.db.order.count(), 0);
   await t.sql(`UPDATE "VariantPrice" SET "sellingPriceCents"=10000`);
 
-  const created = await h.ordersPost(req("POST", "/api/orders", { as, body: { billingAddress: ADDRESS }, headers: idem("order-key-0001") }));
+  const created = await h.ordersPost(req("POST", "/api/orders", { as, body: { billingAddress: ADDRESS, consent: CONSENT }, headers: idem("order-key-0001") }));
   assert.equal(created.status, 201);
   const order = (await json(created)).order;
   assert.deepEqual([order.subtotalCents, order.taxCents, order.totalCents, order.status], [20_000, 5_000, 25_000, "pending"]);
-  const replay = await h.ordersPost(req("POST", "/api/orders", { as, body: { billingAddress: ADDRESS }, headers: idem("order-key-0001") }));
+  const replay = await h.ordersPost(req("POST", "/api/orders", { as, body: { billingAddress: ADDRESS, consent: CONSENT }, headers: idem("order-key-0001") }));
   assert.deepEqual([replay.status, (await json(replay)).order.id], [200, order.id]);
   assert.equal(await t.db.order.count(), 1);
   assert.equal((await json(await h.orderGet(req("GET", `/api/orders/${order.id}`, { as }), ctx({ id: order.id })))).order.items[0].productName, "E2E Product");
@@ -192,7 +192,7 @@ test("a malicious client cannot set price, total, tax, currency, payment status,
   };
   for (const field of ["price", "unitPriceCents", "total", "totalCents", "tax", "taxCents", "currency", "status", "paymentStatus", "fulfilmentStatus", "discount"]) {
     await forbidden(await h.cartItemsPost(req("POST", "/api/cart/items", { as, body: { variantId: v.publicId, quantity: 1, [field]: 1 } })), field);
-    await forbidden(await h.ordersPost(req("POST", "/api/orders", { as, body: { billingAddress: ADDRESS, [field]: 1 }, headers: idem("sec-key-00001") })), field);
+    await forbidden(await h.ordersPost(req("POST", "/api/orders", { as, body: { billingAddress: ADDRESS, consent: CONSENT, [field]: 1 }, headers: idem("sec-key-00001") })), field);
     await forbidden(await h.paymentsPost(req("POST", "/api/payments", { as, body: { orderId: "o1", [field]: 1 }, headers: idem("sec-key-00001") })), field);
   }
   await forbidden(await h.cartItemPatch(req("PATCH", `/api/cart/items/${v.publicId}`, { as, body: { quantity: 1, price: 1 } }), ctx({ productId: v.publicId })), "price");
@@ -213,7 +213,7 @@ test("customers cannot reach each other's carts, orders or payments", async () =
   const bob = await shopper();
   await h.cartCreate(req("POST", "/api/cart", { as: alice.as, body: {} }));
   await h.cartItemsPost(req("POST", "/api/cart/items", { as: alice.as, body: { variantId: v.publicId, quantity: 1 } }));
-  const order = (await json(await h.ordersPost(req("POST", "/api/orders", { as: alice.as, body: { billingAddress: ADDRESS }, headers: idem("alice-order-key") })))).order;
+  const order = (await json(await h.ordersPost(req("POST", "/api/orders", { as: alice.as, body: { billingAddress: ADDRESS, consent: CONSENT }, headers: idem("alice-order-key") })))).order;
   const pay = await json(await h.paymentsPost(req("POST", "/api/payments", { as: alice.as, body: { orderId: order.id }, headers: idem("alice-pay-key-1") })));
 
   assert.equal((await h.cartGet(req("GET", "/api/cart", { as: bob.as }))).status, 404); // Bob has no cart; he does not see Alice's
@@ -240,7 +240,7 @@ test("anonymous carts belong to the holder of the token; the token is returned o
   assert.equal((await h.cartGet(withToken("/api/cart", "GET", undefined, "x".repeat(30)))).status, 404); // wrong token
   assert.equal((await h.cartGet(req("GET", "/api/cart"))).status, 401); // no token
   assert.equal((await h.cartGet(withToken("/api/cart", "GET", undefined, "short"))).status, 401); // malformed token
-  assert.equal((await h.ordersPost(withToken("/api/orders", "POST", { billingAddress: ADDRESS }))).status, 401); // a cart token is not a customer session
+  assert.equal((await h.ordersPost(withToken("/api/orders", "POST", { billingAddress: ADDRESS, consent: CONSENT }))).status, 401); // a cart token is not a customer session
 });
 
 test("request gates still run first: wrong origin, wrong content type, bad ids, missing idempotency key, malformed bodies", async () => {
@@ -251,9 +251,9 @@ test("request gates still run first: wrong origin, wrong content type, bad ids, 
   assert.equal((await h.cartItemsPost(req("POST", "/api/cart/items", { as, origin: null, body: { variantId: v.publicId } }))).status, 403);
   assert.equal((await h.cartItemsPost(new Request(`${SITE}/api/cart/items`, { method: "POST", headers: { origin: SITE, "x-test-session": as, "content-type": "text/plain" }, body: "x" }))).status, 400);
   assert.equal((await h.cartItemsPost(req("POST", "/api/cart/items", { as, body: { variantId: "../../etc/passwd" } }))).status, 400);
-  assert.equal((await h.ordersPost(req("POST", "/api/orders", { as, body: { billingAddress: ADDRESS } }))).status, 400); // no Idempotency-Key
-  assert.equal((await h.ordersPost(req("POST", "/api/orders", { as, body: { billingAddress: ADDRESS }, headers: idem("short") }))).status, 400);
-  assert.equal((await h.ordersPost(req("POST", "/api/orders", { as, body: { billingAddress: { ...ADDRESS, countryCode: "xx" } }, headers: idem("valid-key-0001") }))).status, 400);
+  assert.equal((await h.ordersPost(req("POST", "/api/orders", { as, body: { billingAddress: ADDRESS, consent: CONSENT } }))).status, 400); // no Idempotency-Key
+  assert.equal((await h.ordersPost(req("POST", "/api/orders", { as, body: { billingAddress: ADDRESS, consent: CONSENT }, headers: idem("short") }))).status, 400);
+  assert.equal((await h.ordersPost(req("POST", "/api/orders", { as, body: { billingAddress: { ...ADDRESS, countryCode: "xx" }, consent: CONSENT }, headers: idem("valid-key-0001") }))).status, 400);
   assert.equal((await h.orderGet(req("GET", "/api/orders/x y", { as }), ctx({ id: "x y" }))).status, 404);
   assert.equal((await h.ordersGet(req("GET", "/api/orders?cursor=%27%3B--", { as }))).status, 400);
   assert.equal((await h.cartGet(req("POST", "/api/cart", { as }))).status, 405);
@@ -299,7 +299,7 @@ test("domain and database conflicts map to stable status codes: 404, 409, 422", 
   await h.cartCreate(req("POST", "/api/cart", { as, body: {} }));
   assert.equal((await h.cartItemsPost(req("POST", "/api/cart/items", { as, body: { variantId: "test-nothing", quantity: 1 } }))).status, 404);
   assert.equal((await h.cartItemPatch(req("PATCH", `/api/cart/items/${v.publicId}`, { as, body: { quantity: 2 } }), ctx({ productId: v.publicId }))).status, 404); // not in the cart
-  assert.equal((await h.ordersPost(req("POST", "/api/orders", { as, body: { billingAddress: ADDRESS }, headers: idem("empty-cart-key") }))).status, 422); // empty cart
+  assert.equal((await h.ordersPost(req("POST", "/api/orders", { as, body: { billingAddress: ADDRESS, consent: CONSENT }, headers: idem("empty-cart-key") }))).status, 422); // empty cart
   assert.equal((await h.cartItemsPost(req("POST", "/api/cart/items", { as, body: { variantId: v.publicId, quantity: 99 } }))).status, 200);
   assert.equal((await h.cartItemsPost(req("POST", "/api/cart/items", { as, body: { variantId: v.publicId, quantity: 1 } }))).status, 422); // 100 on one line
   const dup = await h.customersPost(req("POST", "/api/customers", { as: "admin:root", body: { email: "dup@example.test" } }));

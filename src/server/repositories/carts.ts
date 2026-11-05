@@ -10,7 +10,7 @@
 
 import { randomUUID } from "node:crypto";
 import { inTransaction, isUniqueViolation, type Db, type Prisma, type PrismaClient } from "../db/prisma";
-import { addItem, checkCart, clearCart, removeItem, setQuantity, type Cart, type CartResult, type LineCheck } from "../commerce/cart";
+import { addItem, checkCart, clearCart, refreshPrices, removeItem, setQuantity, type Cart, type CartResult, type LineCheck } from "../commerce/cart";
 import { orderability } from "../commerce/variant";
 import { DEFAULT_CURRENCY, getVariantByPublicId, getVariantsByIds, lookupFrom } from "./products";
 
@@ -150,6 +150,14 @@ export function setCartItemQuantity(client: PrismaClient, owner: CartOwner, publ
       if (!o || !o.orderable) return { ok: false, code: "not_orderable", reason: o && !o.orderable ? o.reason : "variant_not_found" } as never;
     }
     return setQuantity(cart, line.variantId, quantity);
+  });
+}
+
+/** The customer accepted the current prices: lines that can still be ordered take them (a new snapshot). One transaction under the cart lock. */
+export function refreshCartPrices(client: PrismaClient, owner: CartOwner, opts: { commerceEnabled: boolean; now: Date }): Promise<MutationResult> {
+  return mutate(client, owner, opts.now, async ({ tx, row, cart, now }) => {
+    const variants = await getVariantsByIds(tx, row.items.map((i) => i.variantId), row.items[0]?.currency ?? cart.currency ?? DEFAULT_CURRENCY, opts.now);
+    return { ok: true, cart: refreshPrices(cart, lookupFrom(variants), opts.commerceEnabled, now) } as const;
   });
 }
 

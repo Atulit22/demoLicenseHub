@@ -11,7 +11,7 @@ import { transitionStoredOrder } from "../repositories/orders";
 import { setLogSink } from "../logger";
 import { inventoryViolations } from "../testing/invariants";
 import { startTestDatabase, type TestDatabase } from "../testing/testdb";
-import { ADDRESS, createCustomer, createVariant, customerSession, ENABLED_ENV, NOW, SITE, testDeps } from "../testing/fixtures";
+import { ADDRESS, CONSENT, createCustomer, createVariant, customerSession, ENABLED_ENV, NOW, SITE, testDeps } from "../testing/fixtures";
 import { buildHandlers } from "./handlers";
 
 const fake = createFakePaymentProvider({ webhookSecret: ENABLED_ENV.PAYMENT_WEBHOOK_SECRET });
@@ -56,7 +56,7 @@ async function placeOrder(who: { as: string }, publicId: string, quantity: numbe
   await h.cartCreate(req("POST", "/api/cart", { as: who.as, body: {} }));
   const add = await h.cartItemsPost(req("POST", "/api/cart/items", { as: who.as, body: { variantId: publicId, quantity } }));
   if (![200, 201].includes(add.status)) return add;
-  return h.ordersPost(new Request(`${SITE}/api/orders`, { method: "POST", headers: { origin: SITE, "content-type": "application/json", "x-test-session": who.as, "idempotency-key": key }, body: JSON.stringify({ billingAddress: ADDRESS }) }));
+  return h.ordersPost(new Request(`${SITE}/api/orders`, { method: "POST", headers: { origin: SITE, "content-type": "application/json", "x-test-session": who.as, "idempotency-key": key }, body: JSON.stringify({ billingAddress: ADDRESS, consent: CONSENT }) }));
 }
 async function startPay(who: { as: string }, orderId: string, key: string) {
   const res = await shop().paymentsPost(new Request(`${SITE}/api/payments`, { method: "POST", headers: { origin: SITE, "content-type": "application/json", "x-test-session": who.as, "idempotency-key": key }, body: JSON.stringify({ orderId }) }));

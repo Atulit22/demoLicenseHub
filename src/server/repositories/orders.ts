@@ -120,6 +120,8 @@ export interface CreateOrderRequest {
   shippingAddress?: AddressInput | null;
   taxConfig: TaxConfig;
   commerceEnabled: boolean;
+  /** What the customer agreed to (already validated against the current legal versions). Recorded with the order. */
+  consent?: { termsVersion: string; withdrawalVersion: string; ipHash: string | null };
   now: Date;
 }
 
@@ -167,6 +169,7 @@ export async function createOrderFromCart(client: PrismaClient, req: CreateOrder
             billingAddress: o.billingAddress as unknown as Prisma.InputJsonValue,
             shippingAddress: o.shippingAddress ? (o.shippingAddress as unknown as Prisma.InputJsonValue) : undefined,
             idempotencyKey: req.idempotencyKey,
+            ...(req.consent ? { termsVersion: req.consent.termsVersion, termsAcceptedAt: req.now, withdrawalAckVersion: req.consent.withdrawalVersion, withdrawalAckAt: req.now, consentIpHash: req.consent.ipHash } : {}),
             items: { create: o.items.map((l) => ({ id: l.id, variantId: l.variantId, productName: l.productName, variantLabel: l.variantLabel, publisherName: l.publisherName, sku: l.sku, productSnapshot: l.productSnapshot as unknown as Prisma.InputJsonValue, quantity: l.quantity, unitPriceCents: l.unitPriceCents, taxRateBps: l.taxRateBps, taxCents: l.taxCents, totalCents: l.totalCents })) },
             events: { create: o.events.map((e) => ({ fromStatus: e.from, toStatus: e.to, actor: e.actor, reason: e.reason, createdAt: e.at })) },
           },
@@ -199,6 +202,42 @@ export async function createOrderFromCart(client: PrismaClient, req: CreateOrder
       throw e;
     }
   }
+}
+
+// ---------- quote ----------
+
+export interface CartQuote {
+  currency: string;
+  subtotalCents: number;
+  taxCents: number;
+  totalCents: number;
+  lines: { productName: string; quantity: number; unitPriceCents: number; taxRateBps: number; taxCents: number; totalCents: number }[];
+}
+
+/**
+ * What the customer's cart would cost, tax included, for a billing country: the same calculation as creating the order (prices, rules,
+ * tax), but nothing is written and no key is reserved. The checkout shows this BEFORE the customer commits; the order recomputes and
+ * the server's figures at that moment are the ones charged. Errors are the order errors (price_changed, tax_unavailable, ...).
+ */
+export async function quoteCart(client: PrismaClient, req: { customerId: string; countryCode: string; taxConfig: TaxConfig; commerceEnabled: boolean; now: Date }): Promise<{ ok: true; quote: CartQuote } | { ok: false; error: CreateOrderError }> {
+  const cart = await loadDomainCart(client, { customerId: req.customerId }, req.now);
+  if (!cart || cart.items.length === 0) return { ok: false, error: { code: "empty_cart" } };
+  const variants = await getVariantsByIds(client, cart.items.map((i) => i.variantId), cart.currency ?? DEFAULT_CURRENCY, req.now);
+  const result = createOrder({
+    id: "quote",
+    orderNumber: "quote",
+    customerId: req.customerId,
+    cart,
+    lookup: lookupFrom(variants),
+    billingAddress: { name: "quote", company: null, line1: "quote", line2: null, city: "quote", region: null, postalCode: null, countryCode: req.countryCode, vatId: null },
+    shippingAddress: null,
+    taxConfig: req.taxConfig,
+    commerceEnabled: req.commerceEnabled,
+    now: req.now,
+  });
+  if (!result.ok) return { ok: false, error: result.error };
+  const o = result.order;
+  return { ok: true, quote: { currency: o.currency, subtotalCents: o.subtotalCents, taxCents: o.taxCents, totalCents: o.totalCents, lines: o.items.map((l) => ({ productName: l.productName, quantity: l.quantity, unitPriceCents: l.unitPriceCents, taxRateBps: l.taxRateBps, taxCents: l.taxCents, totalCents: l.totalCents })) } };
 }
 
 async function findByIdempotencyKey(db: Db, customerId: string, key: string): Promise<Order | null> {

@@ -34,7 +34,17 @@ export function createFakePaymentProvider(opts: { webhookSecret: string }): Fake
     async createCheckout(input: CreateCheckoutInput) {
       const providerPaymentId = `fake_pay_${createHash("sha256").update(input.idempotencyKey).digest("hex").slice(0, 24)}`;
       if (!states.has(providerPaymentId)) states.set(providerPaymentId, { status: "pending", amountCents: input.amountCents, currency: input.currency });
-      return { providerPaymentId, redirectUrl: `fake://checkout/${providerPaymentId}?order=${encodeURIComponent(input.orderNumber)}` };
+      // A development-only hosted page (src/app/dev/fake-checkout) on the site's own origin, so the whole journey can be walked with no provider.
+      let origin: string | null = null;
+      try {
+        origin = new URL(input.successUrl).origin;
+      } catch {
+        // no usable return URL: fall back to a non-navigable address
+      }
+      const redirectUrl = origin
+        ? `${origin}/dev/fake-checkout?payment=${providerPaymentId}&order=${encodeURIComponent(input.orderNumber)}&success=${encodeURIComponent(input.successUrl)}&cancel=${encodeURIComponent(input.cancelUrl)}`
+        : `fake://checkout/${providerPaymentId}?order=${encodeURIComponent(input.orderNumber)}`;
+      return { providerPaymentId, redirectUrl };
     },
 
     async retrievePayment(providerPaymentId: string) {

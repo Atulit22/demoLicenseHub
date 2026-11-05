@@ -13,7 +13,7 @@ import { transitionStoredOrder } from "../repositories/orders";
 import { setLogSink } from "../logger";
 import { inventoryViolations } from "../testing/invariants";
 import { startTestDatabase, type TestDatabase } from "../testing/testdb";
-import { ADDRESS, createCustomer, createVariant, customerSession, ENABLED_ENV, NOW, SITE, testDeps } from "../testing/fixtures";
+import { ADDRESS, CONSENT, createCustomer, createVariant, customerSession, ENABLED_ENV, NOW, SITE, testDeps } from "../testing/fixtures";
 import { xlsx } from "../testing/xlsxBuilder";
 import { buildHandlers } from "./handlers";
 
@@ -71,7 +71,7 @@ async function placeOrder(who: { as: string }, lines: [string, number][], key: s
     const add = await h.cartItemsPost(req("POST", "/api/cart/items", { as: who.as, body: { variantId, quantity } }));
     if (![200, 201].includes(add.status)) return add;
   }
-  return h.ordersPost(req("POST", "/api/orders", { as: who.as, body: { billingAddress: ADDRESS }, headers: { "idempotency-key": key } }));
+  return h.ordersPost(req("POST", "/api/orders", { as: who.as, body: { billingAddress: ADDRESS, consent: CONSENT }, headers: { "idempotency-key": key } }));
 }
 async function startPay(who: { as: string }, orderId: string, key: string, now: Date = NOW) {
   const res = await shopAt(now).paymentsPost(req("POST", "/api/payments", { as: who.as, body: { orderId }, headers: { "idempotency-key": key } }));
@@ -388,7 +388,7 @@ test("a database failure while reserving at order creation leaves no order, no r
   assert.equal(await t.db.fulfilmentEvent.count(), 0);
   assert.equal(await t.db.cart.count({ where: { status: "open" } }), 1, "the cart is still open for a retry");
   await t.sql(`DROP TRIGGER test_fail_reserved ON "FulfilmentEvent"`);
-  const retry = await shopAt().ordersPost(req("POST", "/api/orders", { as: who.as, body: { billingAddress: ADDRESS }, headers: { "idempotency-key": "order-key-f1-1" } }));
+  const retry = await shopAt().ordersPost(req("POST", "/api/orders", { as: who.as, body: { billingAddress: ADDRESS, consent: CONSENT }, headers: { "idempotency-key": "order-key-f1-1" } }));
   assert.equal(retry.status, 201, "the same request retried after the fault succeeds");
   await noViolations("reserve failure + retry");
 });
@@ -518,7 +518,7 @@ test("with ordering closed, a customer can still list their orders, open them, l
   // the shop closes (here: tax rules missing, which makes commerce fail closed)
   const closed = buildHandlers(testDeps(t.db, { now: NOW, env: { NEXT_PUBLIC_SITE_URL: SITE, ENCRYPTION_KEY: ENABLED_ENV.ENCRYPTION_KEY, COMMERCE_ENABLED: "true" } }));
   assert.equal((await closed.cartItemsPost(req("POST", "/api/cart/items", { as: who.as, body: { variantId: v.publicId, quantity: 1 } }))).status, 503, "buying is closed");
-  assert.equal((await closed.ordersPost(req("POST", "/api/orders", { as: who.as, body: { billingAddress: ADDRESS }, headers: { "idempotency-key": "order-key-closed-2" } }))).status, 503);
+  assert.equal((await closed.ordersPost(req("POST", "/api/orders", { as: who.as, body: { billingAddress: ADDRESS, consent: CONSENT }, headers: { "idempotency-key": "order-key-closed-2" } }))).status, 503);
   const list = await closed.ordersGet(req("GET", "/api/orders", { as: who.as }));
   assert.equal(list.status, 200);
   assert.deepEqual((await json(list)).orders.map((x: { id: string }) => x.id), [o]);

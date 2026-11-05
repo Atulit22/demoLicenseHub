@@ -6,6 +6,9 @@
 //                              \-> domain rules (src/server/commerce)
 
 import { loadConfig } from "../commerce/config";
+import { consentIpHash, parseConsent, type ConsentInput } from "../commerce/consent";
+import { createFakePaymentProvider } from "../commerce/providers/fake";
+import { clientAddress } from "../rateLimit";
 import { errorResponse, } from "../commerce/errors";
 import { jsonError, jsonOk, route, type ApiDeps, type Handler, type RouteContext, type Session } from "../commerce/http";
 import { PaymentNotConfiguredError, unconfiguredPaymentProvider, WebhookVerificationError, type PaymentProvider } from "../commerce/payment";
@@ -15,14 +18,14 @@ import { parseTaxConfig, type TaxConfig } from "../commerce/tax";
 import type { Order } from "../commerce/order";
 import { fail, isId, isRecord, ok, parseAddCartItem, parseAddress, parseEmail, unknownKeys, type AddressInput, type Result } from "../commerce/validation";
 import { log } from "../logger";
-import { addCartItem, checkStoredCart, clearCartItems, getCart, getOrCreateCart, removeCartItem, setCartItemQuantity, type CartOwner, type MutationResult } from "../repositories/carts";
+import { addCartItem, checkStoredCart, clearCartItems, getCart, getOrCreateCart, refreshCartPrices, removeCartItem, setCartItemQuantity, type CartOwner, type MutationResult } from "../repositories/carts";
 import { createCustomer } from "../repositories/customers";
 import { fulfilOrder } from "../repositories/licences";
-import { createOrderFromCart, getOrderForCustomer, listOrdersForCustomer } from "../repositories/orders";
-import { cancelOrder, type CancelRefusal } from "../repositories/orderCancellation";
+import { createOrderFromCart, getOrderForCustomer, listOrdersForCustomer, quoteCart } from "../repositories/orders";
+import { cancelOrder, restoreBasketFromOrder, type CancelRefusal } from "../repositories/orderCancellation";
 import { customerRefundStates } from "../repositories/refunds";
 import { listLicencesForCustomerOrder, revealLicence } from "../repositories/customerLicences";
-import { attachProviderReference, failStartedPayment, getPaymentForCustomer, processEventAndFulfil, startPayment, type StartPaymentFailure } from "../repositories/payments";
+import { attachProviderReference, failStartedPayment, getPaymentByProviderRef, getPaymentForCustomer, processEventAndFulfil, startPayment, type StartPaymentFailure } from "../repositories/payments";
 import { newSessionToken } from "../commerce/security";
 
 // ---------- helpers ----------
@@ -95,6 +98,12 @@ function taxConfigOf(raw: string | null): TaxConfig | null {
   }
 }
 
+/** The countries orders can be placed from: exactly those the configured tax rules cover (there is no other source of truth for "where we sell"). */
+function sellingCountries(raw: string | null): string[] {
+  const tax = taxConfigOf(raw);
+  return tax ? [...new Set(tax.rules.map((r) => r.country))].sort() : [];
+}
+
 function providerFor(ctx: Pick<RouteContext<unknown>, "config">, env: Record<string, string | undefined>): PaymentProvider {
   return resolvePaymentProvider(ctx.config.paymentProvider, { env, webhookSecret: ctx.config.paymentWebhookSecret });
 }
@@ -113,7 +122,7 @@ export function buildHandlers(deps: Partial<ApiDeps> = {}) {
       method: "GET",
       auth: "none",
       commerce: "open",
-      run: async ({ config }) => jsonOk({ open: config.enabled }),
+      run: async ({ config }) => jsonOk({ open: config.enabled, countries: config.enabled ? sellingCountries(config.taxRulesJson) : [] }),
     }),
 
     /** GET /api/cart: the caller's open cart (404 if none). */
@@ -168,6 +177,21 @@ export function buildHandlers(deps: Partial<ApiDeps> = {}) {
         if (!owner) return jsonError(401, "cart_token_required");
         if (!isId(params.productId)) return jsonError(400, "invalid_request", "invalid product id");
         return cartResponse(await setCartItemQuantity(db, owner, params.productId, input.quantity, { commerceEnabled: config.enabled, now }));
+      },
+    }),
+
+    /**
+     * POST /api/cart/refresh: the customer saw that a price moved and accepts the current prices. Lines that can still be ordered take the
+     * server's price now; nothing is removed. The body is empty: no price ever comes from the client.
+     */
+    cartRefresh: r({
+      method: "POST",
+      auth: "none",
+      parse: NO_BODY,
+      run: async ({ request, session, db, config, now }) => {
+        const owner = cartOwner(request, session);
+        if (!owner) return jsonError(401, "cart_token_required");
+        return cartResponse(await refreshCartPrices(db, owner, { commerceEnabled: config.enabled, now }));
       },
     }),
 
@@ -278,25 +302,66 @@ export function buildHandlers(deps: Partial<ApiDeps> = {}) {
       },
     }),
 
-    /** POST /api/orders: creates an order from the customer's server cart. The body is only addresses. */
+    /**
+     * POST /api/cart/quote { countryCode }: what the customer's cart costs in that billing country, tax included. Reads only: nothing is
+     * created or reserved. The order itself recomputes everything; these figures are what the checkout previews.
+     */
+    cartQuote: r<{ countryCode: string }>({
+      method: "POST",
+      auth: "customer",
+      parse: (body) => {
+        if (!isRecord(body)) return fail("body must be a JSON object");
+        const errors = unknownKeys(body, ["countryCode"]);
+        if (typeof body.countryCode !== "string" || !/^[A-Z]{2}$/.test(body.countryCode)) errors.push("countryCode must be a two-letter country code");
+        return errors.length ? fail(...errors) : ok({ countryCode: body.countryCode as string });
+      },
+      run: async ({ session, input, db, config, now }) => {
+        const taxConfig = taxConfigOf(config.taxRulesJson);
+        if (!taxConfig) return jsonError(503, "tax_misconfigured");
+        const out = await quoteCart(db, { customerId: session!.id, countryCode: input.countryCode, taxConfig, commerceEnabled: config.enabled, now });
+        if (!out.ok) return jsonError(ORDER_ERROR_STATUS[out.error.code] ?? 422, out.error.code, undefined, [JSON.stringify({ ...out.error, code: undefined })]);
+        return jsonOk({ quote: out.quote });
+      },
+    }),
+
+    /**
+     * POST /api/orders/<id>/restore-basket: the customer left the payment page (or the payment failed) and wants their basket back. The
+     * order's items return to their cart (lines already there are not doubled); an unpaid order with no payment started is cancelled so its
+     * keys return to stock. A paid order is refused. Someone else's order is a 404.
+     */
+    orderRestoreBasket: r({
+      method: "POST",
+      auth: "customer",
+      parse: NO_BODY,
+      run: async ({ session, db, config, params, now }) => {
+        if (!isId(params.id)) return jsonError(404, "not_found");
+        const out = await restoreBasketFromOrder(db, { customerId: session!.id, orderId: params.id, commerceEnabled: config.enabled, now });
+        if (!out.ok) return out.code === "not_found" ? jsonError(404, "not_found") : jsonError(409, "order_paid", "This order has been paid, so it can't be returned to the basket.");
+        return jsonOk({ restored: out.restored, cancelled: out.cancelled });
+      },
+    }),
+
+    /** POST /api/orders: creates an order from the customer's server cart. The body is the billing address and the consent. */
     ordersPost: r({
       method: "POST",
       auth: "customer",
       parse: (body) => {
         if (!isRecord(body)) return fail("body must be a JSON object");
-        const errors = unknownKeys(body, ["billingAddress", "shippingAddress"]);
+        const errors = unknownKeys(body, ["billingAddress", "shippingAddress", "consent"]);
+        const consent = parseConsent(body.consent);
+        if (!consent.ok) errors.push(...consent.errors);
         const billing = parseAddress(body.billingAddress);
         if (!billing.ok) errors.push(...billing.errors.map((e) => `billingAddress: ${e}`));
         const shipping = body.shippingAddress === undefined ? null : parseAddress(body.shippingAddress);
         if (shipping && !shipping.ok) errors.push(...shipping.errors.map((e) => `shippingAddress: ${e}`));
-        return errors.length ? fail(...errors) : ok({ billingAddress: (billing as { value: AddressInput }).value, shippingAddress: shipping ? (shipping as { value: AddressInput }).value : null });
+        return errors.length ? fail(...errors) : ok({ billingAddress: (billing as { value: AddressInput }).value, shippingAddress: shipping ? (shipping as { value: AddressInput }).value : null, consent: (consent as { value: ConsentInput }).value });
       },
       run: async ({ request, session, input, db, config, now }) => {
         const key = idempotencyKey(request);
         if (!key.ok) return jsonError(400, "invalid_request", undefined, key.errors);
         const taxConfig = taxConfigOf(config.taxRulesJson);
         if (!taxConfig) return jsonError(503, "tax_misconfigured");
-        const result = await createOrderFromCart(db, { customerId: session!.id, idempotencyKey: key.value, billingAddress: input.billingAddress, shippingAddress: input.shippingAddress, taxConfig, commerceEnabled: config.enabled, now });
+        const result = await createOrderFromCart(db, { customerId: session!.id, idempotencyKey: key.value, billingAddress: input.billingAddress, shippingAddress: input.shippingAddress, taxConfig, commerceEnabled: config.enabled, consent: { ...input.consent, ipHash: consentIpHash(clientAddress(request, deps.env ?? process.env), config.encryptionKey) }, now });
         if (!result.ok) return jsonError(ORDER_ERROR_STATUS[result.error.code] ?? 422, result.error.code, undefined, [JSON.stringify({ ...result.error, code: undefined })]);
         return jsonOk({ order: orderView(result.order) }, result.created ? 201 : 200);
       },
@@ -330,7 +395,7 @@ export function buildHandlers(deps: Partial<ApiDeps> = {}) {
           try {
             const checkout = await provider.createCheckout({
               orderId: started.order.id, orderNumber: started.order.orderNumber, amountCents: started.payment.amountCents, currency: started.payment.currency,
-              idempotencyKey: started.payment.idempotencyKey, successUrl: `${config.siteUrl}/checkout?paid=1`, cancelUrl: `${config.siteUrl}/checkout`,
+              idempotencyKey: started.payment.idempotencyKey, successUrl: `${config.siteUrl}/checkout/return?order=${started.order.id}`, cancelUrl: `${config.siteUrl}/checkout?cancelled=${started.order.id}`,
             });
             await attachProviderReference(db, started.payment.id, checkout.providerPaymentId);
             redirectUrl = checkout.redirectUrl;
@@ -387,6 +452,34 @@ export function buildHandlers(deps: Partial<ApiDeps> = {}) {
         if (!config.encryptionKey) return jsonError(503, "licence_delivery_unavailable");
         const out = await revealLicence(db, { customerId: session!.id, orderId: params.id, assignmentId: params.assignmentId, encryptionKey: config.encryptionKey, now });
         return out.ok ? jsonOk({ licenceKey: out.licenceKey }) : jsonError(404, "not_found");
+      },
+    }),
+
+    /**
+     * POST /api/dev/fake-payment { providerPaymentId, outcome: "paid" | "failed" }: DEVELOPMENT ONLY. Stands in for the fake provider's hosted
+     * payment page: it sends the payment's outcome through the SAME processing a signed webhook uses. 404 in production and whenever the
+     * configured payment provider is not "fake", so it cannot exist next to a real provider.
+     */
+    devFakePayment: r<{ providerPaymentId: string; outcome: "paid" | "failed" }>({
+      method: "POST",
+      auth: "none",
+      parse: (body) => {
+        if (!isRecord(body)) return fail("body must be a JSON object");
+        const errors = unknownKeys(body, ["providerPaymentId", "outcome"]);
+        if (typeof body.providerPaymentId !== "string" || !/^fake_pay_[0-9a-f]{24}$/.test(body.providerPaymentId)) errors.push("providerPaymentId is not valid");
+        if (body.outcome !== "paid" && body.outcome !== "failed") errors.push("outcome must be paid or failed");
+        return errors.length ? fail(...errors) : ok({ providerPaymentId: body.providerPaymentId as string, outcome: body.outcome as "paid" | "failed" });
+      },
+      run: async ({ input, db, config, now }) => {
+        const env = deps.env ?? process.env;
+        if (env.NODE_ENV === "production" || config.paymentProvider !== "fake" || !config.paymentWebhookSecret) return jsonError(404, "not_found");
+        const payment = await getPaymentByProviderRef(db, "fake", input.providerPaymentId);
+        if (!payment) return jsonError(404, "unknown_payment");
+        const fake = createFakePaymentProvider({ webhookSecret: config.paymentWebhookSecret });
+        const { rawBody, headers } = fake.signEvent({ type: input.outcome === "paid" ? "payment.paid" : "payment.failed", providerPaymentId: input.providerPaymentId, amountCents: payment.amountCents, currency: payment.currency as never, ...(input.outcome === "failed" ? { failureCode: "declined" } : {}) });
+        const event = fake.verifyWebhook({ rawBody, headers });
+        const outcome = await processEventAndFulfil(db, "fake", event, now);
+        return jsonOk({ outcome: outcome.outcome });
       },
     }),
 

@@ -2,6 +2,7 @@
 // start with "test-", the source is "TEST FIXTURE ONLY", and prices, SKUs, suppliers and licence keys are
 // invented for the test and exist only inside the throw-away test database. Never imported by application code.
 
+import { currentConsent } from "../../lib/legal";
 import type { PrismaClient } from "../db/prisma";
 import type { ApiDeps, Session } from "../commerce/http";
 
@@ -21,6 +22,9 @@ export const ENABLED_ENV = {
   // A made-up country "XX": not any real jurisdiction's rates.
   TAX_RULES_JSON: JSON.stringify([{ id: "test-xx-standard", country: "XX", taxClass: "standard", rateBps: 2500 }, { id: "test-xx-zero", country: "XX", taxClass: "zero", rateBps: 0 }]),
 } as const;
+
+/** The checkout consent a customer submits after ticking both boxes (the current legal versions). */
+export const CONSENT = currentConsent();
 
 export const ADDRESS = { name: "Test Customer", company: null, line1: "1 Test Street", line2: null, city: "Testville", region: null, postalCode: "T1 1TT", countryCode: "XX", vatId: null };
 

@@ -78,6 +78,21 @@ async function Content({ params }: { params: IdParams }) {
               </dl>
             </Panel>
 
+            <Panel title="Customer consent">
+              {o.consent ? (
+                <KV
+                  columns={1}
+                  items={[
+                    { label: "Terms of Sale", value: <>{o.consent.termsVersion ?? "—"}{o.consent.termsAcceptedAt && <span className="text-fg-muted"> · accepted {formatDateTime(o.consent.termsAcceptedAt)}</span>}</> },
+                    { label: "Withdrawal notice", value: <>{o.consent.withdrawalAckVersion ?? "—"}{o.consent.withdrawalAckAt && <span className="text-fg-muted"> · acknowledged {formatDateTime(o.consent.withdrawalAckAt)}</span>}</> },
+                    { label: "Connection recorded", value: o.consent.ipRecorded ? "Yes (stored as a keyed hash, not an address)" : "No" },
+                  ]}
+                />
+              ) : (
+                <p className="text-sm text-fg-muted">Not recorded: this order was placed before checkout consent was captured.</p>
+              )}
+            </Panel>
+
             <Panel title="Status history" flush>
               {o.events.length === 0 ? (
                 <EmptyState title="No status events" />

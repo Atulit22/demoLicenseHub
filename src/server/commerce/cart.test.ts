@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { addItem, cartSubtotal, checkCart, emptyCart, removeItem, setQuantity } from "./cart";
+import { addItem, cartSubtotal, checkCart, emptyCart, refreshPrices, removeItem, setQuantity } from "./cart";
 import { NOW, sellable, withPrice } from "./testkit";
 
 const v1 = sellable();
@@ -75,4 +75,19 @@ test("checkCart compares each snapshot with today's server price and availabilit
   assert.deepEqual(checkCart(r.cart, live(sellable({ availability: "out_of_stock" })), true), [{ variantId: "var-1", status: "not_orderable", reason: "out_of_stock" }]);
   assert.deepEqual(checkCart(r.cart, live(null), true), [{ variantId: "var-1", status: "not_orderable", reason: "variant_not_found" }]);
   assert.equal(r.cart.items[0].unitPriceCents, 10_000); // the snapshot itself is untouched
+});
+
+test("refreshPrices takes the server's current price for orderable lines, leaves the rest alone, and never takes a price from the caller", () => {
+  const later = new Date(NOW.getTime() + 60_000);
+  const r = add(emptyCart("c"), v1, 2);
+  assert.ok(r.ok);
+  const moved = refreshPrices(r.cart, () => sellable({ price: withPrice(11_000) }), true, later);
+  assert.deepEqual(moved.items, [{ variantId: "var-1", quantity: 2, unitPriceCents: 11_000, currency: "EUR", priceBasis: "licensehub", priceSnapshotAt: later }]);
+  assert.deepEqual(checkCart(moved, () => sellable({ price: withPrice(11_000) }), true), [{ variantId: "var-1", status: "ok" }], "after accepting, checkout would agree");
+  // unchanged price: same snapshot object contents, same time (nothing was re-taken)
+  assert.deepEqual(refreshPrices(r.cart, () => v1, true, later).items, r.cart.items);
+  // a line that can no longer be ordered, or is gone, is left exactly as it was (checkout reports it)
+  assert.deepEqual(refreshPrices(r.cart, () => sellable({ availability: "out_of_stock", price: withPrice(5_000) }), true, later).items, r.cart.items);
+  assert.deepEqual(refreshPrices(r.cart, () => null, true, later).items, r.cart.items);
+  assert.equal(r.cart.items[0].unitPriceCents, 10_000, "the original cart is not mutated");
 });
