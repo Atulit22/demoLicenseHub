@@ -639,6 +639,7 @@ test("another customer's cart, orders and payments are unreachable with a real s
   const a = await signedUp("ann@example.test", h);
   const b = await signedUp("bob@example.test", h);
   const v = await createVariant(t.db, { key: "own", priceCents: 10_000 });
+  await t.db.customer.updateMany({ data: { emailVerifiedAt: new Date() } }); // ordering needs a verified address (B4)
 
   assert.equal((await a.send(h.cartCreate, "POST", "/api/cart", { body: {} })).status, 200);
   assert.equal((await a.send(h.cartItemsPost, "POST", "/api/cart/items", { body: { variantId: v.publicId, quantity: 2 } })).status, 200);

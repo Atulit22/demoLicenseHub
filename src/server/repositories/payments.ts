@@ -16,14 +16,17 @@
 
 import { randomUUID } from "node:crypto";
 import { inTransaction, isUniqueViolation, type Db, type Prisma, type PrismaClient } from "../db/prisma";
-import { applyProviderEvent, beginPayment, PaymentMismatchError, type PaymentRecord, type ProviderEvent } from "../commerce/payment";
+import { applyProviderEvent, beginPayment, PaymentMismatchError, type PaymentProvider, type PaymentRecord, type ProviderEvent } from "../commerce/payment";
 import { orderTotalsConsistent, setPaymentStatus, transitionOrder, type Order } from "../commerce/order";
 import { orderability } from "../commerce/variant";
 import { log } from "../logger";
 import { fulfilOrder } from "./licences";
 import { getOrderById, lockOrder, orderSelect, persistOrderChange, toDomainOrder } from "./orders";
 import { getVariantsByIds, lookupFrom } from "./products";
-import { applyRefundEvent, findRefundByProviderRef, isRefundEvent } from "./refunds";
+import { latePaymentRefundEmail } from "../mail/templates";
+import { enqueueEmail } from "./emailOutbox";
+import { raiseException } from "./opsExceptions";
+import { applyRefundEvent, executeRefund, findRefundByProviderRef, isRefundEvent, requestRefundInTx, SYSTEM_ACTOR } from "./refunds";
 import { extendHold, lockAndCheckHold, PAYMENT_HOLD_MS } from "./reservations";
 
 const paymentSelect = { id: true, orderId: true, provider: true, providerPaymentId: true, idempotencyKey: true, amountCents: true, currency: true, status: true, failureCode: true } as const;
@@ -79,7 +82,7 @@ export function startPayment(client: PrismaClient, input: { customerId: string; 
     try {
       const r = beginPayment({ order: before, existing, idempotencyKey: key, paymentId: randomUUID(), provider: input.provider, now: input.now });
       if (!r.created) return { ok: true, payment: r.payment, order: r.order, created: false };
-      await tx.payment.create({ data: { id: r.payment.id, orderId: r.payment.orderId, provider: r.payment.provider, idempotencyKey: r.payment.idempotencyKey, amountCents: r.payment.amountCents, currency: r.payment.currency, status: r.payment.status } });
+      await tx.payment.create({ data: { id: r.payment.id, orderId: r.payment.orderId, provider: r.payment.provider, idempotencyKey: r.payment.idempotencyKey, amountCents: r.payment.amountCents, currency: r.payment.currency, status: r.payment.status, createdAt: input.now } });
       await persistOrderChange(tx, before, r.order);
       await extendHold(tx, held, new Date(input.now.getTime() + (input.holdMs ?? PAYMENT_HOLD_MS)));
       return { ok: true, payment: r.payment, order: r.order, created: true };
@@ -124,26 +127,51 @@ export async function attachProviderReference(db: Db, paymentId: string, provide
 }
 
 /** The provider refused to create the payment: fail the payment and the order together. */
-export function failStartedPayment(client: PrismaClient, paymentId: string, code: string, now: Date): Promise<void> {
+export function failStartedPayment(client: PrismaClient, paymentId: string, code: string, now: Date, followUp?: (tx: Prisma.TransactionClient, orderId: string) => Promise<void>): Promise<boolean> {
   return inTransaction(client, async (tx) => {
     const p = await tx.payment.findUnique({ where: { id: paymentId }, select: paymentSelect });
-    if (!p || p.status !== "pending") return;
+    if (!p || p.status !== "pending") return false;
     await lockOrder(tx, p.orderId);
     const before = (await getOrderById(tx, p.orderId))!;
     const after = before.status === "payment_pending" ? transitionOrder(setPaymentStatus(before, "failed"), "failed", { id: "system" }, code, now) : setPaymentStatus(before, "failed");
     await tx.payment.update({ where: { id: paymentId }, data: { status: "failed", failureCode: code } });
     await persistOrderChange(tx, before, after);
+    if (followUp) await followUp(tx, p.orderId); // in the same transaction: the follow-up (an email, an exception) exists if and only if the failure committed
+    return true;
   });
+}
+
+export interface StalePayment {
+  id: string;
+  orderId: string;
+  provider: string;
+  providerPaymentId: string | null;
+  status: "pending" | "authorized";
+  amountCents: number;
+  currency: string;
+  createdAt: Date;
+}
+
+/** Payments the provider has not settled although the hold they were started under has long run out. Oldest first, bounded. */
+export function findStalePayments(db: Db, createdBefore: Date, limit = 100): Promise<StalePayment[]> {
+  return db.payment.findMany({
+    where: { status: { in: ["pending", "authorized"] }, createdAt: { lte: createdBefore } },
+    orderBy: { createdAt: "asc" },
+    take: limit,
+    select: { id: true, orderId: true, provider: true, providerPaymentId: true, status: true, amountCents: true, currency: true, createdAt: true },
+  }) as Promise<StalePayment[]>;
 }
 
 // ---------- provider events ----------
 
 export type EventOutcome =
   | { outcome: "applied" | "ignored" | "duplicate" | "unknown_payment" | "unknown_refund" }
+  /** Money arrived for an order that had already failed or been cancelled (C4): recorded, a refund requested, an exception raised. */
+  | { outcome: "late_capture"; refundId: string | null }
   | { outcome: "rejected"; reason: string };
 
 /** Applies one VERIFIED provider event. Safe to call any number of times with the same event. */
-export async function processProviderEvent(client: PrismaClient, provider: string, event: ProviderEvent, now: Date): Promise<EventOutcome> {
+export async function processProviderEvent(client: PrismaClient, provider: string, event: ProviderEvent, now: Date, opts: Pick<SettleOptions, "siteUrl"> = {}): Promise<EventOutcome> {
   const payment = await getPaymentByProviderRef(client, provider, event.providerPaymentId);
   if (!payment) {
     // Not recorded as processed, so the provider's retry can succeed once the payment reference is attached.
@@ -175,6 +203,16 @@ export async function processProviderEvent(client: PrismaClient, provider: strin
         return { outcome: applied };
       }
       const result = applyProviderEvent({ order: before, payment: current, event, processedEventIds: new Set(), now });
+      // LATE CAPTURE: the provider took the money for an order that had already failed or been cancelled. The state machine rightly refuses to
+      // revive such an order (and no licence is ever assigned to it), but the money is real, so it is recorded truthfully, refunded, and put in
+      // front of a person. Nothing else about the order changes.
+      if (event.type === "payment.paid" && (before.status === "failed" || before.status === "cancelled")) {
+        await tx.payment.update({ where: { id: payment.id }, data: { status: "paid" } });
+        await tx.order.update({ where: { id: before.id }, data: { paymentStatus: "paid" } });
+        const refundId = await recordLateCapture(tx, { order: before, payment: current, siteUrl: opts.siteUrl ?? null, now });
+        await tx.paymentWebhookEvent.update({ where: { provider_eventId: { provider, eventId: event.id } }, data: { processedAt: now } });
+        return { outcome: "late_capture", refundId };
+      }
       if (result.outcome === "applied") {
         await tx.payment.update({ where: { id: payment.id }, data: { status: result.payment.status, failureCode: result.payment.failureCode, providerPaymentId: result.payment.providerPaymentId } });
         await persistOrderChange(tx, before, result.order);
@@ -195,6 +233,34 @@ export async function processProviderEvent(client: PrismaClient, provider: strin
   }
 }
 
+/** What the caller can supply beyond the event: the provider (to execute a late-capture refund) and the site address (for email links). */
+export interface SettleOptions {
+  provider?: PaymentProvider;
+  siteUrl?: string | null;
+}
+
+/** Inside the event's transaction: ask for the full refund, raise the exception, email the customer. Returns the refund's id (null if it could not be requested). */
+async function recordLateCapture(tx: Prisma.TransactionClient, i: { order: Order; payment: PaymentRecord; siteUrl: string | null; now: Date }): Promise<string | null> {
+  const { order, payment, now } = i;
+  const requested = await requestRefundInTx(tx, { paymentId: payment.id, amountCents: payment.amountCents, reason: `late capture: the payment arrived after the order was ${order.status}`, orderItemId: null, clientKey: `late-capture-${payment.id}`, actor: SYSTEM_ACTOR, revealedPolicy: "deny", revealedAcknowledged: false, now });
+  const refundId = requested.ok ? requested.refund.id : null;
+  await raiseException(tx, {
+    type: "late_capture",
+    severity: "critical",
+    summary: `Money was captured for order ${order.orderNumber}, which had already ${order.status === "failed" ? "failed" : "been cancelled"}. ${refundId ? "A full refund was requested automatically." : "An automatic refund was not possible: refund it by hand."}`,
+    orderId: order.id,
+    paymentId: payment.id,
+    detail: { orderStatus: order.status, amountCents: payment.amountCents, currency: payment.currency, refundId, refundRefused: requested.ok ? null : requested.code },
+    dedupeKey: `late_capture:${payment.id}`,
+  });
+  const customer = await tx.customer.findUnique({ where: { id: order.customerId }, select: { email: true } });
+  if (customer) {
+    const mail = latePaymentRefundEmail({ orderNumber: order.orderNumber, totalCents: payment.amountCents, currency: payment.currency }, i.siteUrl);
+    await enqueueEmail(tx, { template: "late_payment_refund", to: customer.email, subject: mail.subject, text: mail.text, html: mail.html, dedupeKey: `late-capture:${payment.id}`, orderId: order.id }, now);
+  }
+  return refundId;
+}
+
 export type SettledOutcome = EventOutcome & { fulfilment?: "fulfilled" | "already" | "failed" | "not_ready" };
 
 /**
@@ -204,11 +270,15 @@ export type SettledOutcome = EventOutcome & { fulfilment?: "fulfilled" | "alread
  * "payment recorded" and "keys assigned" is healed by the provider's retry. Fulfilment is idempotent and cannot
  * assign a key twice. A shortage leaves the order paid with fulfilment "failed" for an administrator to retry.
  */
-export async function processEventAndFulfil(client: PrismaClient, provider: string, event: ProviderEvent, now: Date): Promise<SettledOutcome> {
-  const outcome = await processProviderEvent(client, provider, event, now);
+export async function processEventAndFulfil(client: PrismaClient, provider: string, event: ProviderEvent, now: Date, opts: SettleOptions = {}): Promise<SettledOutcome> {
+  const outcome = await processProviderEvent(client, provider, event, now, { siteUrl: opts.siteUrl });
+  // A late capture is refunded straight away when we hold the provider; the refund is "processing" until the provider confirms it.
+  if (outcome.outcome === "late_capture" && outcome.refundId && opts.provider) {
+    await executeRefund(client, outcome.refundId, opts.provider, SYSTEM_ACTOR, now).catch((e: unknown) => log("error", "refund.late_capture.execute_failed", { refundId: outcome.refundId, error: e instanceof Error ? e.name : "unknown" }));
+  }
   if (event.type !== "payment.paid" || (outcome.outcome !== "applied" && outcome.outcome !== "duplicate")) return outcome;
   const payment = await getPaymentByProviderRef(client, provider, event.providerPaymentId);
   if (!payment) return outcome;
-  const done = await fulfilOrder(client, payment.orderId, { id: "system" }, now);
+  const done = await fulfilOrder(client, payment.orderId, { id: "system" }, now, undefined, { siteUrl: opts.siteUrl ?? null });
   return { ...outcome, fulfilment: done.ok ? (done.already ? "already" : "fulfilled") : done.code === "order_not_ready" ? "not_ready" : "failed" };
 }

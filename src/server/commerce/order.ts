@@ -75,6 +75,8 @@ export type CreateOrderError =
   | { code: "price_changed"; variantId: string; snapshotCents: number; currentCents: number }
   | { code: "currency_mismatch" }
   | { code: "insufficient_stock" }
+  /** Over a configured fraud limit (C6): the customer's first order, or the day's total, would exceed it. */
+  | { code: "spend_limit"; limit: "first_order" | "daily" }
   | { code: "tax_unavailable"; variantId: string; tax: Exclude<TaxResult, { status: "calculated" }>["status"] };
 
 export type CreateOrderResult = { ok: true; order: Order } | { ok: false; error: CreateOrderError };

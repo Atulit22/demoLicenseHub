@@ -14,6 +14,9 @@ import { setFulfilmentStatus, transitionOrder, type Actor, type Order } from "..
 import { encryptSecret, fingerprintSecret } from "../commerce/security";
 import { assertLicenceTransition } from "../commerce/status";
 import { log } from "../logger";
+import { fulfilmentDelayedEmail, licenceReadyEmail } from "../mail/templates";
+import { enqueueEmail } from "./emailOutbox";
+import { raiseException, resolveBySystem } from "./opsExceptions";
 import { orderIdsOfItems, recordFulfilmentEvents, recordReleases } from "./fulfilmentEvents";
 import { getOrderById, lockOrder, persistOrderChange } from "./orders";
 import { RESERVATION_TTL_MS, reserveInTransaction } from "./reservations";
@@ -92,7 +95,7 @@ export type FulfilOutcome = { ok: true; order: Order; already: boolean } | { ok:
  * everything rolls back, the order's fulfilment is then marked `failed` (for a human to act on), and no key
  * is invented.
  */
-export async function fulfilOrder(client: PrismaClient, orderId: string, actor: Actor, now: Date, ttlMs = RESERVATION_TTL_MS): Promise<FulfilOutcome> {
+export async function fulfilOrder(client: PrismaClient, orderId: string, actor: Actor, now: Date, ttlMs = RESERVATION_TTL_MS, notify?: { siteUrl: string | null }): Promise<FulfilOutcome> {
   try {
     return await inTransaction(client, async (tx): Promise<FulfilOutcome> => {
       await lockOrder(tx, orderId);
@@ -120,19 +123,28 @@ export async function fulfilOrder(client: PrismaClient, orderId: string, actor: 
       order = transitionOrder(setFulfilmentStatus(order, "fulfilled"), "fulfilled", actor, "licences assigned", now);
       await persistOrderChange(tx, before, order);
       await recordFulfilmentEvents(tx, [{ orderId, type: "order_fulfilled", actor: actor.id, detail: { items: lines.length, units: lines.reduce((n, l) => n + l.quantity, 0) } }]);
+      if (notify) {
+        // In this transaction: the customer is told if and only if the licence really was assigned, and a failure raised earlier closes itself.
+        await resolveBySystem(tx, `fulfilment_failed:${orderId}`, "fulfilment succeeded on retry", now);
+        const customer = await tx.customer.findUnique({ where: { id: order.customerId }, select: { email: true } });
+        if (customer) {
+          const mail = licenceReadyEmail({ orderNumber: order.orderNumber, totalCents: order.totalCents, currency: order.currency }, notify.siteUrl);
+          await enqueueEmail(tx, { template: "licence_ready", to: customer.email, subject: mail.subject, text: mail.text, html: mail.html, dedupeKey: `licence-ready:${orderId}`, orderId }, now);
+        }
+      }
       return { ok: true, order, already: false };
     });
   } catch (e) {
     if (e instanceof LicenceError && e.code === "insufficient_stock") {
       log("warn", "fulfilment.insufficient_stock", { orderId });
-      await markFulfilmentFailed(client, orderId, actor, now);
+      await markFulfilmentFailed(client, orderId, actor, now, notify);
       return { ok: false, code: "insufficient_stock", message: e.message };
     }
     throw e;
   }
 }
 
-async function markFulfilmentFailed(client: PrismaClient, orderId: string, actor: Actor, now: Date): Promise<void> {
+async function markFulfilmentFailed(client: PrismaClient, orderId: string, actor: Actor, now: Date, notify?: { siteUrl: string | null }): Promise<void> {
   await inTransaction(client, async (tx) => {
     await lockOrder(tx, orderId);
     const before = await getOrderById(tx, orderId);
@@ -143,6 +155,15 @@ async function markFulfilmentFailed(client: PrismaClient, orderId: string, actor
     if (after.fulfilmentStatus === "processing") after = setFulfilmentStatus(after, "failed");
     await persistOrderChange(tx, before, after);
     await recordFulfilmentEvents(tx, [{ orderId, type: "fulfilment_failed", actor: actor.id, detail: { reason: "insufficient_stock" } }]);
+    if (notify) {
+      // The customer has paid and has no licence: a person must act (restock, then retry), and the customer hears about the delay now.
+      await raiseException(tx, { type: "fulfilment_failed", severity: "critical", summary: `Order ${before.orderNumber} is paid but its licence could not be assigned (not enough stock). Restock, then retry fulfilment from the order page.`, orderId, detail: { reason: "insufficient_stock" }, dedupeKey: `fulfilment_failed:${orderId}` });
+      const customer = await tx.customer.findUnique({ where: { id: before.customerId }, select: { email: true } });
+      if (customer) {
+        const mail = fulfilmentDelayedEmail({ orderNumber: before.orderNumber, totalCents: before.totalCents, currency: before.currency }, notify.siteUrl);
+        await enqueueEmail(tx, { template: "fulfilment_delayed", to: customer.email, subject: mail.subject, text: mail.text, html: mail.html, dedupeKey: `fulfilment-delayed:${orderId}`, orderId }, now);
+      }
+    }
   });
 }
 

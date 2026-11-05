@@ -35,6 +35,7 @@ export const ADMIN_NAV: NavGroup[] = [
       { href: "/admin/availability", label: "Availability", permission: "catalogue:read" },
       { href: "/admin/orders", label: "Orders", permission: "orders:read" },
       { href: "/admin/payments", label: "Payments", permission: "payments:read" },
+      { href: "/admin/exceptions", label: "Exceptions", permission: "orders:read" },
     ],
   },
   {

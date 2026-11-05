@@ -26,3 +26,22 @@ export function OrderCancelControl({ id, orderNumber }: { id: string; orderNumbe
     </ConfirmAction>
   );
 }
+
+/**
+ * Retries fulfilment of a PAID order whose licence could not be assigned (usually: stock ran out). Safe to press repeatedly: fulfilment is
+ * idempotent, never assigns a key twice, and on success emails the customer that their licence is ready. Restock first (Licences > Import).
+ */
+export function RetryFulfilmentControl({ orderId, orderNumber }: { orderId: string; orderNumber: string }) {
+  return (
+    <ConfirmAction
+      label="Retry fulfilment"
+      title={`Retry fulfilment of order ${orderNumber}?`}
+      confirmLabel="Retry fulfilment"
+      tone="primary"
+      request={() => adminCall("/api/fulfilment", { method: "POST", body: { orderId } })}
+      saved="Fulfilment retried. If stock was available the licence is assigned and the customer has been emailed."
+    >
+      <p>The customer has paid but their licence was not assigned. Make sure there is stock for this product first, then retry. If there is still not enough stock nothing changes and you can try again.</p>
+    </ConfirmAction>
+  );
+}

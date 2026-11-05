@@ -25,6 +25,7 @@ import { assertLicenceTransition, assertPaymentTransition, type PaymentStatus } 
 import { log } from "../logger";
 import { appendAudit, type AuditActor } from "./adminAudit";
 import { recordFulfilmentEvents, recordReleases } from "./fulfilmentEvents";
+import { resolveBySystem } from "./opsExceptions";
 import { lockOrder, orderSelect, persistOrderChange, toDomainOrder } from "./orders";
 
 const refundSelect = { id: true, paymentId: true, orderId: true, orderItemId: true, amountCents: true, currency: true, reason: true, status: true, actor: true, actorEmail: true, providerRefundId: true, providerStatus: true, failureCode: true, attempts: true, createdAt: true, completedAt: true } as const;
@@ -34,6 +35,7 @@ const paymentSelect = { id: true, orderId: true, provider: true, providerPayment
 type AnyDb = PrismaClient | Prisma.TransactionClient;
 const SETTLED: readonly PaymentStatus[] = ["paid", "partially_refunded"];
 const storedKey = (paymentId: string, clientKey: string) => `${paymentId}:${clientKey}`;
+export const SYSTEM_ACTOR: AuditActor = { adminId: "system", adminEmail: "system@licensehub.invalid", correlationId: null };
 const systemActor = (provider: string, eventId: string): AuditActor => ({ adminId: "system", adminEmail: `provider:${provider}`, correlationId: eventId.slice(0, 100) });
 
 export type RefundFailure =
@@ -86,6 +88,13 @@ export async function requestRefund(client: PrismaClient, req: RefundRequest): P
   if (!first) return { ok: false, code: "payment_not_found" };
   return inTransaction(client, async (tx): Promise<RequestOutcome> => {
     await lockOrder(tx, first.orderId);
+    return requestRefundInTx(tx, req);
+  });
+}
+
+/** The body of requestRefund for a caller that already holds the order lock in its own transaction (the late-capture path). */
+export async function requestRefundInTx(tx: Prisma.TransactionClient, req: RefundRequest): Promise<RequestOutcome> {
+  {
     const payment = await tx.payment.findUniqueOrThrow({ where: { id: req.paymentId }, select: paymentSelect });
     const key = storedKey(payment.id, req.clientKey);
     const repeat = await tx.refund.findUnique({ where: { idempotencyKey: key }, select: refundSelect });
@@ -113,12 +122,12 @@ export async function requestRefund(client: PrismaClient, req: RefundRequest): P
     }
 
     const refund = await tx.refund.create({
-      data: { paymentId: payment.id, orderId: payment.orderId, orderItemId: req.orderItemId, amountCents: req.amountCents, currency: payment.currency, reason: req.reason, status: "requested", idempotencyKey: key, actor: `admin:${req.actor.adminId}`, actorEmail: req.actor.adminEmail },
+      data: { paymentId: payment.id, orderId: payment.orderId, orderItemId: req.orderItemId, amountCents: req.amountCents, currency: payment.currency, reason: req.reason, status: "requested", idempotencyKey: key, actor: req.actor.adminId === "system" ? "system" : `admin:${req.actor.adminId}`, actorEmail: req.actor.adminEmail },
       select: refundSelect,
     });
     await appendAudit(tx, req.actor, { action: "refund.request", entityType: "Refund", entityId: refund.id, metadata: { orderNumber: order.orderNumber, orderId: payment.orderId, paymentId: payment.id, amountCents: req.amountCents, currency: payment.currency, reason: req.reason, orderItemId: req.orderItemId, revealedLicences: revealed, revealedAcknowledged: revealed > 0 ? req.revealedAcknowledged : undefined } });
     return { ok: true, refund, created: true };
-  });
+  }
 }
 
 // ---------- execute (hand to the provider) ----------
@@ -210,7 +219,8 @@ async function completeRefund(tx: Prisma.TransactionClient, refundId: string, au
   const before: Order = toDomainOrder(await tx.order.findUniqueOrThrow({ where: { id: refund.orderId }, select: orderSelect }));
   const orderTo = full ? "refunded" : "partially_refunded";
   const paid = setPaymentStatus(before, paymentTo);
-  const after = before.status === orderTo ? paid : transitionOrder(paid, orderTo, { id: refund.actor }, `refund ${refund.id} completed`, now);
+  // An order that had already failed or been cancelled (money captured after the fact) is final: only its payment state moves.
+  const after = before.status === orderTo || before.status === "failed" || before.status === "cancelled" ? paid : transitionOrder(paid, orderTo, { id: refund.actor }, `refund ${refund.id} completed`, now);
   await persistOrderChange(tx, before, after);
 
   // Licences: a line refunded in full, or the whole order refunded in full.
@@ -222,6 +232,7 @@ async function completeRefund(tx: Prisma.TransactionClient, refundId: string, au
     if (line && lineRefunded >= line.totalCents) itemIds.add(line.id);
   }
   const revoked = itemIds.size ? await withdrawLicences(tx, refund.orderId, [...itemIds], `refund ${refund.id}`, refund.actor, now) : 0;
+  if (before.status === "failed" || before.status === "cancelled") await resolveBySystem(tx, `late_capture:${refund.paymentId}`, `refund ${refund.id} completed: the money was returned`, now);
   await appendAudit(tx, audit, { action: "refund.complete", entityType: "Refund", entityId: refund.id, metadata: { orderId: refund.orderId, paymentId: refund.paymentId, amountCents: refund.amountCents, currency: refund.currency, paymentStatus: paymentTo, orderStatus: orderTo, licencesRevoked: revoked, providerRefundId: refund.providerRefundId } });
   return done;
 }

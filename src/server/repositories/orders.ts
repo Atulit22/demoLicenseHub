@@ -122,6 +122,8 @@ export interface CreateOrderRequest {
   commerceEnabled: boolean;
   /** What the customer agreed to (already validated against the current legal versions). Recorded with the order. */
   consent?: { termsVersion: string; withdrawalVersion: string; ipHash: string | null };
+  /** Fraud limits in cents (C6); null/absent = unlimited. */
+  limits?: { firstOrderCapCents: number | null; dailySpendCapCents: number | null };
   now: Date;
 }
 
@@ -162,6 +164,8 @@ export async function createOrderFromCart(client: PrismaClient, req: CreateOrder
         if (!result.ok) return { ok: false, error: result.error } as const;
 
         const o = result.order;
+        const over = await exceedsSpendLimit(tx, req.customerId, o.totalCents, req.limits, req.now);
+        if (over) return { ok: false, error: { code: "spend_limit", limit: over } } as const;
         await tx.order.create({
           data: {
             id: o.id, orderNumber: o.orderNumber, customerId: o.customerId, status: o.status, paymentStatus: o.paymentStatus, fulfilmentStatus: o.fulfilmentStatus,
@@ -238,6 +242,27 @@ export async function quoteCart(client: PrismaClient, req: { customerId: string;
   if (!result.ok) return { ok: false, error: result.error };
   const o = result.order;
   return { ok: true, quote: { currency: o.currency, subtotalCents: o.subtotalCents, taxCents: o.taxCents, totalCents: o.totalCents, lines: o.items.map((l) => ({ productName: l.productName, quantity: l.quantity, unitPriceCents: l.unitPriceCents, taxRateBps: l.taxRateBps, taxCents: l.taxCents, totalCents: l.totalCents })) } };
+}
+
+const DAY_MS = 24 * 3_600_000;
+
+/**
+ * Fraud limits (C6). "First order": a customer who has never PAID for an order may not place one above the cap. "Daily": this order plus
+ * every order the customer placed in the last 24 hours that is not failed or cancelled may not exceed the cap. Both are measured on the
+ * order total (tax included) and use the application's clock (the order's own "pending" event), and both are off unless configured.
+ */
+async function exceedsSpendLimit(tx: Prisma.TransactionClient, customerId: string, totalCents: number, limits: CreateOrderRequest["limits"], now: Date): Promise<"first_order" | "daily" | null> {
+  if (!limits || (limits.firstOrderCapCents === null && limits.dailySpendCapCents === null)) return null;
+  if (limits.firstOrderCapCents !== null && totalCents > limits.firstOrderCapCents) {
+    const paid = await tx.order.count({ where: { customerId, paymentStatus: { in: ["paid", "partially_refunded", "refunded"] } } });
+    if (paid === 0) return "first_order";
+  }
+  if (limits.dailySpendCapCents !== null) {
+    const since = new Date(now.getTime() - DAY_MS);
+    const recent = await tx.order.aggregate({ _sum: { totalCents: true }, where: { customerId, status: { notIn: ["failed", "cancelled"] }, events: { some: { toStatus: "pending", createdAt: { gt: since } } } } });
+    if ((recent._sum.totalCents ?? 0) + totalCents > limits.dailySpendCapCents) return "daily";
+  }
+  return null;
 }
 
 async function findByIdempotencyKey(db: Db, customerId: string, key: string): Promise<Order | null> {

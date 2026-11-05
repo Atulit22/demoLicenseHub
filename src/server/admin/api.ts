@@ -24,6 +24,7 @@ import { checkMapping, inspect as inspectTable, parseRows, readTable, Spreadshee
 import { parseImport, parseXlsxImport } from "./licenceImport";
 import * as cat from "../repositories/adminCatalogue";
 import * as com from "../repositories/adminCommerce";
+import { resolveByAdmin as resolveExceptionByAdmin } from "../repositories/opsExceptions";
 import { cancelOrder } from "../repositories/orderCancellation";
 import { executeRefund, requestRefund, type RefundFailure, type RefundRow } from "../repositories/refunds";
 import { resolvePaymentProvider } from "../commerce/providers";
@@ -202,6 +203,13 @@ export function buildAdminApi(deps: Partial<ApiDeps> = {}) {
     customerPatch: mutate("PATCH", "customers:manage", parse.parseCustomerStatus, (c, actor, id) => com.setCustomerStatus(c.db, actor, id!, c.input.status, c.now)),
     orders: list("orders:read", q.orders),
     orderGet: detail("orders:read", (c, id) => q.orderDetail(c, id)),
+    // The operations exceptions queue (docs/JOBS.md, docs/CHECKOUT.md): problems that need a person. Resolving needs a reason and is audited.
+    exceptions: list("orders:read", q.exceptions),
+    exceptionResolvePost: mutate("POST", "orders:manage", parse.parseConfirmedReason, async (c, actor, id) => {
+      const out = await resolveExceptionByAdmin(c.db, actor, id!, c.input.reason, c.now);
+      if (out === "not_found") throw new AdminRuleError("not_found", "Exception was not found.");
+      return { id, status: "resolved", already: out === "already" };
+    }),
     // Cancels an unpaid order (the same service and rules as the customer's own cancel). Needs a confirm and a reason; audited.
     orderCancelPost: mutate("POST", "orders:cancel", parse.parseConfirmedReason, async (c, actor, id) => {
       const out = await cancelOrder(c.db, { orderId: id!, actor: { kind: "admin", audit: actor }, reason: c.input.reason, now: c.now });

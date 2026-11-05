@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
-import { OrderCancelControl } from "@/components/admin/OrderControls";
+import { OrderCancelControl, RetryFulfilmentControl } from "@/components/admin/OrderControls";
 import { RefundPanel } from "@/components/admin/RefundPanel";
 import { EmptyState, KV, Mono, Notice, PageHead, Panel, StatusBadge, Td, TableSkeleton, TableWrap, Th, tableClass, trClass } from "@/components/admin/ui";
 import { formatBps, formatDateTime, formatMoney, humanize } from "@/lib/admin/format";
@@ -35,6 +35,7 @@ async function Content({ params }: { params: IdParams }) {
     if (!o) notFound();
     const canPayments = can(ctx, "payments:read");
     const canLicences = can(ctx, "licences:read");
+    const retryable = can(ctx, "licences:manage") && o.paymentStatus === "paid" && o.fulfilmentStatus === "failed";
     const cancellable = can(ctx, "orders:cancel") && o.status === "pending" && o.paymentStatus === "unpaid" && o.fulfilmentStatus === "unfulfilled" && !o.payments.some((p) => ["pending", "authorized", "paid"].includes(p.status));
     return (
       <>
@@ -159,7 +160,7 @@ async function Content({ params }: { params: IdParams }) {
             </Panel>
             <Panel title="Billing address (as at order time)"><Address value={o.billingAddress} /></Panel>
             <Panel title="Shipping address (as at order time)"><Address value={o.shippingAddress} /></Panel>
-            {cancellable && <Panel title="Actions"><OrderCancelControl id={o.id} orderNumber={o.orderNumber} /></Panel>}
+            {(cancellable || retryable) && <Panel title="Actions"><div className="flex flex-col items-start gap-3">{cancellable && <OrderCancelControl id={o.id} orderNumber={o.orderNumber} />}{retryable && <RetryFulfilmentControl orderId={o.id} orderNumber={o.orderNumber} />}</div></Panel>}
             <Panel title="Order">
               <KV columns={1} items={[{ label: "Order number", value: <Mono>{o.orderNumber}</Mono> }, { label: "Placed", value: o.placedAt ? formatDateTime(o.placedAt) : "Not placed" }, { label: "Created", value: formatDateTime(o.createdAt) }, { label: "Currency", value: o.currency }]} />
             </Panel>

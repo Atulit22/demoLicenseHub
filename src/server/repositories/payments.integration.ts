@@ -167,7 +167,7 @@ test("an event for an unknown payment or order reference mutates nothing and is 
   assert.equal(await t.db.paymentWebhookEvent.count(), 0);
 });
 
-test("out-of-order events cannot undo a final state: failed after paid, and paid after failed, are ignored", async () => {
+test("out-of-order events cannot undo a final state: failed after paid is ignored; paid after failed is a LATE CAPTURE (refunded and flagged), never a revival", async () => {
   const paid = await startedPayment("prov-ooo-1");
   await process(event({ id: "e1", providerPaymentId: paid.providerPaymentId }));
   assert.deepEqual(await process(event({ id: "e2", type: "payment.failed", providerPaymentId: paid.providerPaymentId })), { outcome: "ignored" });
@@ -175,9 +175,14 @@ test("out-of-order events cannot undo a final state: failed after paid, and paid
 
   const failed = await startedPayment("prov-ooo-2");
   assert.deepEqual(await process(event({ id: "e3", type: "payment.failed", failureCode: "declined", providerPaymentId: failed.providerPaymentId })), { outcome: "applied" });
-  assert.deepEqual(await process(event({ id: "e4", providerPaymentId: failed.providerPaymentId })), { outcome: "ignored" });
+  // Money the provider says it took for an order that already failed: the order stays failed (and gets no licence), the payment is recorded
+  // as paid because it WAS, a refund is requested and an exception raised (full coverage: src/server/jobs/lifecycle.integration.ts).
+  const late = await process(event({ id: "e4", providerPaymentId: failed.providerPaymentId }));
+  assert.equal(late.outcome, "late_capture");
   const o = await orderOf(failed.orderId);
-  assert.deepEqual([o.status, o.paymentStatus], ["failed", "failed"]);
+  assert.deepEqual([o.status, o.paymentStatus], ["failed", "paid"]);
+  assert.equal(await t.db.refund.count({ where: { orderId: failed.orderId } }), 1);
+  assert.equal(await t.db.opsException.count({ where: { orderId: failed.orderId, type: "late_capture" } }), 1);
   assert.equal((await t.db.payment.findUniqueOrThrow({ where: { id: failed.paymentId } })).failureCode, "declined");
 
   const early = await startedPayment("prov-ooo-3");

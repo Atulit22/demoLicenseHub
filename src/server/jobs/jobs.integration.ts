@@ -3,6 +3,7 @@
 
 import assert from "node:assert/strict";
 import { after, before, beforeEach, test } from "node:test";
+import { unconfiguredPaymentProvider } from "../commerce/payment";
 import { inTransaction } from "../db/prisma";
 import { MemoryMailTransport, unconfiguredTransport, type MailTransport, type OutgoingMail } from "../mail/transport";
 import { backoffMs, claimDue, enqueueEmail, MAX_ATTEMPTS, SEND_LEASE_MS } from "../repositories/emailOutbox";
@@ -26,7 +27,7 @@ beforeEach(async () => {
 
 const MIN = 60_000;
 const at = (minutes: number) => new Date(NOW.getTime() + minutes * MIN);
-const ctx = (mail: MailTransport, now: Date = NOW): JobContext => ({ db: t.db, now: () => now, mail, env: ENABLED_ENV });
+const ctx = (mail: MailTransport, now: Date = NOW): JobContext => ({ db: t.db, now: () => now, mail, payments: unconfiguredPaymentProvider, env: ENABLED_ENV });
 const sendEmailsJob = () => jobNamed("sendEmails")!;
 const draft = (n: number, extra: { dedupeKey?: string } = {}) => ({ template: "test", to: `User${n}@Example.test`, subject: `Hello ${n}`, text: `Body ${n}`, ...extra });
 const rows = () => t.db.emailOutbox.findMany({ orderBy: { createdAt: "asc" } });

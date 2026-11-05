@@ -11,9 +11,10 @@ Authorization: Bearer <JOBS_SECRET>
 | Job | Schedule | What it does |
 |---|---|---|
 | `sendEmails` | every minute | Delivers queued transactional email with retries and backoff. |
-| `releaseExpiredReservations` | every minute | Returns licence keys held for unpaid orders to stock once the hold has run out. |
+| `releaseExpiredReservations` | every minute | Cancels unpaid orders whose 15-minute hold has run out (reason "reservation expired") and returns any other lapsed holds to stock. |
+| `settleStalePayments` | every 5 minutes | Asks the payment provider about payments never settled, applies the answer, and gives up on any still open after 24 h (docs/ORDER-LIFECYCLE.md). |
 
-More jobs (stale-payment settlement, order expiry, reconciliation) are added to `src/server/jobs/index.ts` as they are built.
+More jobs (reconciliation, inventory report) are added to `src/server/jobs/index.ts` as they are built.
 
 ## Calling it
 

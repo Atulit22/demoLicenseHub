@@ -78,6 +78,12 @@ export function checkoutErrorText(code: string, status = 0, message?: string): s
       return "The items in your basket are priced in different currencies. Order them separately.";
     case "commerce_disabled":
       return "Ordering is not open yet.";
+    case "email_not_verified":
+      return message ?? "Verify your email address to place an order. We sent you a link when you registered; you can ask for a new one.";
+    case "spend_limit":
+      return limitReason(message) === "first_order"
+        ? "This order is above the limit for a first order. Please order a smaller amount now, or contact support to raise it."
+        : "This order would take you over our daily ordering limit. Please try again tomorrow, or contact support.";
     case "payments_not_configured":
       return "Payments are not available yet, so this order can't be paid. Nothing has been charged.";
     case "payment_provider_error":
@@ -97,6 +103,15 @@ export function checkoutErrorText(code: string, status = 0, message?: string): s
       return "Could not reach the server. Check your connection and try again.";
     default:
       return status >= 500 ? "Something went wrong on our side. Try again in a moment." : "That did not work. Please try again.";
+  }
+}
+
+function limitReason(detail: string | undefined): string | null {
+  try {
+    const r = (JSON.parse(detail ?? "null") as { limit?: unknown } | null)?.limit;
+    return typeof r === "string" ? r : null;
+  } catch {
+    return null;
   }
 }
 

@@ -14,10 +14,11 @@
 import { inTransaction, type PrismaClient } from "../db/prisma";
 import { transitionOrder, type Order } from "../commerce/order";
 import { addCartItem, getOrCreateCart } from "./carts";
+import { RESERVATION_TTL_MS } from "./reservations";
 import { appendAudit, type AuditActor } from "./adminAudit";
 import { lockOrder, orderSelect, persistOrderChange, toDomainOrder } from "./orders";
 
-export type CancelActor = { kind: "customer"; customerId: string } | { kind: "admin"; audit: AuditActor };
+export type CancelActor = { kind: "customer"; customerId: string } | { kind: "admin"; audit: AuditActor } | { kind: "system" };
 
 export type CancelRefusal = "order_paid" | "payment_in_progress" | "order_in_fulfilment" | "order_closed";
 export type CancelOutcome =
@@ -44,8 +45,8 @@ export function cancelOrder(client: PrismaClient, input: { orderId: string; acto
     if (before.fulfilmentStatus !== "unfulfilled") return refuse("order_in_fulfilment");
     if ((await tx.payment.count({ where: { orderId: before.id, status: { in: [...OPEN_PAYMENT] } } })) > 0) return refuse("payment_in_progress");
 
-    const who = actor.kind === "customer" ? `customer:${actor.customerId}` : `admin:${actor.audit.adminId}`;
-    const reason = input.reason?.trim() || (actor.kind === "customer" ? "cancelled by customer" : "cancelled by administrator");
+    const who = actor.kind === "customer" ? `customer:${actor.customerId}` : actor.kind === "admin" ? `admin:${actor.audit.adminId}` : "system";
+    const reason = input.reason?.trim() || (actor.kind === "customer" ? "cancelled by customer" : actor.kind === "admin" ? "cancelled by administrator" : "cancelled by the system");
     const after = transitionOrder(before, "cancelled", { id: who }, reason, input.now);
     await persistOrderChange(tx, before, after); // releases the reserved keys and writes the status event
     if (actor.kind === "admin") {
@@ -89,4 +90,30 @@ export async function restoreBasketFromOrder(client: PrismaClient, input: { cust
     if (r.ok) restored++; // a product that can no longer be ordered is simply not carried back
   }
   return { ok: true, restored, cancelled };
+}
+
+// ---------- unpaid orders whose hold has run out ----------
+
+export const EXPIRY_REASON = "reservation expired";
+
+/**
+ * An order nobody started paying for keeps its licence keys held only for RESERVATION_TTL_MS. Once that has passed the order is
+ * cancelled ("reservation expired") and its keys return to stock, through the SAME cancellation rules as everyone else (so an order
+ * with a payment in flight, however old, is never touched here). Safe to run concurrently and repeatedly: each cancellation happens
+ * under the order lock and a cancelled order is skipped. At most `limit` orders per call; the next run takes the rest.
+ */
+export async function cancelExpiredUnpaidOrders(client: PrismaClient, now: Date, limit = 200): Promise<number> {
+  const cutoff = new Date(now.getTime() - RESERVATION_TTL_MS);
+  const due = await client.order.findMany({
+    where: { status: "pending", paymentStatus: "unpaid", fulfilmentStatus: "unfulfilled", events: { some: { toStatus: "pending", createdAt: { lte: cutoff } } }, payments: { none: { status: { in: ["pending", "authorized", "paid"] } } } },
+    orderBy: { createdAt: "asc" },
+    take: limit,
+    select: { id: true }, // "pending" is stamped with the application's clock when the order is placed: that, not a database default, starts the hold
+  });
+  let cancelled = 0;
+  for (const o of due) {
+    const out = await cancelOrder(client, { orderId: o.id, actor: { kind: "system" }, reason: EXPIRY_REASON, now });
+    if (out.ok && !out.already) cancelled++;
+  }
+  return cancelled;
 }

@@ -23,6 +23,8 @@ export const fakeEventId = (providerPaymentId: string, type: ProviderEventType) 
 export interface FakePaymentProvider extends PaymentProvider {
   /** What the "provider" would send: the raw JSON body and its signature header. Used by tests and by a developer simulating a payment. */
   signEvent(event: Omit<ProviderEvent, "id"> & { id?: string }): { rawBody: string; headers: Record<string, string> };
+  /** What retrievePayment will report from now on: the stand-in for "the provider settled it while we were not looking". Tests and development only. */
+  setState(providerPaymentId: string, status: ProviderPaymentState["status"]): void;
 }
 
 export function createFakePaymentProvider(opts: { webhookSecret: string }): FakePaymentProvider {
@@ -83,6 +85,12 @@ export function createFakePaymentProvider(opts: { webhookSecret: string }): Fake
         ...(typeof e.providerRefundId === "string" ? { providerRefundId: e.providerRefundId } : {}),
         ...(typeof e.failureCode === "string" ? { failureCode: e.failureCode } : {}),
       };
+    },
+
+    setState(providerPaymentId, status) {
+      const s = states.get(providerPaymentId);
+      if (!s) throw new Error("unknown fake payment");
+      states.set(providerPaymentId, { ...s, status });
     },
 
     signEvent(event) {

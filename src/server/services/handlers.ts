@@ -19,6 +19,7 @@ import type { Order } from "../commerce/order";
 import { fail, isId, isRecord, ok, parseAddCartItem, parseAddress, parseEmail, unknownKeys, type AddressInput, type Result } from "../commerce/validation";
 import { log } from "../logger";
 import { addCartItem, checkStoredCart, clearCartItems, getCart, getOrCreateCart, refreshCartPrices, removeCartItem, setCartItemQuantity, type CartOwner, type MutationResult } from "../repositories/carts";
+import { findCustomerAuthById } from "../repositories/auth";
 import { createCustomer } from "../repositories/customers";
 import { fulfilOrder } from "../repositories/licences";
 import { createOrderFromCart, getOrderForCustomer, listOrdersForCustomer, quoteCart } from "../repositories/orders";
@@ -87,7 +88,10 @@ const CANCEL_REFUSAL_TEXT: Record<CancelRefusal, string> = {
   order_closed: "This order can no longer be cancelled.",
 };
 
-const ORDER_ERROR_STATUS: Record<string, number> = { empty_cart: 422, not_orderable: 422, price_changed: 409, currency_mismatch: 409, tax_unavailable: 422, insufficient_stock: 409 };
+const ORDER_ERROR_STATUS: Record<string, number> = { empty_cart: 422, not_orderable: 422, price_changed: 409, currency_mismatch: 409, tax_unavailable: 422, insufficient_stock: 409, spend_limit: 422 };
+
+/** B4: nothing is reserved or charged for an address nobody has proved they own (it also cuts card-testing and fake accounts). */
+const EMAIL_NOT_VERIFIED_TEXT = "Verify your email address to place an order. We sent you a link when you registered; you can ask for a new one.";
 
 function taxConfigOf(raw: string | null): TaxConfig | null {
   try {
@@ -359,9 +363,10 @@ export function buildHandlers(deps: Partial<ApiDeps> = {}) {
       run: async ({ request, session, input, db, config, now }) => {
         const key = idempotencyKey(request);
         if (!key.ok) return jsonError(400, "invalid_request", undefined, key.errors);
+        if (!(await findCustomerAuthById(db, session!.id))?.emailVerifiedAt) return jsonError(403, "email_not_verified", EMAIL_NOT_VERIFIED_TEXT);
         const taxConfig = taxConfigOf(config.taxRulesJson);
         if (!taxConfig) return jsonError(503, "tax_misconfigured");
-        const result = await createOrderFromCart(db, { customerId: session!.id, idempotencyKey: key.value, billingAddress: input.billingAddress, shippingAddress: input.shippingAddress, taxConfig, commerceEnabled: config.enabled, consent: { ...input.consent, ipHash: consentIpHash(clientAddress(request, deps.env ?? process.env), config.encryptionKey) }, now });
+        const result = await createOrderFromCart(db, { customerId: session!.id, idempotencyKey: key.value, billingAddress: input.billingAddress, shippingAddress: input.shippingAddress, taxConfig, commerceEnabled: config.enabled, consent: { ...input.consent, ipHash: consentIpHash(clientAddress(request, deps.env ?? process.env), config.encryptionKey) }, limits: { firstOrderCapCents: config.fraudFirstOrderCapCents, dailySpendCapCents: config.fraudDailySpendCapCents }, now });
         if (!result.ok) return jsonError(ORDER_ERROR_STATUS[result.error.code] ?? 422, result.error.code, undefined, [JSON.stringify({ ...result.error, code: undefined })]);
         return jsonOk({ order: orderView(result.order) }, result.created ? 201 : 200);
       },
@@ -386,6 +391,7 @@ export function buildHandlers(deps: Partial<ApiDeps> = {}) {
         const { request, session, input, db, config, now } = ctx;
         const key = idempotencyKey(request);
         if (!key.ok) return jsonError(400, "invalid_request", undefined, key.errors);
+        if (!(await findCustomerAuthById(db, session!.id))?.emailVerifiedAt) return jsonError(403, "email_not_verified", EMAIL_NOT_VERIFIED_TEXT);
         const provider = providerFor(ctx, deps.env ?? process.env);
         if (provider === unconfiguredPaymentProvider) return jsonError(503, "payments_not_configured"); // before anything is written
         const started = await startPayment(db, { customerId: session!.id, orderId: input.orderId, idempotencyKey: key.value, provider: provider.key, now, holdMs: config.paymentHoldMs });
@@ -478,7 +484,7 @@ export function buildHandlers(deps: Partial<ApiDeps> = {}) {
         const fake = createFakePaymentProvider({ webhookSecret: config.paymentWebhookSecret });
         const { rawBody, headers } = fake.signEvent({ type: input.outcome === "paid" ? "payment.paid" : "payment.failed", providerPaymentId: input.providerPaymentId, amountCents: payment.amountCents, currency: payment.currency as never, ...(input.outcome === "failed" ? { failureCode: "declined" } : {}) });
         const event = fake.verifyWebhook({ rawBody, headers });
-        const outcome = await processEventAndFulfil(db, "fake", event, now);
+        const outcome = await processEventAndFulfil(db, "fake", event, now, { provider: fake, siteUrl: config.siteUrl });
         return jsonOk({ outcome: outcome.outcome });
       },
     }),
@@ -494,8 +500,8 @@ export function buildHandlers(deps: Partial<ApiDeps> = {}) {
         if (!isId(body.orderId)) errors.push("orderId must be a valid id");
         return errors.length ? fail(...errors) : ok({ orderId: body.orderId as string });
       },
-      run: async ({ session, input, db, now }) => {
-        const out = await fulfilOrder(db, input.orderId, { id: `admin:${session!.id}` }, now);
+      run: async ({ session, input, db, config, now }) => {
+        const out = await fulfilOrder(db, input.orderId, { id: `admin:${session!.id}` }, now, undefined, { siteUrl: config.siteUrl });
         if (out.ok) return jsonOk({ order: orderView(out.order), already: out.already });
         const status = { order_not_found: 404, order_not_ready: 409, insufficient_stock: 409, unfulfillable_item: 422 }[out.code];
         return jsonError(status, out.code);
@@ -515,7 +521,7 @@ export function buildHandlers(deps: Partial<ApiDeps> = {}) {
         const rawBody = await request.text();
         if (rawBody.length > 256 * 1024) return jsonError(413, "body_too_large");
         const event = provider.verifyWebhook({ rawBody, headers: Object.fromEntries(request.headers) });
-        const outcome = await processEventAndFulfil(await d.db(), provider.key, event, d.now());
+        const outcome = await processEventAndFulfil(await d.db(), provider.key, event, d.now(), { provider, siteUrl: config.siteUrl });
         if (outcome.outcome === "unknown_payment") return jsonError(404, "unknown_payment");
         if (outcome.outcome === "unknown_refund") return jsonError(404, "unknown_refund");
         if (outcome.outcome === "rejected") return jsonError(422, "event_rejected");

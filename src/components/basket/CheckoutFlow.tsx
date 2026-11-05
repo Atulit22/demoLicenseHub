@@ -108,7 +108,15 @@ export function CheckoutFlow() {
 
   const set = (k: keyof BillingAddress) => (e: { target: { value: string } }) => setAddress((a) => ({ ...a, [k]: k === "company" || k === "line2" || k === "region" || k === "postalCode" || k === "vatId" ? e.target.value || null : e.target.value }));
 
-  const canPlace = Boolean(quote) && terms && withdrawal && !busy && !redirecting && address.name.trim() !== "" && address.line1.trim() !== "" && address.city.trim() !== "" && Boolean(country);
+  const verified = Boolean(customer?.emailVerified);
+  const [resent, setResent] = useState<"idle" | "sending" | "sent">("idle");
+  const resend = useCallback(async () => {
+    setResent("sending");
+    await api("/api/auth/resend-verification", { method: "POST", body: {} });
+    setResent("sent");
+  }, []);
+
+  const canPlace = verified && Boolean(quote) && terms && withdrawal && !busy && !redirecting && address.name.trim() !== "" && address.line1.trim() !== "" && address.city.trim() !== "" && Boolean(country);
 
   const submit = useCallback(
     async (e: FormEvent) => {
@@ -244,6 +252,13 @@ export function CheckoutFlow() {
         <div className="flex flex-wrap items-center gap-3 rounded-store-sm border border-warning/40 bg-surface px-3 py-2 text-sm">
           <span>A price in your basket changed.</span>
           <Button type="button" variant="outline" onClick={() => { setErrors([]); void acceptPriceChanges(); }}>Update my basket to the current prices</Button>
+        </div>
+      )}
+      {!verified && (
+        <div role="alert" className="space-y-2 rounded-store-sm border border-warning/40 bg-surface px-3 py-3 text-sm">
+          <p className="font-medium">Verify your email address to place an order.</p>
+          <p className="text-fg-muted">We sent a link to {customer?.email} when you registered. Open it, then come back to this page and press the button again.</p>
+          <Button type="button" variant="outline" onClick={() => void resend()} disabled={resent !== "idle"}>{resent === "sent" ? "Verification email sent" : resent === "sending" ? "Sending…" : "Send the link again"}</Button>
         </div>
       )}
       {errors.length > 0 && <Notice kind="error">{errors.join(" ")}</Notice>}

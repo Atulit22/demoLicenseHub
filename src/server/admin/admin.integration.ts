@@ -152,6 +152,8 @@ const E: Endpoint[] = [
   { handler: "orders", method: "GET", path: "/api/admin/orders", permission: "orders:read" },
   { handler: "orderGet", method: "GET", path: "/api/admin/orders/x1", permission: "orders:read", id: "x1" },
   { handler: "orderCancelPost", method: "POST", path: "/api/admin/orders/x1/cancel", permission: "orders:cancel", id: "x1", body: { confirm: true, reason: "Customer asked by phone" } },
+  { handler: "exceptions", method: "GET", path: "/api/admin/exceptions", permission: "orders:read" },
+  { handler: "exceptionResolvePost", method: "POST", path: "/api/admin/exceptions/x1/resolve", permission: "orders:manage", id: "x1", body: { confirm: true, reason: "Refund confirmed with the provider" } },
   { handler: "refundPost", method: "POST", path: "/api/admin/payments/x1/refunds", permission: "refunds:process", id: "x1", body: { amountCents: 100, reason: "Customer request", confirm: true } },
   { handler: "refundRetryPost", method: "POST", path: "/api/admin/refunds/x1/retry", permission: "refunds:process", id: "x1", body: { confirm: true, reason: "Retry after outage" } },
   { handler: "payments", method: "GET", path: "/api/admin/payments", permission: "payments:read" },

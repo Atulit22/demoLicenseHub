@@ -13,6 +13,7 @@ import * as sup from "../repositories/adminSupply";
 import { listMySessions, mySecurity } from "../auth/adminAccount";
 import { loadConfig } from "../commerce/config";
 import { JOBS } from "../jobs";
+import { listExceptions } from "../repositories/opsExceptions";
 import { outboxCounts } from "../repositories/emailOutbox";
 import { latestRuns, listJobRuns } from "../repositories/jobRuns";
 import { listInvitations } from "../repositories/adminLifecycle";
@@ -337,6 +338,12 @@ export async function accountOverview(ctx: ReadCtx) {
 export async function invitations(ctx: ReadCtx, sp: SearchInput) {
   requirePermission(ctx.session, "admins:read");
   return { list: await listInvitations(ctx.db, pageOf(sp), ctx.now) };
+}
+
+/** Commerce > Exceptions: what needs a person, open first. */
+export async function exceptions(ctx: ReadCtx, sp: SearchInput) {
+  requirePermission(ctx.session, "orders:read");
+  return { list: await listExceptions(ctx.db, { status: oneOf(sp, "status", ["open", "resolved"] as const) }, pageOf(sp)) };
 }
 
 /** System > Jobs: each job's schedule and last run, the email queue, and the run history. */

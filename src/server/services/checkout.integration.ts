@@ -293,3 +293,98 @@ test("the fake payment endpoint does not exist in production or beside a real pr
   assert.equal((await call(ENABLED_ENV, { providerPaymentId: `fake_pay_${"0".repeat(24)}`, outcome: "paid" })).status, 404);
   assert.equal((await t.db.order.findUniqueOrThrow({ where: { id: orderId } })).paymentStatus, "pending", "none of those changed the order");
 });
+
+// ---------- verified email (B4) ----------
+
+test("an unverified customer cannot place an order or start a payment: 403 with a message, and nothing is reserved or created", async () => {
+  await createVariant(t.db, { key: "k1", sku: "K1-SKU", priceCents: 10_000 });
+  await importKeys("K1-SKU", ["K1-KEY-1", "K1-KEY-2"]);
+  const dan = { id: await createCustomer(t.db, "dan@example.test", { verified: false }), as: "" };
+  dan.as = `customer:${dan.id}`;
+  await fillCart(dan, "test-k1", 1);
+  const refused = await order(dan, "order-key-0001");
+  assert.equal(refused.status, 403);
+  const body = await json(refused);
+  assert.equal(body.error.code, "email_not_verified");
+  assert.match(body.error.message, /Verify your email/);
+  assert.equal(await t.db.order.count(), 0);
+  assert.deepEqual(await keyStates(), { available: 2 }, "no key was held for an unproven address");
+
+  // verified: the same request works
+  await t.db.customer.update({ where: { id: dan.id }, data: { emailVerifiedAt: NOW } });
+  const placed = await order(dan, "order-key-0001");
+  assert.equal(placed.status, 201);
+  const orderId = (await json(placed)).order.id as string;
+
+  // and the payment gate checks again (an address can be un-verified, e.g. changed): 403, no payment row
+  await t.db.customer.update({ where: { id: dan.id }, data: { emailVerifiedAt: null } });
+  const pay = await shop().paymentsPost(req("POST", "/api/payments", { as: dan.as, body: { orderId }, headers: { "idempotency-key": "pay-key-0001" } }));
+  assert.equal(pay.status, 403);
+  assert.equal((await json(pay)).error.code, "email_not_verified");
+  assert.equal(await t.db.payment.count(), 0);
+});
+
+// ---------- fraud limits (C6) ----------
+
+const capped = (first: string | undefined, daily: string | undefined) => ({ ...ENABLED_ENV, FRAUD_FIRST_ORDER_CAP_CENTS: first, FRAUD_DAILY_SPEND_CAP_CENTS: daily });
+
+test("a first order above the configured cap is refused with a specific message; a smaller one, or any order after a paid one, is fine", async () => {
+  const { alice } = await setup(2); // two units = 25,000 with tax
+  const h = shop(capped("20000", undefined));
+  const refused = await order(alice, "order-key-0001", { billingAddress: ADDRESS, consent: CONSENT }, h);
+  assert.equal(refused.status, 422);
+  const body = await json(refused);
+  assert.equal(body.error.code, "spend_limit");
+  assert.match(JSON.stringify(body), /first_order/);
+  assert.equal(await t.db.order.count(), 0);
+  assert.deepEqual(await keyStates(), { available: 2 });
+
+  // one unit (12,500) is under the cap
+  await h.cartItemsPost(req("POST", "/api/cart/items", { as: alice.as, body: { variantId: "test-k1", quantity: 1 } })); // now 3 in the cart: remove down to 1
+  await h.cartItemPatch(req("PATCH", "/api/cart/items/test-k1", { as: alice.as, body: { quantity: 1 } }), ctx({ productId: "test-k1" }));
+  const ok = await order(alice, "order-key-0002", { billingAddress: ADDRESS, consent: CONSENT }, h);
+  assert.equal(ok.status, 201, JSON.stringify(await json(ok)));
+
+  // once the customer has a PAID order the first-order cap no longer applies
+  const orderId = (await json(ok)).order.id as string;
+  await t.db.order.update({ where: { id: orderId }, data: { status: "paid", paymentStatus: "paid" } });
+  await fillCart(alice, "test-k1", 1);
+  const again = await order(alice, "order-key-0003", { billingAddress: ADDRESS, consent: CONSENT }, h);
+  assert.equal(again.status, 201, JSON.stringify(await json(again)));
+});
+
+test("the daily spend cap counts the last 24 hours of live orders, ignores failed and cancelled ones, and expires after a day", async () => {
+  await createVariant(t.db, { key: "k1", sku: "K1-SKU", priceCents: 10_000 });
+  await importKeys("K1-SKU", ["K1-KEY-1", "K1-KEY-2", "K1-KEY-3"]);
+  const alice = await buyer("alice@example.test");
+  const env = capped(undefined, "20000");
+  const placeAt = async (key: string, now: Date) => {
+    const h = buildHandlers(testDeps(t.db, { env, now }));
+    await h.cartClear(req("DELETE", "/api/cart", { as: alice.as })); // a refused attempt leaves its item behind
+    await fillCart(alice, "test-k1", 1);
+    return order(alice, key, { billingAddress: ADDRESS, consent: CONSENT }, h);
+  };
+  const first = await placeAt("order-key-0001", NOW);
+  assert.equal(first.status, 201); // 12,500 of 20,000
+  const second = await placeAt("order-key-0002", new Date(NOW.getTime() + 60_000));
+  assert.equal(second.status, 422);
+  assert.match(JSON.stringify(await json(second)), /daily/);
+
+  // cancelling the first frees the allowance
+  const firstId = (await json(first)).order.id as string;
+  assert.equal((await shop(env).orderCancelPost(req("POST", `/api/orders/${firstId}/cancel`, { as: alice.as, body: {} }), ctx({ id: firstId }))).status, 200);
+  assert.equal((await placeAt("order-key-0003", new Date(NOW.getTime() + 120_000))).status, 201);
+
+  // 25 hours later the earlier order no longer counts
+  const later = await placeAt("order-key-0004", new Date(NOW.getTime() + 25 * 3_600_000));
+  assert.equal(later.status, 201, JSON.stringify(await json(later)));
+});
+
+test("no limit is configured by default, and a malformed limit turns commerce off with a reason instead of being ignored", async () => {
+  const { alice } = await setup(2);
+  assert.equal((await order(alice, "order-key-0001")).status, 201, "unset = unlimited");
+  const status = async (env: Record<string, string | undefined>) => (await json(await shop(env).commerceStatus(req("GET", "/api/commerce/status")))).open;
+  assert.equal(await status(capped("abc", undefined)), false);
+  assert.equal(await status(capped(undefined, "0")), false);
+  assert.equal(await status(capped("20000", "50000")), true);
+});

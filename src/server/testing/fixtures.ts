@@ -96,8 +96,8 @@ export async function createVariant(db: PrismaClient, o: VariantOptions): Promis
   return { id: variant.id, publicId: `test-${o.key}` };
 }
 
-export async function createCustomer(db: PrismaClient, email: string): Promise<string> {
-  return (await db.customer.create({ data: { email }, select: { id: true } })).id;
+export async function createCustomer(db: PrismaClient, email: string, opts: { verified?: boolean } = {}): Promise<string> {
+  return (await db.customer.create({ data: { email, emailVerifiedAt: opts.verified === false ? null : NOW }, select: { id: true } })).id;
 }
 
 export const customerSession = (id: string): Session => ({ kind: "customer", id });

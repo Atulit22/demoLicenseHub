@@ -22,6 +22,9 @@ export interface CommerceConfig {
   secureCookies: boolean;
   /** Administrators must have two-step verification on to use the console. ADMIN_MFA_REQUIRED=true|false; unset = required in production. */
   adminMfaRequired: boolean;
+  /** Fraud limits (C6), in cents. null = no limit. FRAUD_FIRST_ORDER_CAP_CENTS / FRAUD_DAILY_SPEND_CAP_CENTS: whole positive numbers. The amounts are a business decision; none is built in. */
+  fraudFirstOrderCapCents: number | null;
+  fraudDailySpendCapCents: number | null;
   /** Refund of a licence key the customer was already shown. REFUND_REVEALED_KEYS=allow enables it (with an explicit acknowledgement); anything else, or unset, is "deny". A business decision: see docs/REFUNDS.md. */
   refundRevealedKeys: RevealedKeyPolicy;
 }
@@ -51,6 +54,14 @@ export function loadConfig(env: Env = process.env): CommerceConfig {
   const holdMinutes = rawHold === null ? DEFAULT_PAYMENT_HOLD_MINUTES : /^\d{1,3}$/.test(rawHold) ? Number(rawHold) : NaN;
   const holdValid = holdMinutes >= MIN_PAYMENT_HOLD_MINUTES && holdMinutes <= MAX_PAYMENT_HOLD_MINUTES;
 
+  const cap = (raw: string | undefined) => {
+    const v = clean(raw);
+    if (v === null) return { value: null, bad: false };
+    return /^\d{1,9}$/.test(v) && Number(v) > 0 ? { value: Number(v), bad: false } : { value: null, bad: true };
+  };
+  const firstCap = cap(env.FRAUD_FIRST_ORDER_CAP_CENTS);
+  const dailyCap = cap(env.FRAUD_DAILY_SPEND_CAP_CENTS);
+
   const adminMfaRequired = env.ADMIN_MFA_REQUIRED === "true" ? true : env.ADMIN_MFA_REQUIRED === "false" ? false : env.NODE_ENV === "production";
 
   const requested = env.COMMERCE_ENABLED === "true";
@@ -63,6 +74,8 @@ export function loadConfig(env: Env = process.env): CommerceConfig {
     if (!paymentWebhookSecret) problems.push("PAYMENT_WEBHOOK_SECRET is not set");
     if (!encryptionKey) problems.push("ENCRYPTION_KEY must be 32 bytes, base64-encoded");
     if (!holdValid) problems.push(`PAYMENT_HOLD_MINUTES must be a whole number from ${MIN_PAYMENT_HOLD_MINUTES} to ${MAX_PAYMENT_HOLD_MINUTES}`);
+    if (firstCap.bad) problems.push("FRAUD_FIRST_ORDER_CAP_CENTS must be a whole number of cents greater than zero");
+    if (dailyCap.bad) problems.push("FRAUD_DAILY_SPEND_CAP_CENTS must be a whole number of cents greater than zero");
     if (!taxRulesJson) problems.push("TAX_RULES_JSON is not set (LicenseHub's tax rules have not been supplied)");
   }
   return {
@@ -78,6 +91,8 @@ export function loadConfig(env: Env = process.env): CommerceConfig {
     taxRulesJson,
     secureCookies,
     adminMfaRequired,
+    fraudFirstOrderCapCents: firstCap.value,
+    fraudDailySpendCapCents: dailyCap.value,
     refundRevealedKeys: parseRevealedKeyPolicy(env.REFUND_REVEALED_KEYS),
   };
 }

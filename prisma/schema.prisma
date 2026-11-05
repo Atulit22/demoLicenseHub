@@ -1045,3 +1045,38 @@ model EmailOutbox {
   @@index([status, nextAttemptAt])
   @@index([orderId])
 }
+
+// ---------- operations exceptions ----------
+
+enum OpsExceptionStatus {
+  open
+  resolved
+}
+
+/// Something that needs a person: money taken with no order, a paid order whose licence could not be assigned, a payment the provider
+/// never settled. Raised by the code paths that hit the problem (in the same transaction where possible); resolved by an administrator
+/// or by the system when the problem fixes itself. `dedupeKey` makes raising idempotent: the same problem is one open row, however many
+/// times it is detected. The full inbox (more types, actions, alerts) is backlog E1; this is the minimum the order lifecycle needs.
+model OpsException {
+  id             String             @id @default(cuid())
+  /// "late_capture" | "payment_stale" | "fulfilment_failed" | ...
+  type           String
+  /// "warning" or "critical".
+  severity       String
+  status         OpsExceptionStatus @default(open)
+  summary        String
+  /// Copies, not foreign keys: the record outlives anything it points at.
+  orderId        String?
+  paymentId      String?
+  /// Counts and ids only: never a licence key, a token or a card detail.
+  detail         Json               @default("{}")
+  dedupeKey      String             @unique
+  createdAt      DateTime           @default(now())
+  resolvedAt     DateTime?
+  /// "admin:<id>" or "system".
+  resolvedBy     String?
+  resolutionNote String?
+
+  @@index([status, createdAt(sort: Desc)])
+  @@index([orderId])
+}

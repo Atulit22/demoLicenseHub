@@ -9,15 +9,20 @@
 
 import type { PrismaClient } from "../db/prisma";
 import { log } from "../logger";
+import type { PaymentProvider } from "../commerce/payment";
 import type { MailTransport } from "../mail/transport";
 import { finishJobRun, startJobRun } from "../repositories/jobRuns";
 import { releaseExpiredReservations } from "../repositories/licences";
+import { cancelExpiredUnpaidOrders } from "../repositories/orderCancellation";
+import { settleStalePayments } from "./settleStalePayments";
 import { sendEmails } from "./sendEmails";
 
 export interface JobContext {
   db: PrismaClient;
   now: () => Date;
   mail: MailTransport;
+  /** The configured payment provider (an unconfigured one refuses every call, which the jobs treat as "unknown"). */
+  payments: PaymentProvider;
   env: Record<string, string | undefined>;
 }
 
@@ -44,10 +49,20 @@ export const JOBS: readonly JobDef[] = [
   },
   {
     name: "releaseExpiredReservations",
-    description: "Returns licence keys held for unpaid orders to stock once the hold has run out.",
+    description: "Cancels unpaid orders whose hold has run out (reason \"reservation expired\") and returns any other lapsed holds to stock.",
     every: "every minute",
     leaseMs: 5 * 60_000,
-    run: async (ctx) => ({ released: await releaseExpiredReservations(ctx.db, ctx.now()) }),
+    run: async (ctx) => {
+      const cancelledOrders = await cancelExpiredUnpaidOrders(ctx.db, ctx.now());
+      return { cancelledOrders, released: await releaseExpiredReservations(ctx.db, ctx.now()) };
+    },
+  },
+  {
+    name: "settleStalePayments",
+    description: "Asks the payment provider about payments that were never settled, applies the answer, and gives up on any still open after 24 hours.",
+    every: "every 5 minutes",
+    leaseMs: 10 * 60_000,
+    run: settleStalePayments,
   },
 ];
 
