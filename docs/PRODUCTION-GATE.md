@@ -16,7 +16,7 @@ items marked **[ADVISER]** need a qualified accountant or lawyer, and the applic
 | Licences | Encrypted + fingerprinted; reserve/assign/deliver under row locks (`FOR UPDATE SKIP LOCKED`); customer reveal is owner-only, rate-limited, logged; admin import, detail, disable. |
 | Customers | Registration, login, server sessions, verification, reset: built. **Nothing is emailed in production.** |
 | Admin | RBAC (`admin`/`super_admin`), append-only audit, ~30 pages. TOTP MFA, invitations, password change/reset and session management built; reset/invitation **emails** await the email provider. |
-| Rate limiting | **Implemented** (DB-backed, per address/session) for customer + admin login, register, forgot/reset password, payment, reveal. **Not** covered: `verify-email`, `resend-verification`, `POST /api/customer/password`; no per-account lockout. |
+| Rate limiting | **Implemented** (DB-backed, shared by all instances; per address, account or session) for customer + admin login, register, forgot/reset password, verify-email, resend-verification, customer password change, payment, reveal. Sign-in is also limited per email. `TRUSTED_PROXY_HOPS` must be verified behind the real proxy chain (see COMMERCE-SLICE.md). |
 | Email | Auth tokens only; unconfigured in production (see email doc). |
 | Support, refunds, replacement | **Do not exist.** Blocked on payment + email providers. |
 
@@ -94,5 +94,5 @@ Missing, in order:
 ## 9. Blockers
 
 * **BLOCKING:** payment provider selection + written acceptance; email provider selection; reseller authorisations and supplier agreements; tax and legal adviser sign-off; encryption-key escrow/restore.
-* **NON-BLOCKING (before launch, not before building):** CSP nonce; rate limits for verify/resend/customer-password; audit-table database role without DELETE/TRUNCATE; separate fingerprint key.
+* **NON-BLOCKING (before launch, not before building):** CSP nonce; audit-table database role without DELETE/TRUNCATE; separate fingerprint key.
 * **FUTURE:** support cases, replacement, refunds (blocked on the two providers); invoices and credit notes; analytics; finer admin roles.

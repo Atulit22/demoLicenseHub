@@ -109,7 +109,7 @@ Every non-GET request must carry an `Origin` equal to `NEXT_PUBLIC_SITE_URL` (mi
 
 ## Rate limiting
 
-Implemented in `src/server/rateLimit.ts` and declared per route: sign-in (per address and per email, administrators in their own buckets), registration, forgot / reset password (per address, forgot also per email), verify-email and password change. The limiters, defaults, keys and `TRUSTED_PROXY_HOPS` are listed in [COMMERCE-SLICE.md](COMMERCE-SLICE.md#rate-limiting). Still open: alerting on admin sign-in failures, exponential back-off, and `resend-verification` (signed-in only).
+Implemented in `src/server/rateLimit.ts` and declared per route: sign-in (per address and per email, administrators in their own buckets), registration, forgot / reset password (per address, forgot also per email), verify-email (20 per hour per address), resend-verification (5 per hour per account and 20 per hour per address) and password change (10 per hour per account); the last three have their own buckets, separate from password reset. The limiters, defaults, keys, operation and the `TRUSTED_PROXY_HOPS` requirement are in [COMMERCE-SLICE.md](COMMERCE-SLICE.md#rate-limiting). Still open: alerting on admin sign-in failures and exponential back-off.
 
 ## Environment
 

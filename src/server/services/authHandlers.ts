@@ -156,7 +156,7 @@ export function buildAuthHandlers(deps: Partial<ApiDeps> = {}) {
     /** POST /api/auth/verify-email { token }. POST, not GET: a mail scanner following a link must not spend the token. */
     verifyEmail: r<{ token: unknown }>({
       method: "POST",
-      rateLimit: { name: "password", by: "address" },
+      rateLimit: { name: "verifyEmail", by: "address" },
       auth: "none",
       parse: (body) => (isRecord(body) && typeof body.token === "string" && Object.keys(body).length === 1 ? ok({ token: body.token }) : fail('body must be { "token": "..." }')),
       run: async (ctx) => ((await verifyEmail(ctxOf(ctx), ctx.input.token)) ? jsonOk({ verified: true }) : jsonError(400, "invalid_token", "This link is invalid or has expired.")),
@@ -165,6 +165,9 @@ export function buildAuthHandlers(deps: Partial<ApiDeps> = {}) {
     /** POST /api/auth/resend-verification (signed in). Same 202 whether or not a message was needed. */
     resendVerification: r({
       method: "POST",
+      // Per account first: once an account is refused the request stops there and no longer spends the shared per-address budget,
+      // so one abusive account cannot use up the allowance of everyone behind the same address.
+      rateLimit: [{ name: "resendVerification", by: "session" }, { name: "resendVerificationAddress", by: "address" }],
       auth: "customer",
       parse: NO_BODY,
       run: async (ctx) => {
@@ -255,7 +258,7 @@ export function buildAuthHandlers(deps: Partial<ApiDeps> = {}) {
     /** POST /api/customer/password { currentPassword, newPassword }: ends every session and starts a fresh one here. */
     passwordChange: r<{ currentPassword: unknown; newPassword: unknown }>({
       method: "POST",
-      rateLimit: { name: "password", by: "session" },
+      rateLimit: { name: "passwordChange", by: "session" },
       auth: "customer",
       parse: (body) => {
         if (!isRecord(body)) return fail("body must be a JSON object");

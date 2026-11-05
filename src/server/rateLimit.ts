@@ -36,6 +36,14 @@ export const DEFAULT_LIMITS = {
   reveal: { limit: 30, windowSec: 600 },
   orderCancel: { limit: 10, windowSec: 600 },
   adminRefund: { limit: 30, windowSec: 600 },
+  // Customer email verification and password change have their own buckets, so a burst of password-reset traffic from one address
+  // cannot lock people out of verifying their email (or the reverse). verifyEmail is per client address (the token itself has 256 bits
+  // of randomness, so this limits load, not guessing); resendVerification is per customer and resendVerificationAddress per client
+  // address (two names because a name carries one limit); passwordChange is per customer and counts wrong-password guesses.
+  verifyEmail: { limit: 20, windowSec: 3600 },
+  resendVerification: { limit: 5, windowSec: 3600 },
+  resendVerificationAddress: { limit: 20, windowSec: 3600 },
+  passwordChange: { limit: 10, windowSec: 3600 },
   // Administrator lifecycle. adminLogin is per client address and adminAccount per email, so a rotated address cannot brute-force one
   // account; adminMfa limits second-factor guesses (per address and per administrator); adminReset covers reset and invitation links;
   // adminSecurity covers a signed-in administrator's own password, two-step and invitation actions.

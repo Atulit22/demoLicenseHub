@@ -53,14 +53,54 @@ exceeded rule answers 429 with `Retry-After`. Override any default with `RATE_LI
 | `adminLogin` | 10 / 15 min | address | `POST /api/admin/auth/login` |
 | `account` | 10 / 15 min | email (customer, admin and reset kept apart) | customer sign-in, admin sign-in, forgot-password |
 | `register` | 10 / hour | address | `POST /api/auth/register` |
-| `password` | 10 / hour | address, or session for password change | forgot-password, reset-password, verify-email, `POST /api/customer/password` |
+| `password` | 10 / hour | address | forgot-password, reset-password |
+| `verifyEmail` | 20 / hour | address | `POST /api/auth/verify-email` |
+| `resendVerification` | 5 / hour | customer (account) | `POST /api/auth/resend-verification` |
+| `resendVerificationAddress` | 20 / hour | address | `POST /api/auth/resend-verification` (checked after the account rule) |
+| `passwordChange` | 10 / hour | customer (account) | `POST /api/customer/password` (wrong-password guesses count) |
 | `payment` | 20 / 10 min | session | `POST /api/payments` |
 | `reveal` | 30 / 10 min | session | licence reveal |
 
 Client address: the `X-Forwarded-For` entry `TRUSTED_PROXY_HOPS` places from the right (default 1), so entries the client wrote
 are ignored; `X-Real-IP` only when there is no `X-Forwarded-For`. Set `TRUSTED_PROXY_HOPS` to the number of proxies in front of
-the app. Not covered: `resend-verification` (needs a session; the email boundary decides how often mail is sent) and back-off
-beyond fixed windows. The `account` limiter lets someone who knows an email lock its sign-in for one window, never longer.
+the app (see "Operating the limiters" below). Not covered: back-off beyond fixed windows. The `account` limiter lets someone who knows an
+email lock its sign-in for one window, never longer.
+
+### Operating the limiters (verify-email, resend-verification, password change)
+
+* **Isolated buckets.** `verifyEmail` and `passwordChange` have their own counters, so a burst of password-reset requests from one address
+  cannot lock people out of verifying their email, or the reverse. Each limiter is overridden on its own in `RATE_LIMITS`, e.g.
+  `RATE_LIMITS={"resendVerification":{"limit":3,"windowSec":3600}}`; an invalid entry affects only that limiter (its default applies) and
+  limiting can never be switched off.
+* **Shared by every instance.** Counters are rows in PostgreSQL updated with one atomic upsert, so any number of app instances share one
+  budget and concurrent requests cannot both take the last slot (tested with parallel requests across separate handler instances).
+  Nothing is kept in process memory.
+* **What a customer sees.** `429` with `Retry-After` (whole seconds until the current window ends) and the same generic body for every
+  limiter: no message depends on whether an account, token or address exists. A refused request sends no email and changes nothing.
+  `resend-verification` answers a uniform `202` otherwise, and `verify-email` counts valid and invalid tokens alike.
+* **Order of rules.** `resend-verification` checks the account first and the address second. Once an account is refused, its further
+  requests stop there and do not spend the shared per-address budget, so one abusive account cannot use up the allowance of other
+  customers behind the same address. A request refused by the address rule has already used one of its account's five.
+* **Anonymous requests** to `resend-verification` get `401` before any counter is touched.
+* **Fixed windows.** A caller can use up to twice the limit across a window boundary (the end of one window and the start of the next).
+  Counters of windows older than two days are deleted opportunistically.
+* **Tuning.** If support hears "too many attempts" from a real customer, raise that limiter in `RATE_LIMITS` (no deploy of code needed, only
+  a restart with the new environment); the response's `Retry-After` tells you how long the customer must wait.
+
+### `TRUSTED_PROXY_HOPS` is a deployment requirement
+
+Every per-address limiter identifies the caller from `X-Forwarded-For`. The value is only correct if `TRUSTED_PROXY_HOPS` equals the
+number of proxies between the internet and the app that **append** to that header (default 1; a CDN in front of a load balancer is 2).
+
+| Misconfiguration | Effect |
+|---|---|
+| Set too low (e.g. 1 behind a CDN + load balancer) | The "client" is an intermediate proxy, shared by many customers: they exhaust each other's per-address budgets and lock one another out. |
+| Set too high | An entry the client wrote is used as the address: a caller can pick a fresh bucket by forging the header and the per-address limits stop working. |
+| No proxy sets `X-Forwarded-For` or `X-Real-IP` | Every caller falls into one shared `unknown` bucket (fail closed): customers lock each other out. |
+
+Per-account limits (`resendVerification`, `passwordChange`, sign-in `account`) do not depend on the address and still hold. Before launch,
+and again whenever a CDN, WAF or load balancer is added or removed, verify the value behind the real proxy chain (see
+`PRODUCTION-COMMERCE-CHECKLIST.md`). The hosting and CDN choice is still open, so this value cannot be fixed yet.
 
 ## Database
 
