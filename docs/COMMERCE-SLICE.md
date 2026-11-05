@@ -47,19 +47,29 @@ logged as `reveal_denied`. Both endpoints stay available when ordering is closed
 `rateLimit` (one rule or a list; `by: "address" | "session" | "input"`) and counted just before the operation runs; the first
 exceeded rule answers 429 with `Retry-After`. Override any default with `RATE_LIMITS` (see `.env.example`).
 
-| Limiter | Default | Key | Routes |
+| Limiter | Default | Keyed by | Routes |
 |---|---|---|---|
-| `login` | 20 / 15 min | address | `POST /api/auth/login` |
-| `adminLogin` | 10 / 15 min | address | `POST /api/admin/auth/login` |
-| `account` | 10 / 15 min | email (customer, admin and reset kept apart) | customer sign-in, admin sign-in, forgot-password |
-| `register` | 10 / hour | address | `POST /api/auth/register` |
-| `password` | 10 / hour | address | forgot-password, reset-password |
-| `verifyEmail` | 20 / hour | address | `POST /api/auth/verify-email` |
+| `login` | 20 / 15 min | client address | `POST /api/auth/login` |
+| `account` | 10 / 15 min | email (customer sign-in and password reset are kept apart: the key is prefixed `customer:` or `reset:`) | `POST /api/auth/login` (with `login`), `POST /api/auth/forgot-password` (with `password`) |
+| `register` | 10 / hour | client address | `POST /api/auth/register` |
+| `password` | 10 / hour | client address | `POST /api/auth/forgot-password`, `POST /api/auth/reset-password` |
+| `verifyEmail` | 20 / hour | client address | `POST /api/auth/verify-email` |
 | `resendVerification` | 5 / hour | customer (account) | `POST /api/auth/resend-verification` |
-| `resendVerificationAddress` | 20 / hour | address | `POST /api/auth/resend-verification` (checked after the account rule) |
+| `resendVerificationAddress` | 20 / hour | client address | `POST /api/auth/resend-verification` (checked after the account rule) |
 | `passwordChange` | 10 / hour | customer (account) | `POST /api/customer/password` (wrong-password guesses count) |
-| `payment` | 20 / 10 min | session | `POST /api/payments` |
-| `reveal` | 30 / 10 min | session | licence reveal |
+| `payment` | 20 / 10 min | customer | `POST /api/payments` |
+| `reveal` | 30 / 10 min | customer | `POST /api/orders/<id>/licences/<assignmentId>/reveal` |
+| `orderCancel` | 10 / 10 min | customer | `POST /api/orders/<id>/cancel` |
+| `adminLogin` | 20 / 15 min | client address | `POST /api/admin/auth/login` |
+| `adminAccount` | 10 / 15 min | email | `POST /api/admin/auth/login` (with `adminLogin`). Administrator accounts have their own budget: customer traffic cannot lock them out |
+| `adminMfa` | 10 / 15 min | client address (sign-in step only) **and** administrator | `POST /api/admin/auth/mfa` (address, plus the administrator once the challenge is claimed); `POST /api/admin/me/mfa/enable`, `/mfa/disable`, `/mfa/recovery-codes` (administrator) |
+| `adminReset` | 5 / hour | client address; forgot-password also by email | `POST /api/admin/auth/forgot-password` (address and email), `POST /api/admin/auth/reset-password` and `POST /api/admin/auth/accept-invite` (address) |
+| `adminSecurity` | 15 / hour | administrator (session) | `POST /api/admin/me/password`, `DELETE /api/admin/me/sessions/<id>`, `POST /api/admin/me/sessions/revoke-others`, `POST /api/admin/me/mfa/setup`, `/mfa/enable`, `/mfa/disable`, `/mfa/recovery-codes` |
+| `adminRefund` | 30 / 10 min | administrator (session) | `POST /api/admin/payments/<id>/refunds` |
+
+"Customer" and "administrator" mean the signed-in account (its id, not its cookie), so extra sessions do not multiply the allowance. Every
+default above is the value in `DEFAULT_LIMITS` (`src/server/rateLimit.ts`) and every route is the one that declares the rule; a test that
+fails if this table and the code disagree does not exist yet, so re-check both when changing either.
 
 Client address: the `X-Forwarded-For` entry `TRUSTED_PROXY_HOPS` places from the right (default 1), so entries the client wrote
 are ignored; `X-Real-IP` only when there is no `X-Forwarded-For`. Set `TRUSTED_PROXY_HOPS` to the number of proxies in front of
