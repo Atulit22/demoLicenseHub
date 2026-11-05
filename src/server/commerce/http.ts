@@ -98,6 +98,13 @@ export interface RouteContext<T> {
   params: Record<string, string>;
 }
 
+/** One rate-limit rule. `input` keys the counter on a value from the parsed body (such as the e-mail address), so one account cannot be hammered from many addresses. */
+export interface RateRule<T> {
+  name: LimiterName;
+  by: "address" | "session" | "input";
+  key?: (input: T) => string;
+}
+
 export interface RouteSpec<T> {
   method: "GET" | "POST" | "PATCH" | "DELETE";
   auth: AuthLevel;
@@ -106,7 +113,9 @@ export interface RouteSpec<T> {
   /** "open" = not a commerce operation, so the commerce switch does not apply (accounts, admin, sign-in). Default: gated. */
   commerce?: "gated" | "open";
   /** Rate limit: counted once per request that passes every other gate, just before the operation runs. `address` = the client address, `session` = the signed-in caller. */
-  rateLimit?: { name: LimiterName; by: "address" | "session" };
+  rateLimit?: RateRule<T> | RateRule<T>[];
+  /** Admin routes only: reachable by an administrator who has not yet set up two-step verification, even when it is required (enrolment, sign-out, own-account reads). */
+  allowWithoutMfa?: boolean;
   /** Largest accepted JSON body in bytes. Default 16 KB; only bulk endpoints (the licence import) raise it. */
   maxBodyBytes?: number;
   /** Strict body parser for mutating routes. */
@@ -136,6 +145,9 @@ export function route<T = undefined>(spec: RouteSpec<T>, deps: Partial<ApiDeps> 
     const verdict = authorize(session, spec);
     if (!verdict.ok) return jsonError(verdict.status, verdict.code, verdict.status === 401 ? "Sign in to continue." : "You do not have permission to perform this action.");
 
+    // Where two-step verification is required, an administrator without it can do nothing except enrol (routes that say so).
+    if (spec.auth === "admin" && config.adminMfaRequired && session?.kind === "admin" && !session.mfa && !spec.allowWithoutMfa) return jsonError(403, "mfa_required", "Set up two-step verification to continue.");
+
     let input = undefined as T;
     if (mutating && spec.parse) {
       const body = await readJson(request, spec.maxBodyBytes);
@@ -148,9 +160,9 @@ export function route<T = undefined>(spec: RouteSpec<T>, deps: Partial<ApiDeps> 
     if (spec.commerce !== "open" && !config.enabled) return jsonError(503, "commerce_disabled", "Ordering is not open.");
     if (!spec.run) return jsonError(501, "not_implemented", "This operation is not available.");
     try {
-      if (spec.rateLimit) {
-        const identity = spec.rateLimit.by === "session" && session ? `${session.kind}:${session.id}` : clientAddress(request);
-        const decision = await consume(await d.db(), spec.rateLimit.name, identity, d.now(), d.env);
+      for (const rule of spec.rateLimit ? [spec.rateLimit].flat() : []) {
+        const identity = rule.by === "input" && rule.key ? `input:${rule.key(input)}` : rule.by === "session" && session ? `${session.kind}:${session.id}` : clientAddress(request);
+        const decision = await consume(await d.db(), rule.name, identity, d.now(), d.env);
         if (!decision.allowed) {
           return Response.json({ error: { code: "rate_limited", message: "Too many attempts. Please wait and try again." } }, { status: 429, headers: { "Cache-Control": "no-store", "Retry-After": String(decision.retryAfterSec) } });
         }

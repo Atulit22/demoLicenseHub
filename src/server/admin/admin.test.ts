@@ -265,7 +265,7 @@ test("commerce stays off in the example environment and in this repository", () 
 test("every /api/admin route file serves a handler built by the admin API or the auth handlers (none is hand-rolled)", () => {
   const routes = files(join(SRC, "app", "api", "admin"), /route\.ts$/);
   assert.ok(routes.length >= 30);
-  const offenders = routes.filter((f) => !/from "@\/server\/(admin\/api|services\/authHandlers)"/.test(readFileSync(f, "utf8"))).map(rel);
+  const offenders = routes.filter((f) => !/from "@\/server\/(admin\/api|services\/authHandlers|services\/adminAccountHandlers)"/.test(readFileSync(f, "utf8"))).map(rel);
   assert.deepEqual(offenders, []);
 });
 

@@ -114,10 +114,12 @@ Phase 5 set rather than a second system; the dotted names in the brief map to th
 
 | Permission | `admin` | `super_admin` |
 | --- | :-: | :-: |
-| `dashboard:read`, `catalogue:read`, `catalogue:write`, `pricing:read`, `supplier:read`, `orders:read`, `orders:manage`*, `payments:read`, `customers:read`, `customers:manage`, `licences:read`, `licences:manage`* | ✔ | ✔ |
-| `catalogue:delete`, `catalogue:approve`, `pricing:write`, `supplier:write`, `supplier:map`, `settings:read`, `settings:manage`*, `admins:read`, `admins:manage`, `audit:read` | – | ✔ |
+| `dashboard:read`, `catalogue:read`, `catalogue:write`, `pricing:read`, `supplier:read`, `orders:read`, `orders:manage`*, `orders:cancel`, `payments:read`, `customers:read`, `customers:manage`, `licences:read`, `licences:manage`* | ✔ | ✔ |
+| `refunds:process` (refund a payment, retry a failed refund; see `docs/REFUNDS.md`), `catalogue:delete`, `catalogue:approve`, `pricing:write`, `supplier:write`, `supplier:map`, `settings:read`, `settings:manage`*, `admins:read`, `admins:manage`, `audit:read` | – | ✔ |
 
-\* defined, used by the Phase 5 fulfilment / customer endpoints, and not used by any admin screen in this phase.
+`orders:cancel` cancels an **unpaid** order (`POST /api/admin/orders/<id>/cancel`, confirm + reason, audited as `order.cancel`); a paid order or one with a payment in progress is refused.
+
+* defined, used by the Phase 5 fulfilment / customer endpoints, and not used by any admin screen in this phase.
 
 Rules that are enforced in the database transaction, not in the UI: nobody changes their own role or status; the last
 active super administrator cannot be demoted or disabled; administrator changes are serialised (advisory lock) and the
@@ -125,7 +127,7 @@ acting administrator's authority is re-read inside the lock; a role or status ch
 
 ## Workflows
 
-* **Create an administrator**: only `npm run admin:create -- --email … --name "…" --role admin|super_admin` (see
+* **Create the first administrator**: `npm run admin:create -- --email … --name "…" --role admin|super_admin` (see
   `docs/AUTHENTICATION.md`). There is no registration route or screen.
 * **Edit a product**: `/admin/products/[id]`. Unknown values stay empty. Slug, origin, source, images, tracked stock and
   supplier links cannot be edited; sending them is a 400. A reference product can only be `draft`, `inactive` or
@@ -229,6 +231,27 @@ Supplier credentials (none stored, none shown: "Supplier credentials are not con
 provider, tax rules, assigning licence keys, revealing a stored key, order or payment changes, editing images and their rights records, the
 catalogue content fields the schema does not have (included, requirements, activation notes, architecture), product
 aliases editing, bulk edit / export, MFA, admin creation from the UI.
+
+## Administrator lifecycle
+
+Added after the final audit (docs/final-audit, "Missing Work Completeness Check"). Implemented in `auth/adminAccount.ts`, `auth/mfa.ts`, `repositories/adminLifecycle.ts` and `services/adminAccountHandlers.ts`; tested in `services/adminLifecycle.integration.ts` and `auth/adminAccount.test.ts`.
+
+| Capability | How it works |
+|---|---|
+| **First administrator** | Still `npm run admin:create` (an operator with database access). Everyone after that is invited. |
+| **Invite** | Admin users page (super administrator, `admins:manage`). The inviter chooses the role; it is never defaulted. Token: 256 random bits, stored as SHA-256, single use, valid 3 days. Re-inviting an address replaces the earlier link; a pending invitation can be withdrawn. The invitee sets their own password at `/admin/accept-invite#token=...` and is **not** signed in by it. |
+| **Delivery of the link** | By email through the `EmailSender` boundary. **No email provider exists yet**, so today the server reports `delivery: "manual"` and shows the link once to the inviter, to hand over by a channel they trust. Nothing is described as emailed unless it was. |
+| **Change password** | My account (`/admin/account`). Needs the current password. Ends every session and issues a fresh one to this browser. Audited. |
+| **Forgot password** | `/admin/forgot-password`. Always the same answer; a link is produced only for an active administrator. 30-minute single-use token, stored hashed. A reset ends every session and does **not** switch two-step verification off. **Needs the email provider to reach anyone.** |
+| **Two-step verification** | TOTP (RFC 6238, the `otpauth` library) with an authenticator app, a QR code, and 10 single-use recovery codes (80 bits each, stored hashed). The secret is AES-GCM encrypted under a key derived (HKDF) from `ENCRYPTION_KEY`, so `ENCRYPTION_KEY` must be set before anyone can enrol. A TOTP code works once (the accepted time-step is stored). |
+| **Sign-in with two-step** | The password step returns a one-time challenge (5 minutes, 5 guesses) and **no session**. `POST /api/admin/auth/mfa` with a code or recovery code creates the session. |
+| **Mandatory?** | `ADMIN_MFA_REQUIRED` (`true` / `false`); unset means required when `NODE_ENV=production`. When required, an administrator who has not enrolled gets 403 `mfa_required` from every admin API except the account and enrolment ones, and the console redirects them to `/admin/account`. |
+| **Lost authenticator** | With recovery codes: sign in with one, then make a new set. Without: another super administrator uses **Reset two-step** on the Admin users page (reason required, audited, ends their sessions). If the only super administrator is locked out: `npm run admin:reset-mfa -- --email <address>` on a machine with database access. |
+| **Sessions** | My account lists your live sessions (browser and OS label, signed in, last active, expiry; never a token), ends one, or ends all the others. |
+
+Rate limits (each its own budget; override with `RATE_LIMITS`): `adminLogin` 20 per 15 min per address and `adminAccount` 10 per 15 min per **email** (so a rotated `X-Forwarded-For` cannot brute-force one account); `adminMfa` 10 per 15 min per address and per administrator; `adminReset` 5 per hour per address and per email (reset requests, invitation acceptance); `adminSecurity` 15 per hour per session (password, two-step and session actions).
+
+Audit actions: `admin.password.change`, `admin.password.reset`, `admin.mfa.enable`, `admin.mfa.disable`, `admin.mfa.reset`, `admin.mfa.recovery_used`, `admin.mfa.recovery_regenerate`, `admin.invite`, `admin.invite.revoke`, `admin.invite.accept`, `admin.session.revoke`. None carries a password, token, code or secret.
 
 ## Running and testing
 

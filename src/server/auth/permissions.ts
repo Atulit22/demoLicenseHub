@@ -20,6 +20,7 @@ const ADMIN: readonly Permission[] = [
   "supplier:read",
   "orders:read",
   "orders:manage",
+  "orders:cancel",
   "payments:read",
   "customers:read",
   "customers:manage",

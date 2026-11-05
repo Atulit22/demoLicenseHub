@@ -29,7 +29,7 @@ export default function AdminLoginPage({ searchParams }: { searchParams: SearchP
         </div>
         <div className="rounded-store border border-line bg-surface p-6">
           <h1 className="text-lg font-semibold tracking-tight">Administrator sign in</h1>
-          <p className="mt-1 text-[13px] text-fg-muted">For LicenseHub staff. Customer accounts cannot sign in here, and administrator accounts are created by an operator, not by registration.</p>
+          <p className="mt-1 text-[13px] text-fg-muted">For LicenseHub staff. Customer accounts cannot sign in here, and there is no registration: administrator accounts are created by invitation from a super administrator.</p>
           <div className="mt-5">
             <Suspense fallback={<p className="text-sm text-fg-muted" role="status">Loading…</p>}>
               <Form searchParams={searchParams} />

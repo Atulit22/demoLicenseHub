@@ -15,6 +15,8 @@ export const PERMISSIONS = [
   "supplier:map",
   "orders:read",
   "orders:manage",
+  "orders:cancel",
+  "refunds:process",
   "payments:read",
   "customers:read",
   "customers:manage",
@@ -34,7 +36,7 @@ export type Permission = (typeof PERMISSIONS)[number];
  */
 export type Session =
   | { kind: "customer"; id: string; sessionId?: string }
-  | { kind: "admin"; id: string; role?: AdminRole; sessionId?: string };
+  | { kind: "admin"; id: string; role?: AdminRole; sessionId?: string; /** Two-step verification is on for this account (set from the database, never from the request). */ mfa?: boolean };
 
 export type CustomerSession = Extract<Session, { kind: "customer" }>;
 export type AdminSession = Extract<Session, { kind: "admin" }>;

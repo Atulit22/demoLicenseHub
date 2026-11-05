@@ -151,6 +151,9 @@ const E: Endpoint[] = [
   { handler: "customerPatch", method: "PATCH", path: "/api/admin/customers/x1", permission: "customers:manage", id: "x1", body: { status: "suspended" } },
   { handler: "orders", method: "GET", path: "/api/admin/orders", permission: "orders:read" },
   { handler: "orderGet", method: "GET", path: "/api/admin/orders/x1", permission: "orders:read", id: "x1" },
+  { handler: "orderCancelPost", method: "POST", path: "/api/admin/orders/x1/cancel", permission: "orders:cancel", id: "x1", body: { confirm: true, reason: "Customer asked by phone" } },
+  { handler: "refundPost", method: "POST", path: "/api/admin/payments/x1/refunds", permission: "refunds:process", id: "x1", body: { amountCents: 100, reason: "Customer request", confirm: true } },
+  { handler: "refundRetryPost", method: "POST", path: "/api/admin/refunds/x1/retry", permission: "refunds:process", id: "x1", body: { confirm: true, reason: "Retry after outage" } },
   { handler: "payments", method: "GET", path: "/api/admin/payments", permission: "payments:read" },
   { handler: "licences", method: "GET", path: "/api/admin/licences", permission: "licences:read" },
   { handler: "productImportPost", method: "POST", path: "/api/admin/product-imports", permission: "catalogue:write", body: { mode: "inspect", format: "csv", content: "name,slug\nA,a-a" } },
@@ -165,6 +168,10 @@ const E: Endpoint[] = [
   { handler: "assignments", method: "GET", path: "/api/admin/licence-assignments", permission: "licences:read" },
   { handler: "adminUsers", method: "GET", path: "/api/admin/admin-users", permission: "admins:read" },
   { handler: "adminUserPatch", method: "PATCH", path: "/api/admin/admin-users/x1", permission: "admins:manage", id: "x1", body: { role: "admin" } },
+  { handler: "adminMfaResetPost", method: "POST", path: "/api/admin/admin-users/x1/reset-mfa", permission: "admins:manage", id: "x1", body: { confirm: true, reason: "Lost phone and codes" } },
+  { handler: "invitations", method: "GET", path: "/api/admin/invitations", permission: "admins:read" },
+  { handler: "adminInvitePost", method: "POST", path: "/api/admin/invitations", permission: "admins:manage", body: { email: "new@example.test", name: "New Person", role: "admin" } },
+  { handler: "adminInviteDelete", method: "DELETE", path: "/api/admin/invitations/x1", permission: "admins:manage", id: "x1" },
   { handler: "configuration", method: "GET", path: "/api/admin/configuration", permission: "settings:read" },
   { handler: "audit", method: "GET", path: "/api/admin/audit", permission: "audit:read" },
 ];
@@ -661,7 +668,7 @@ test("the admin user list shows no credentials and reports last activity", async
   assert.ok(list.data.every((a: { lastActiveAt: string | null }) => a.lastActiveAt !== null));
   const text = JSON.stringify(list);
   for (const secret of ["passwordHash", "scrypt$", "tokenHash", "sessionId", PASSWORD]) assert.equal(text.includes(secret), false, secret);
-  assert.deepEqual(Object.keys(list.data[0]).sort(), ["createdAt", "email", "id", "lastActiveAt", "name", "role", "status"]);
+  assert.deepEqual(Object.keys(list.data[0]).sort(), ["createdAt", "email", "id", "lastActiveAt", "mfaEnabled", "name", "role", "status"]);
 });
 
 // =============================== configuration, audit, secrets ===============================

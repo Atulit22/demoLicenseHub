@@ -18,7 +18,11 @@ export default function ConsoleLayout({ children }: { children: ReactNode }) {
 async function Gate({ children }: { children: ReactNode }) {
   const ctx = await getAdminPageContext();
   if (!ctx) redirect("/admin/login");
-  const commerceEnabled = loadConfig(process.env).enabled;
+  const config = loadConfig(process.env);
+  // Where two-step verification is required, an administrator who has not enrolled sees nothing but their account page until they do.
+  // (The APIs refuse them too, with 403 mfa_required: this redirect is only the friendly half.)
+  if (config.adminMfaRequired && !ctx.me.mfaEnabled) redirect("/admin/account");
+  const commerceEnabled = config.enabled;
   return (
     <AdminFrame user={{ name: ctx.me.name, email: ctx.me.email, role: ctx.me.role }} groups={navFor(ctx.permissions)} environment={process.env.NODE_ENV ?? "unknown"} commerceEnabled={commerceEnabled}>
       {children}

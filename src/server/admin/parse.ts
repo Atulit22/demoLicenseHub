@@ -3,6 +3,7 @@
 // are bounded, and nothing returned by a parser contains a field the server owns.
 
 import { PRODUCT_STATUSES, CATALOGUE_ORIGINS, ORDER_STATUSES, PAYMENT_STATUSES, FULFILMENT_STATUSES, LICENCE_STATUSES, type ProductStatus } from "../commerce/status";
+import { normalizeEmail, validateName } from "../auth/policy";
 import { isId, isRecord, ok, fail, unknownKeys, type Result } from "../commerce/validation";
 import type { Availability, PriceState } from "../commerce/variant";
 import type { MappingStatus, SupplierType } from "../commerce/supplier";
@@ -543,6 +544,19 @@ export function parseOwnStock(body: unknown): Result<{ supplierSku: string | nul
   return errors.length ? fail(...errors) : ok({ supplierSku });
 }
 
+export function parseInvite(body: unknown): Result<{ email: string; name: string; role: "admin" | "super_admin" }> {
+  const r = asRecord(body);
+  if (!r.ok) return r;
+  const errors = unknownKeys(r.value, ["email", "name", "role"]);
+  const email = normalizeEmail(r.value.email);
+  const name = validateName(r.value.name);
+  if (!email.ok) errors.push(...email.errors);
+  if (!name.ok) errors.push(...name.errors);
+  // The role is never defaulted: whoever invites must say what they are granting.
+  if (r.value.role !== "admin" && r.value.role !== "super_admin") errors.push("role must be admin or super_admin");
+  return errors.length || !email.ok || !name.ok ? fail(...errors) : ok({ email: email.value, name: name.value, role: r.value.role as "admin" | "super_admin" });
+}
+
 /** A destructive action needs an explicit confirmation flag and a short reason for the history. */
 export function parseConfirmedReason(body: unknown): Result<{ reason: string }> {
   const r = asRecord(body);
@@ -551,4 +565,25 @@ export function parseConfirmedReason(body: unknown): Result<{ reason: string }> 
   if (r.value.confirm !== true) errors.push("confirm must be true");
   const reason = text(r.value, "reason", errors, { min: 3, max: 200, required: true });
   return errors.length ? fail(...errors) : ok({ reason: reason! });
+}
+
+// ---------- refunds ----------
+
+export interface RefundBody {
+  amountCents: number;
+  reason: string;
+  orderItemId: string | null;
+  revealedAcknowledged: boolean;
+}
+
+/** A refund request: a whole number of cents (never a decimal amount), an explicit confirmation and a reason. Nothing else is accepted. */
+export function parseRefundRequest(body: unknown): Result<RefundBody> {
+  if (!isRecord(body)) return fail("body must be a JSON object");
+  const errors = unknownKeys(body, ["amountCents", "reason", "confirm", "orderItemId", "revealedAcknowledged"]);
+  if (body.confirm !== true) errors.push("confirm must be true");
+  if (typeof body.amountCents !== "number" || !Number.isSafeInteger(body.amountCents) || body.amountCents <= 0) errors.push("amountCents must be a positive whole number of cents");
+  const reason = text(body, "reason", errors, { min: 3, max: 200, required: true });
+  const orderItemId = body.orderItemId === undefined || body.orderItemId === null ? null : id(body, "orderItemId", errors, true) ?? null;
+  if (body.revealedAcknowledged !== undefined && typeof body.revealedAcknowledged !== "boolean") errors.push("revealedAcknowledged must be true or false");
+  return errors.length ? fail(...errors) : ok({ amountCents: body.amountCents as number, reason: reason!, orderItemId, revealedAcknowledged: body.revealedAcknowledged === true });
 }

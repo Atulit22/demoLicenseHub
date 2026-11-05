@@ -83,7 +83,7 @@ No public endpoint creates an administrator. The only way is the operator comman
 npm run admin:create -- --email boss@example.com --name "Boss" --role super_admin
 ```
 
-It prompts for the password twice with echo off (or `--password-stdin`), shows the database host/port/name (never credentials), asks you to retype the email to confirm (`--yes` skips only that), validates with the API's rules, stores only the scrypt hash, creates exactly the named role, refuses an existing email, and never prints the password. Run it against the intended database via `DATABASE_URL`. `db:seed` never creates administrators or customers. Use a unique, long password for the first super admin; there is no MFA yet.
+It prompts for the password twice with echo off (or `--password-stdin`), shows the database host/port/name (never credentials), asks you to retype the email to confirm (`--yes` skips only that), validates with the API's rules, stores only the scrypt hash, creates exactly the named role, refuses an existing email, and never prints the password. Run it against the intended database via `DATABASE_URL`. `db:seed` never creates administrators or customers. Use a unique, long password for the first super admin. Further administrators are invited from the Admin users page, and administrators can use two-step verification (TOTP): see "Administrator lifecycle" in docs/ADMIN.md.
 
 Administrators sign in at `POST /api/admin/auth/login` (UI: `/admin/login`) and use the administration application at `/admin` (`docs/ADMIN.md`). `GET /api/admin/customers` is now the paged admin list (`{ data, meta }`), replacing the phase 5 cursor list.
 
@@ -123,4 +123,4 @@ No new variables: session tokens are random and stored hashed, so there is no si
 
 ## Later phases
 
-Per-account lockout and the remaining rate limits; real email provider; MFA for administrators; breached-password check; CSP; email change flow; session list / "sign out everywhere" UI; scheduled session purge; GDPR export/deletion.
+Per-account lockout and the remaining rate limits; real email provider; breached-password check; CSP; email change flow; customer session list / "sign out everywhere" UI (administrators have one); scheduled session purge; GDPR export/deletion.

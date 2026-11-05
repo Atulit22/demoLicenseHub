@@ -22,7 +22,13 @@ export const AUDIT_ACTIONS = [
   "product.create", "product.duplicate", "product.promote", "product.demote",
   "stock.own",
   "customer.status",
+  "order.cancel",
+  "refund.request", "refund.process", "refund.retry", "refund.complete", "refund.fail",
   "admin.role", "admin.status",
+  "admin.password.change", "admin.password.reset",
+  "admin.mfa.enable", "admin.mfa.disable", "admin.mfa.reset", "admin.mfa.recovery_used", "admin.mfa.recovery_regenerate",
+  "admin.invite", "admin.invite.revoke", "admin.invite.accept",
+  "admin.session.revoke",
 ] as const;
 export type AuditAction = (typeof AUDIT_ACTIONS)[number];
 

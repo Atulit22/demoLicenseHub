@@ -30,10 +30,10 @@ export interface IssuedSession {
   maxAgeSeconds: number;
 }
 
-export async function issueSession(db: Db, kind: Audience, subjectId: string, now: Date): Promise<IssuedSession> {
+export async function issueSession(db: Db, kind: Audience, subjectId: string, now: Date, userAgent?: string | null): Promise<IssuedSession> {
   const { token, hash } = newSessionToken();
   const expiresAt = new Date(now.getTime() + SESSION_POLICY[kind].absoluteMs);
-  await createSession(db, { tokenHash: hash, owner: kind === "customer" ? { customerId: subjectId } : { adminId: subjectId }, now, expiresAt });
+  await createSession(db, { tokenHash: hash, owner: kind === "customer" ? { customerId: subjectId } : { adminId: subjectId }, now, expiresAt, userAgent });
   return { token, expiresAt, maxAgeSeconds: SESSION_POLICY[kind].absoluteMs / 1000 };
 }
 
@@ -43,7 +43,7 @@ export async function resolveSession(db: Db, token: string, kind: Audience, now:
   if (now.getTime() - row.lastUsedAt.getTime() > SESSION_POLICY[kind].idleMs) return null;
   let session: Session;
   if (kind === "customer" && row.customer && row.customer.status === "active") session = { kind: "customer", id: row.customer.id, sessionId: row.id };
-  else if (kind === "admin" && row.admin && row.admin.status === "active") session = { kind: "admin", id: row.admin.id, role: row.admin.role, sessionId: row.id };
+  else if (kind === "admin" && row.admin && row.admin.status === "active") session = { kind: "admin", id: row.admin.id, role: row.admin.role, sessionId: row.id, mfa: row.admin.mfaEnabledAt !== null };
   else return null; // wrong cookie for this audience, or a suspended / disabled account
   if (now.getTime() - row.lastUsedAt.getTime() > TOUCH_EVERY_MS) await touchSession(db, row.id, now);
   return session;
@@ -52,4 +52,17 @@ export async function resolveSession(db: Db, token: string, kind: Audience, now:
 /** Revokes the session a token belongs to. Unknown tokens are ignored. */
 export async function endSession(db: Db, token: string, now: Date): Promise<void> {
   await revokeSessionByHash(db, hashToken(token), now);
+}
+
+/**
+ * A short, human label for a session ("Chrome on Windows") from the User-Agent header, so an administrator can tell their own
+ * sessions apart. It is a hint for a person, never an identity or a security decision, so it is deliberately coarse; anything
+ * unrecognised becomes "Unknown browser". Only letters, digits and spaces ever leave this function.
+ */
+export function describeUserAgent(ua: string | null | undefined): string {
+  const s = (ua ?? "").slice(0, 400);
+  const browser = /Edg(?:e|A|iOS)?\//.test(s) ? "Edge" : /OPR\/|Opera/.test(s) ? "Opera" : /Firefox\/|FxiOS/.test(s) ? "Firefox" : /Chrome\/|CriOS/.test(s) ? "Chrome" : /Safari\//.test(s) ? "Safari" : null;
+  const os = /Windows/.test(s) ? "Windows" : /Android/.test(s) ? "Android" : /iPhone|iPad|iPod/.test(s) ? "iOS" : /Mac OS X|Macintosh/.test(s) ? "macOS" : /Linux|X11/.test(s) ? "Linux" : null;
+  if (!browser && !os) return "Unknown browser";
+  return `${browser ?? "Browser"}${os ? ` on ${os}` : ""}`;
 }

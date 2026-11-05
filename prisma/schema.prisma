@@ -14,7 +14,7 @@ datasource db {
 generator client {
   provider        = "prisma-client"
   previewFeatures = ["relationJoins"]
-  output   = "../generated/prisma"
+  output          = "../generated/prisma"
 }
 
 // ---------- enums ----------
@@ -249,18 +249,18 @@ model ProductImport {
 }
 
 model ProductVariant {
-  id                 String        @id @default(cuid())
+  id                 String         @id @default(cuid())
   /// The catalogue's product id (Product.id). Stable, never reused.
-  catalogueProductId String        @unique
+  catalogueProductId String         @unique
   familyId           String
-  family             ProductFamily @relation(fields: [familyId], references: [id])
+  family             ProductFamily  @relation(fields: [familyId], references: [id])
   /// The bulk import that created this product, if any. Null for products created one by one or by the catalogue seed.
   importId           String?
   import             ProductImport? @relation(fields: [importId], references: [id], onDelete: Restrict)
   /// Current URL slug. Aliases live in ProductSlugAlias.
-  slug               String        @unique
+  slug               String         @unique
   /// Null until a supplier or LicenseHub assigns one. Never guessed.
-  sku                String?       @unique
+  sku                String?        @unique
   name               String
   variantLabel       String?
   shortDescription   String?
@@ -269,30 +269,30 @@ model ProductVariant {
   platforms          String[]
   /// Edition within the product line ("Pro", "Home"...). Null = not applicable or not stated.
   edition            String?
-  kind               ProductKind   @default(licence)
+  kind               ProductKind    @default(licence)
   /// "64-bit", "32-bit / 64-bit"... as the source states it. Null = not stated.
   architecture       String?
-  included           String[]      @default([])
+  included           String[]       @default([])
   /// { general: string[], minimum: string[], recommended: string[] }: a document, not queried relationally.
-  requirements       Json          @default("{\"general\":[],\"minimum\":[],\"recommended\":[]}")
+  requirements       Json           @default("{\"general\":[],\"minimum\":[],\"recommended\":[]}")
   activation         String?
   regionNote         String?
   licenceType        LicenceType?
   /// Months. Null = not stated.
   termMonths         Int?
   devices            Int?
-  devicesUnlimited   Boolean       @default(false)
+  devicesUnlimited   Boolean        @default(false)
   users              Int?
   /// Catalogue region code (EU, DACH, UK, US, APAC, WW). Null = not stated.
   region             String?
-  taxClass           TaxClass      @default(unknown)
+  taxClass           TaxClass       @default(unknown)
 
   /// Lifecycle. Only `active` + commercial origin + a LicenseHub price + confirmed availability is sellable.
-  status        ProductStatus      @default(draft)
-  origin        CatalogueOrigin    @default(reference)
-  availability  AvailabilityStatus @default(unknown)
+  status            ProductStatus      @default(draft)
+  origin            CatalogueOrigin    @default(reference)
+  availability      AvailabilityStatus @default(unknown)
   /// Units on hand when LicenseHub tracks them. Null = not tracked. Licence-key products derive stock from LicenceInventory.
-  stockQuantity Int?
+  stockQuantity     Int?
   /// "Low stock" at or below this many available keys. Null = the application default (10).
   lowStockThreshold Int?
 
@@ -302,7 +302,7 @@ model ProductVariant {
   featured         Boolean   @default(false)
   /// Shown in the home page "Best Sellers" tab. Set by an administrator; LicenseHub holds no sales ranking to derive it from.
   bestSeller       Boolean   @default(false)
-  badges          String[]  @default([])
+  badges           String[]  @default([])
   /// Image references (local /public paths with rights info), as catalogue ProductImage[]. Empty today.
   images           Json      @default("[]")
   /// Provenance of the record: where the facts came from. Internal, never shown to customers.
@@ -468,17 +468,26 @@ model Customer {
 
 /// A back-office user. Never created through the public API: see scripts/create-admin.ts.
 model AdminUser {
-  id                String        @id @default(cuid())
+  id                  String                    @id @default(cuid())
   /// Always lower-case (CHECK in the migration).
-  email             String        @unique
-  name              String
-  passwordHash      String
-  role              AdminRole
-  status            AdminStatus   @default(active)
-  passwordChangedAt DateTime?
-  sessions          AuthSession[]
-  createdAt         DateTime      @default(now())
-  updatedAt         DateTime      @updatedAt
+  email               String                    @unique
+  name                String
+  passwordHash        String
+  role                AdminRole
+  status              AdminStatus               @default(active)
+  passwordChangedAt   DateTime?
+  /// TOTP secret, AES-GCM encrypted under a key derived from ENCRYPTION_KEY (auth/mfa.ts). Set when enrolment starts; only trusted once mfaEnabledAt is set.
+  mfaSecretCiphertext String?
+  /// When the administrator proved they hold the authenticator. Null = two-step verification is off.
+  mfaEnabledAt        DateTime?
+  /// The last accepted TOTP time-step: a code can be used once, so a captured code cannot be replayed within its window.
+  mfaLastStep         Int?
+  sessions            AuthSession[]
+  recoveryCodes       AdminRecoveryCode[]
+  resetTokens         AdminPasswordResetToken[]
+  loginChallenges     AdminLoginChallenge[]
+  createdAt           DateTime                  @default(now())
+  updatedAt           DateTime                  @updatedAt
 }
 
 /// A signed-in browser. The cookie holds a random token; only its SHA-256 is stored here, so a database
@@ -496,6 +505,8 @@ model AuthSession {
   /// Absolute lifetime. Never extended.
   expiresAt  DateTime
   revokedAt  DateTime?
+  /// A short, sanitised browser/OS label captured at sign-in so an administrator can recognise their own sessions. Never an address.
+  userAgent  String?
 
   @@index([customerId])
   @@index([adminId])
@@ -526,6 +537,66 @@ model PasswordResetToken {
   createdAt  DateTime  @default(now())
 
   @@index([customerId])
+}
+
+/// One single-use recovery code for an administrator whose authenticator is lost. Only a SHA-256 of the code is stored.
+model AdminRecoveryCode {
+  id        String    @id @default(cuid())
+  adminId   String
+  admin     AdminUser @relation(fields: [adminId], references: [id], onDelete: Cascade)
+  codeHash  String    @unique
+  usedAt    DateTime?
+  createdAt DateTime  @default(now())
+
+  @@index([adminId])
+}
+
+/// One-time administrator password reset. Only the hash of the emailed token is stored.
+model AdminPasswordResetToken {
+  id        String    @id @default(cuid())
+  adminId   String
+  admin     AdminUser @relation(fields: [adminId], references: [id], onDelete: Cascade)
+  tokenHash String    @unique
+  expiresAt DateTime
+  usedAt    DateTime?
+  createdAt DateTime  @default(now())
+
+  @@index([adminId])
+}
+
+/// A pending sign-in that passed the password step and now needs the second factor. Single use, short lived, limited attempts.
+model AdminLoginChallenge {
+  id        String    @id @default(cuid())
+  adminId   String
+  admin     AdminUser @relation(fields: [adminId], references: [id], onDelete: Cascade)
+  tokenHash String    @unique
+  expiresAt DateTime
+  attempts  Int       @default(0)
+  usedAt    DateTime?
+  createdAt DateTime  @default(now())
+
+  @@index([adminId])
+  @@index([expiresAt])
+}
+
+/// An invitation to become an administrator. The role is chosen by the inviter and fixed here; the invitee only sets a password.
+/// Only the hash of the token is stored.
+model AdminInvitation {
+  id             String    @id @default(cuid())
+  /// Always lower-case.
+  email          String
+  name           String
+  role           AdminRole
+  tokenHash      String    @unique
+  invitedById    String
+  invitedByEmail String
+  expiresAt      DateTime
+  acceptedAt     DateTime?
+  revokedAt      DateTime?
+  createdAt      DateTime  @default(now())
+
+  @@index([email])
+  @@index([createdAt(sort: Desc), id])
 }
 
 model Address {
@@ -644,7 +715,6 @@ model OrderItem {
   totalCents       Int
   assignments      LicenceAssignment[]
   reservedLicences LicenceInventory[]
-
   @@index([orderId])
 }
 
@@ -835,6 +905,7 @@ enum FulfilmentEventType {
   licence_assigned
   licence_delivered
   reservation_released
+  licence_revoked
   order_fulfilled
   fulfilment_failed
 }

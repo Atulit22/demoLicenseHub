@@ -17,16 +17,32 @@ export interface EmailMessage {
   expiresAt: Date;
 }
 
+export interface AdminInvitationMessage extends EmailMessage {
+  /** Display name of the administrator who invited them. */
+  invitedBy: string;
+  role: "admin" | "super_admin";
+}
+
 export interface EmailSender {
   sendVerificationEmail(message: EmailMessage): Promise<void>;
   sendPasswordResetEmail(message: EmailMessage): Promise<void>;
+  /** Administrator password reset. The provider builds the link (/admin/reset-password#token=...; a fragment, so the token never reaches a server log or Referer) from NEXT_PUBLIC_SITE_URL, never from a request header. */
+  sendAdminPasswordResetEmail(message: EmailMessage): Promise<void>;
+  /** Administrator invitation (/admin/accept-invite#token=...). */
+  sendAdminInvitationEmail(message: AdminInvitationMessage): Promise<void>;
+  /**
+   * false = this sender does NOT deliver anything (no provider is configured). Flows that depend on delivery use it to say so honestly
+   * (the invitation screen then offers the link for manual hand-over) instead of pretending a message was sent. Absent = it delivers.
+   */
+  readonly delivers?: boolean;
 }
 
 export interface SentEmail {
-  kind: "verification" | "password_reset";
+  kind: "verification" | "password_reset" | "admin_password_reset" | "admin_invitation";
   to: string;
   token: string;
   expiresAt: Date;
+  role?: "admin" | "super_admin";
 }
 
 /** Records messages in memory. For tests and the development outbox. */
@@ -38,17 +54,30 @@ export class MemoryEmailSender implements EmailSender {
   async sendPasswordResetEmail(m: EmailMessage) {
     this.sent.push({ kind: "password_reset", to: m.to, token: m.token, expiresAt: m.expiresAt });
   }
+  async sendAdminPasswordResetEmail(m: EmailMessage) {
+    this.sent.push({ kind: "admin_password_reset", to: m.to, token: m.token, expiresAt: m.expiresAt });
+  }
+  async sendAdminInvitationEmail(m: AdminInvitationMessage) {
+    this.sent.push({ kind: "admin_invitation", to: m.to, token: m.token, expiresAt: m.expiresAt, role: m.role });
+  }
   last(kind: SentEmail["kind"], to?: string): SentEmail | undefined {
     return [...this.sent].reverse().find((e) => e.kind === kind && (!to || e.to === to));
   }
 }
 
 export const unconfiguredSender: EmailSender = {
+  delivers: false,
   async sendVerificationEmail() {
     log("warn", "email.not_configured", { type: "verification" });
   },
   async sendPasswordResetEmail() {
     log("warn", "email.not_configured", { type: "password_reset" });
+  },
+  async sendAdminPasswordResetEmail() {
+    log("warn", "email.not_configured", { type: "admin_password_reset" });
+  },
+  async sendAdminInvitationEmail() {
+    log("warn", "email.not_configured", { type: "admin_invitation" });
   },
 };
 

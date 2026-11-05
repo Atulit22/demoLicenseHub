@@ -16,12 +16,18 @@ import type { AdminSession } from "../auth/types";
 import { jsonError, jsonOk, route, type ApiDeps, type Handler, type RouteContext, type RouteSpec } from "../commerce/http";
 import { loadConfig } from "../commerce/config";
 import { isId } from "../commerce/validation";
+import { inviteAdministrator, type AccountCtx } from "../auth/adminAccount";
+import * as lc from "../repositories/adminLifecycle";
 import * as lic from "../repositories/adminLicences";
 import * as pimp from "../repositories/adminProductImport";
 import { checkMapping, inspect as inspectTable, parseRows, readTable, SpreadsheetError } from "./productImport";
 import { parseImport, parseXlsxImport } from "./licenceImport";
 import * as cat from "../repositories/adminCatalogue";
 import * as com from "../repositories/adminCommerce";
+import { cancelOrder } from "../repositories/orderCancellation";
+import { executeRefund, requestRefund, type RefundFailure, type RefundRow } from "../repositories/refunds";
+import { resolvePaymentProvider } from "../commerce/providers";
+import { AdminRuleError } from "./rules";
 import * as sup from "../repositories/adminSupply";
 import type { AuditActor } from "../repositories/adminAudit";
 import type { Paged } from "./paging";
@@ -43,6 +49,7 @@ export function buildAdminApi(deps: Partial<ApiDeps> = {}) {
   };
   const admin = (c: Ctx<unknown>): AdminSession => c.session as AdminSession; // route() guarantees an admin session when auth is "admin"
   const read = (c: Ctx<unknown>): q.ReadCtx => ({ db: c.db, now: c.now, env: env(), session: admin(c) });
+  const accountCtx = (c: Ctx<unknown>): AccountCtx => ({ db: c.db, now: c.now, email: c.email, env: env(), masterKey: c.config.encryptionKey, siteUrl: c.config.siteUrl, mfaRequired: c.config.adminMfaRequired });
   const sp = (c: Ctx<unknown>) => Object.fromEntries(new URL(c.request.url).searchParams) as Record<string, string>;
 
   const body = (c: Ctx<unknown>, data: unknown, meta: Record<string, unknown> = {}, status = 200, id = requestId(c)) => jsonOk({ data, meta: { requestId: id, ...meta } }, status);
@@ -195,6 +202,50 @@ export function buildAdminApi(deps: Partial<ApiDeps> = {}) {
     customerPatch: mutate("PATCH", "customers:manage", parse.parseCustomerStatus, (c, actor, id) => com.setCustomerStatus(c.db, actor, id!, c.input.status, c.now)),
     orders: list("orders:read", q.orders),
     orderGet: detail("orders:read", (c, id) => q.orderDetail(c, id)),
+    // Cancels an unpaid order (the same service and rules as the customer's own cancel). Needs a confirm and a reason; audited.
+    orderCancelPost: mutate("POST", "orders:cancel", parse.parseConfirmedReason, async (c, actor, id) => {
+      const out = await cancelOrder(c.db, { orderId: id!, actor: { kind: "admin", audit: actor }, reason: c.input.reason, now: c.now });
+      if (out.ok) return { id: out.order.id, status: out.order.status, already: out.already };
+      if (out.code === "not_found") throw new AdminRuleError("not_found", "Order was not found.");
+      throw new AdminRuleError("conflict", ADMIN_CANCEL_TEXT[out.reason]);
+    }),
+    /**
+     * POST /api/admin/payments/<id>/refunds (refunds:process, super_admin by default): refund part or all of a settled payment.
+     * Needs confirm, a reason, a whole number of cents and an Idempotency-Key. The server decides what is refundable (payment minus
+     * every requested, processing or succeeded refund) under the order lock; the amount shown in the UI is only a hint. The refund is
+     * then handed to the payment provider: it is "processing" until the provider confirms, or "failed" (for example
+     * provider_not_configured). It is never reported as succeeded unless the provider said so.
+     */
+    refundPost: r<parse.RefundBody>({
+      method: "POST",
+      permission: "refunds:process",
+      rateLimit: { name: "adminRefund", by: "session" },
+      parse: parse.parseRefundRequest,
+      run: async (c) => {
+        const rid = requestId(c);
+        requirePermission(c.session, "refunds:process");
+        const paymentId = c.params.id;
+        if (!isId(paymentId)) return notFound();
+        const key = c.request.headers.get("idempotency-key");
+        if (!key || !REFUND_KEY_RE.test(key)) return jsonError(400, "invalid_request", undefined, ["Idempotency-Key header is required (8 to 128 letters, digits, - or _)"]);
+        const actor = await actorOf(c, rid);
+        if (!actor) return jsonError(403, "forbidden", "You do not have permission to perform this action.");
+        const asked = await requestRefund(c.db, { paymentId, amountCents: c.input.amountCents, reason: c.input.reason, orderItemId: c.input.orderItemId, clientKey: key, actor, revealedPolicy: c.config.refundRevealedKeys, revealedAcknowledged: c.input.revealedAcknowledged, now: c.now });
+        if (!asked.ok) return refundRefusal(asked.code, asked.refundableCents);
+        const provider = resolvePaymentProvider(c.config.paymentProvider, { env: env(), webhookSecret: c.config.paymentWebhookSecret });
+        const sent = await executeRefund(c.db, asked.refund.id, provider, actor, c.now);
+        const refund = sent.ok ? sent.refund : asked.refund;
+        return body(c, refundView(refund), {}, asked.created ? 201 : 200, rid);
+      },
+    }),
+    /** POST /api/admin/refunds/<id>/retry (refunds:process): send a FAILED refund to the provider again (same provider idempotency key). */
+    refundRetryPost: mutate("POST", "refunds:process", parse.parseConfirmedReason, async (c, actor, id) => {
+      const provider = resolvePaymentProvider(c.config.paymentProvider, { env: env(), webhookSecret: c.config.paymentWebhookSecret });
+      const out = await executeRefund(c.db, id!, provider, actor, c.now);
+      if (out.ok) return refundView(out.refund);
+      if (out.code === "refund_not_found") throw new AdminRuleError("not_found", "Refund was not found.");
+      throw new AdminRuleError("conflict", out.code === "exceeds_refundable" ? "The payment no longer has room for this refund." : "This refund can no longer be sent: the payment is not in a refundable state.");
+    }),
     payments: list("payments:read", q.payments),
     licences: list("licences:read", q.licences),
     // Bulk key import: preview shows what would happen (keys masked), commit re-checks and inserts atomically. Keys are
@@ -229,10 +280,47 @@ export function buildAdminApi(deps: Partial<ApiDeps> = {}) {
     // ---------- system ----------
     adminUsers: list("admins:read", q.adminUsers),
     adminUserPatch: mutate("PATCH", "admins:manage", parse.parseAdminUserChange, (c, actor, id) => com.changeAdminUser(c.db, actor, id!, c.input, c.now)),
+    // Two-step verification recovery for ANOTHER administrator who lost their device and recovery codes. Needs a confirm and a reason;
+    // removes their secret and recovery codes, ends their sessions, audited. They enrol again at their next sign-in.
+    adminMfaResetPost: mutate("POST", "admins:manage", parse.parseConfirmedReason, (c, actor, id) => lc.resetMfaOfAdmin(c.db, actor, id!, c.input.reason, c.now)),
+    // Invitations: the inviter chooses the role. The link is emailed, or (no provider configured) returned ONCE for manual hand-over.
+    invitations: list("admins:read", q.invitations),
+    adminInvitePost: mutate("POST", "admins:manage", parse.parseInvite, (c, actor) => inviteAdministrator(accountCtx(c), actor, c.input), 201),
+    adminInviteDelete: mutate("DELETE", "admins:manage", undefined, (c, actor, id) => lc.revokeInvitation(c.db, actor, id!, c.now)),
     configuration: r({ method: "GET", permission: "settings:read", run: async (c) => body(c, await q.configuration(read(c))) }),
     audit: list("audit:read", q.auditLog),
   };
 }
+
+const REFUND_KEY_RE = /^[A-Za-z0-9_-]{8,128}$/;
+
+const REFUND_REFUSAL: Record<RefundFailure, { status: number; text: string }> = {
+  payment_not_found: { status: 404, text: "Payment was not found." },
+  payment_not_refundable: { status: 409, text: "This payment is not settled, or has been refunded in full, so nothing can be refunded." },
+  invalid_amount: { status: 422, text: "The amount must be a positive whole number of cents." },
+  exceeds_refundable: { status: 409, text: "The amount is more than what remains refundable on this payment." },
+  invalid_item: { status: 422, text: "That item does not belong to this order." },
+  exceeds_line_total: { status: 409, text: "The amount is more than what remains refundable on that item." },
+  licence_revealed: { status: 409, text: "The customer has already been shown a licence key covered by this refund. Refunding a revealed key needs the client's policy decision, which has not been enabled." },
+  revealed_ack_required: { status: 409, text: "A licence key covered by this refund has already been shown to the customer. Tick the acknowledgement to refund it." },
+};
+
+/** What an administrator sees of a refund: no provider secrets exist here, and the provider reference is theirs to see. */
+function refundView(r: RefundRow) {
+  return { id: r.id, paymentId: r.paymentId, orderId: r.orderId, orderItemId: r.orderItemId, amountCents: r.amountCents, currency: r.currency, reason: r.reason, status: r.status, providerRefundId: r.providerRefundId, failureCode: r.failureCode, attempts: r.attempts, createdAt: r.createdAt, completedAt: r.completedAt };
+}
+
+function refundRefusal(code: RefundFailure, refundableCents: number | undefined): Response {
+  const r = REFUND_REFUSAL[code];
+  return jsonError(r.status, code, r.text, refundableCents === undefined ? undefined : [`refundableCents: ${refundableCents}`]);
+}
+
+const ADMIN_CANCEL_TEXT = {
+  order_paid: "This order is paid and cannot be cancelled. Use the refund process.",
+  payment_in_progress: "A payment is in progress for this order. It cannot be cancelled until that payment has failed or been settled.",
+  order_in_fulfilment: "This order is being fulfilled and cannot be cancelled.",
+  order_closed: "This order is already closed and cannot be cancelled.",
+} as const;
 
 /** Activating a product is an approval: it needs its own permission on top of catalogue:write. */
 function canApprove(session: RouteContext<unknown>["session"]): boolean {

@@ -10,6 +10,9 @@ import * as cat from "../repositories/adminCatalogue";
 import * as com from "../repositories/adminCommerce";
 import * as imp from "../repositories/adminProductImport";
 import * as sup from "../repositories/adminSupply";
+import { listMySessions, mySecurity } from "../auth/adminAccount";
+import { loadConfig } from "../commerce/config";
+import { listInvitations } from "../repositories/adminLifecycle";
 import { findAdminById } from "../repositories/auth";
 import { describeConfig, type ConfigReport } from "./config";
 import { dateParam, idParam, one, oneOf, pageOf, productFilter, productSort, orderFilter, licenceStatusParam, paymentStatusParam, searchText, sortDir } from "./parse";
@@ -31,12 +34,14 @@ export interface Me {
   email: string;
   name: string;
   role: "admin" | "super_admin";
+  /** Two-step verification is on for this account. */
+  mfaEnabled: boolean;
 }
 
 /** The signed-in administrator's own record (null if the account has gone). Safe fields only. */
 export async function loadMe(db: PrismaClient, session: AdminSession): Promise<Me | null> {
   const a = await findAdminById(db, session.id);
-  return a && a.status === "active" ? { id: a.id, email: a.email, name: a.name, role: a.role } : null;
+  return a && a.status === "active" ? { id: a.id, email: a.email, name: a.name, role: a.role, mfaEnabled: a.mfaEnabledAt !== null } : null;
 }
 
 // ---------- dashboard ----------
@@ -316,6 +321,19 @@ export async function stockableProducts(ctx: ReadCtx) {
 export async function adminUsers(ctx: ReadCtx, sp: SearchInput) {
   requirePermission(ctx.session, "admins:read");
   return { list: await com.listAdminUsers(ctx.db, pageOf(sp)) };
+}
+
+/** The signed-in administrator's own security overview: two-step state and live sessions (never a token). Needs no permission beyond being signed in. */
+export async function accountOverview(ctx: ReadCtx) {
+  const config = loadConfig(ctx.env);
+  const base = { db: ctx.db, now: ctx.now, mfaRequired: config.adminMfaRequired, masterKey: config.encryptionKey };
+  const [me, security, sessions] = await Promise.all([loadMe(ctx.db, ctx.session), mySecurity(base, ctx.session.id), listMySessions(base, ctx.session.id)]);
+  return { me, security, sessions: sessions.map((s) => ({ id: s.id, current: s.id === ctx.session.sessionId, createdAt: s.createdAt, lastUsedAt: s.lastUsedAt, expiresAt: s.expiresAt, device: s.userAgent ?? "Unknown browser" })) };
+}
+
+export async function invitations(ctx: ReadCtx, sp: SearchInput) {
+  requirePermission(ctx.session, "admins:read");
+  return { list: await listInvitations(ctx.db, pageOf(sp), ctx.now) };
 }
 
 export async function configuration(ctx: ReadCtx): Promise<ConfigReport> {

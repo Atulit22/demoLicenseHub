@@ -5,7 +5,7 @@
 export type LogLevel = "info" | "warn" | "error";
 export type LogSink = (line: string) => void;
 
-const SECRET_KEY = /pass(word)?|secret|token|authorization|cookie|ciphertext|licen[cs]e_?key|plaintext|encryption|api_?key|card|cvv|signature/i;
+const SECRET_KEY = /pass(word)?|secret|token|authorization|cookie|ciphertext|licen[cs]e_?key|plaintext|encryption|api_?key|card|cvv|signature|totp|challenge|recovery_?code/i;
 
 let sink: LogSink = (line) => console.error(line);
 export function setLogSink(next: LogSink): () => void {

@@ -11,7 +11,7 @@ import { clearedCookie, readSessionToken, sessionCookie } from "../auth/cookies"
 import { adminSignIn, adminSignOut, toAdminProfile } from "../auth/admin";
 import { changePassword, registerAccount, requestPasswordReset, resendVerification, resetPassword, signIn, signOut, toProfile, verifyEmail } from "../auth/customer";
 import { devOutbox } from "../auth/email";
-import { resolveSession } from "../auth/session";
+import { describeUserAgent, resolveSession } from "../auth/session";
 import { normalizeEmail, validateName, validatePassword } from "../auth/policy";
 import { jsonError, jsonOk, route, type ApiDeps, type Handler, type RouteContext } from "../commerce/http";
 import { hashToken } from "../commerce/security";
@@ -266,10 +266,14 @@ export function buildAuthHandlers(deps: Partial<ApiDeps> = {}) {
 
     // ---------- administrator ----------
 
-    /** POST /api/admin/auth/login { email, password }: administrator sign-in. Separate cookie, short session. */
+    /**
+     * POST /api/admin/auth/login { email, password }: administrator sign-in. Separate cookie, short session. Rate limited per address AND per
+     * email (its own budget, not the customers'), so rotating addresses cannot brute-force one account. With two-step verification on, the
+     * password alone creates NO session: the answer is { mfaRequired, challenge } and POST /api/admin/auth/mfa finishes the sign-in.
+     */
     adminLogin: r<{ email: string; password: string }>({
       method: "POST",
-      rateLimit: { name: "login", by: "address" },
+      rateLimit: [{ name: "adminLogin", by: "address" }, { name: "adminAccount", by: "input", key: (i) => i.email }],
       auth: "none",
       parse: (body) => {
         if (!isRecord(body)) return fail("body must be a JSON object");
@@ -281,8 +285,9 @@ export function buildAuthHandlers(deps: Partial<ApiDeps> = {}) {
       },
       run: async (ctx) => {
         const secure = ctx.config.secureCookies;
-        const out = await adminSignIn({ db: ctx.db, now: ctx.now }, { email: ctx.input.email, password: ctx.input.password, previousToken: readSessionToken(ctx.request, "admin", secure) });
+        const out = await adminSignIn({ db: ctx.db, now: ctx.now }, { email: ctx.input.email, password: ctx.input.password, previousToken: readSessionToken(ctx.request, "admin", secure), userAgent: describeUserAgent(ctx.request.headers.get("user-agent")) });
         if (!out.ok) return INVALID_CREDENTIALS();
+        if (out.kind === "mfa") return jsonOk({ mfaRequired: true, challenge: out.challenge, expiresAt: out.expiresAt });
         return jsonOk({ admin: toAdminProfile(out.admin) }, 200, [sessionCookie("admin", out.session.token, out.session.maxAgeSeconds, secure)]);
       },
     }),
@@ -303,6 +308,7 @@ export function buildAuthHandlers(deps: Partial<ApiDeps> = {}) {
     adminMe: r({
       method: "GET",
       auth: "admin",
+      allowWithoutMfa: true,
       run: async (ctx) => {
         const admin = await findAdminById(ctx.db, ctx.session!.id);
         return admin ? jsonOk({ admin: toAdminProfile(admin) }) : jsonError(404, "not_found");

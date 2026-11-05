@@ -34,6 +34,8 @@ const nextConfig: NextConfig = {
       { source: "/api/admin/:path*", headers: adminHeaders },
       { source: "/reset-password", headers: tokenPageHeaders },
       { source: "/verify-email", headers: tokenPageHeaders },
+      { source: "/admin/reset-password", headers: tokenPageHeaders },
+      { source: "/admin/accept-invite", headers: tokenPageHeaders },
     ];
   },
   cacheComponents: true,

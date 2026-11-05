@@ -60,8 +60,8 @@ export async function updateOwnProfile(db: Db, customerId: string, patch: { name
 
 export type SessionOwner = { customerId: string } | { adminId: string };
 
-export async function createSession(db: Db, input: { tokenHash: string; owner: SessionOwner; now: Date; expiresAt: Date }): Promise<{ id: string }> {
-  return db.authSession.create({ data: { tokenHash: input.tokenHash, createdAt: input.now, lastUsedAt: input.now, expiresAt: input.expiresAt, ...input.owner }, select: { id: true } });
+export async function createSession(db: Db, input: { tokenHash: string; owner: SessionOwner; now: Date; expiresAt: Date; userAgent?: string | null }): Promise<{ id: string }> {
+  return db.authSession.create({ data: { tokenHash: input.tokenHash, createdAt: input.now, lastUsedAt: input.now, expiresAt: input.expiresAt, userAgent: input.userAgent ?? null, ...input.owner }, select: { id: true } });
 }
 
 export interface SessionRow {
@@ -71,13 +71,13 @@ export interface SessionRow {
   expiresAt: Date;
   revokedAt: Date | null;
   customer: { id: string; status: AccountStatus } | null;
-  admin: { id: string; status: "active" | "disabled"; role: "admin" | "super_admin" } | null;
+  admin: { id: string; status: "active" | "disabled"; role: "admin" | "super_admin"; mfaEnabledAt: Date | null } | null;
 }
 
 export const findSessionByHash = (db: Db, tokenHash: string): Promise<SessionRow | null> =>
   db.authSession.findUnique({
     where: { tokenHash },
-    select: { id: true, createdAt: true, lastUsedAt: true, expiresAt: true, revokedAt: true, customer: { select: { id: true, status: true } }, admin: { select: { id: true, status: true, role: true } } },
+    select: { id: true, createdAt: true, lastUsedAt: true, expiresAt: true, revokedAt: true, customer: { select: { id: true, status: true } }, admin: { select: { id: true, status: true, role: true, mfaEnabledAt: true } } },
   });
 
 export const touchSession = (db: Db, id: string, now: Date) => db.authSession.updateMany({ where: { id, revokedAt: null }, data: { lastUsedAt: now } });
@@ -158,8 +158,10 @@ export interface AdminAuthRecord {
   role: "admin" | "super_admin";
   status: "active" | "disabled";
   passwordHash: string;
+  /** When two-step verification was switched on; null = off. */
+  mfaEnabledAt: Date | null;
 }
-const adminSelect = { id: true, email: true, name: true, role: true, status: true, passwordHash: true } as const;
+const adminSelect = { id: true, email: true, name: true, role: true, status: true, passwordHash: true, mfaEnabledAt: true } as const;
 
 export class AdminError extends Error {
   readonly code: "email_taken" | "not_found";

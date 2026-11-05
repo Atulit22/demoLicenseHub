@@ -6,7 +6,7 @@ import { api, errorText } from "@/lib/auth/client";
 export type AdminResult<T> = { ok: true; data: T } | { ok: false; status: number; messages: string[] };
 
 /** Calls an admin endpoint and unwraps `{ data }`. A 401 means the session has ended: the page reloads and the server sends the browser to sign-in. */
-export async function adminCall<T = unknown>(path: string, init: { method?: "GET" | "POST" | "PATCH" | "DELETE"; body?: unknown } = {}): Promise<AdminResult<T>> {
+export async function adminCall<T = unknown>(path: string, init: { method?: "GET" | "POST" | "PATCH" | "DELETE"; body?: unknown; headers?: Record<string, string> } = {}): Promise<AdminResult<T>> {
   const res = await api<{ data: T }>(path, init);
   if (res.ok) return { ok: true, data: res.data.data };
   // The session has ended (idle timeout, sign-out elsewhere, role change): reloading lets the server send the browser to sign-in.

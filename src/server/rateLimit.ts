@@ -26,6 +26,16 @@ export const DEFAULT_LIMITS = {
   password: { limit: 10, windowSec: 3600 },
   payment: { limit: 20, windowSec: 600 },
   reveal: { limit: 30, windowSec: 600 },
+  orderCancel: { limit: 10, windowSec: 600 },
+  adminRefund: { limit: 30, windowSec: 600 },
+  // Administrator lifecycle. adminLogin is per client address and adminAccount per email, so a rotated address cannot brute-force one
+  // account; adminMfa limits second-factor guesses (per address and per administrator); adminReset covers reset and invitation links;
+  // adminSecurity covers a signed-in administrator's own password, two-step and invitation actions.
+  adminLogin: { limit: 20, windowSec: 900 },
+  adminAccount: { limit: 10, windowSec: 900 },
+  adminMfa: { limit: 10, windowSec: 900 },
+  adminReset: { limit: 5, windowSec: 3600 },
+  adminSecurity: { limit: 15, windowSec: 3600 },
 } as const satisfies Record<string, Limit>;
 
 export type LimiterName = keyof typeof DEFAULT_LIMITS;

@@ -263,11 +263,19 @@ async function anonymousStatuses(prefix: string): Promise<{ route: string; metho
   return out;
 }
 
-test("sweep: every route under /api/admin answers 401 to an anonymous caller (only the sign-in and sign-out doors are open)", async () => {
+test("sweep: every route under /api/admin answers 401 to an anonymous caller (only the sign-in, second-step, sign-out, forgot/reset-password and accept-invite doors are open)", async () => {
   const results = await anonymousStatuses("admin/");
   assert.ok(results.length >= 6, "the admin routes were found");
   const open = results.filter((r) => r.status !== 401).map((r) => `${r.method} ${r.route} -> ${r.status}`);
-  assert.deepEqual(open.sort(), ["POST /api/admin/auth/login -> 400", "POST /api/admin/auth/logout -> 400"]);
+  // Each public door has a credential of its own (a password, a one-time challenge, a reset or invitation token) and refuses an empty body.
+  assert.deepEqual(open.sort(), [
+    "POST /api/admin/auth/accept-invite -> 400",
+    "POST /api/admin/auth/forgot-password -> 400",
+    "POST /api/admin/auth/login -> 400",
+    "POST /api/admin/auth/logout -> 400",
+    "POST /api/admin/auth/mfa -> 400",
+    "POST /api/admin/auth/reset-password -> 400",
+  ]);
 });
 
 test("sweep: every route under /api/customer answers 401 to an anonymous caller", async () => {

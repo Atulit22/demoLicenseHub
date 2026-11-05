@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
-import { KeyRound, LogOut, Menu, X } from "lucide-react";
+import { KeyRound, LogOut, Menu, UserRound, X } from "lucide-react";
 import { adminCall } from "@/lib/admin/client";
 import type { NavGroup } from "@/lib/admin/nav";
 import { cx } from "@/lib/cx";
@@ -156,6 +156,10 @@ export function AdminFrame({ user, groups, environment, commerceEnabled, childre
               <p className="truncate text-[13px] font-medium text-fg">{user.name}</p>
               <p className="truncate text-[11px] text-fg-muted">{user.role === "super_admin" ? "Super administrator" : "Administrator"}</p>
             </div>
+            <Link href="/admin/account" prefetch={false} className="inline-flex h-8 items-center gap-1.5 rounded-store-sm border border-line-strong bg-surface px-2.5 text-xs font-medium text-fg hover:bg-surface-muted">
+              <UserRound className="size-3.5" aria-hidden />
+              My account
+            </Link>
             <button type="button" onClick={signOut} disabled={signingOut} className="inline-flex h-8 items-center gap-1.5 rounded-store-sm border border-line-strong bg-surface px-2.5 text-xs font-medium text-fg hover:bg-surface-muted disabled:opacity-60">
               <LogOut className="size-3.5" aria-hidden />
               {signingOut ? "Signing out…" : "Sign out"}
