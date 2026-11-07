@@ -2,6 +2,7 @@
 // COMMERCE_ENABLED=true AND everything it needs is present and well-formed. Otherwise it stays off and
 // `problems` says what is missing (names only; secret values are never put in messages or logs).
 
+import { log } from "../logger";
 import { parseRevealedKeyPolicy, type RevealedKeyPolicy } from "./refund";
 
 export interface CommerceConfig {
@@ -32,10 +33,26 @@ export interface CommerceConfig {
 type Env = Record<string, string | undefined>;
 
 export const DEFAULT_PAYMENT_HOLD_MINUTES = 30;
-const MIN_PAYMENT_HOLD_MINUTES = 5;
-const MAX_PAYMENT_HOLD_MINUTES = 120;
+/**
+ * 30 at the least: a hosted checkout page (Stripe's lasts 30 minutes at minimum) must never outlive the hold on the keys, or a customer
+ * could pay after their keys went back to stock (the payment would then be refunded as a late capture).
+ */
+export const MIN_PAYMENT_HOLD_MINUTES = 30;
+export const MAX_PAYMENT_HOLD_MINUTES = 120;
 
 const clean = (v: string | undefined) => (v && v.trim() ? v.trim() : null);
+
+/** PAYMENT_HOLD_MINUTES: the default when unset, the number when it is a whole number within bounds, otherwise null (invalid). */
+export function parsePaymentHoldMinutes(raw: string | undefined): number | null {
+  const v = clean(raw);
+  if (v === null) return DEFAULT_PAYMENT_HOLD_MINUTES;
+  if (!/^\d{1,3}$/.test(v)) return null;
+  const n = Number(v);
+  return n >= MIN_PAYMENT_HOLD_MINUTES && n <= MAX_PAYMENT_HOLD_MINUTES ? n : null;
+}
+
+// Problems already reported to the log by this process, so an invalid production configuration is logged once, not on every request.
+const reportedProblems = new Set<string>();
 
 export function loadConfig(env: Env = process.env): CommerceConfig {
   const siteUrl = clean(env.NEXT_PUBLIC_SITE_URL);
@@ -50,9 +67,8 @@ export function loadConfig(env: Env = process.env): CommerceConfig {
 
   const secureCookies = env.NODE_ENV === "production" || (siteUrl?.toLowerCase().startsWith("https://") ?? false);
 
-  const rawHold = clean(env.PAYMENT_HOLD_MINUTES);
-  const holdMinutes = rawHold === null ? DEFAULT_PAYMENT_HOLD_MINUTES : /^\d{1,3}$/.test(rawHold) ? Number(rawHold) : NaN;
-  const holdValid = holdMinutes >= MIN_PAYMENT_HOLD_MINUTES && holdMinutes <= MAX_PAYMENT_HOLD_MINUTES;
+  const holdMinutes = parsePaymentHoldMinutes(env.PAYMENT_HOLD_MINUTES);
+  const holdValid = holdMinutes !== null;
 
   const cap = (raw: string | undefined) => {
     const v = clean(raw);
@@ -73,10 +89,20 @@ export function loadConfig(env: Env = process.env): CommerceConfig {
     if (!paymentSecretKey) problems.push("PAYMENT_SECRET_KEY is not set");
     if (!paymentWebhookSecret) problems.push("PAYMENT_WEBHOOK_SECRET is not set");
     if (!encryptionKey) problems.push("ENCRYPTION_KEY must be 32 bytes, base64-encoded");
-    if (!holdValid) problems.push(`PAYMENT_HOLD_MINUTES must be a whole number from ${MIN_PAYMENT_HOLD_MINUTES} to ${MAX_PAYMENT_HOLD_MINUTES}`);
+    if (!holdValid) problems.push(`PAYMENT_HOLD_MINUTES must be a whole number from ${MIN_PAYMENT_HOLD_MINUTES} to ${MAX_PAYMENT_HOLD_MINUTES} (minutes; at least as long as the payment provider's checkout page stays open)`);
     if (firstCap.bad) problems.push("FRAUD_FIRST_ORDER_CAP_CENTS must be a whole number of cents greater than zero");
     if (dailyCap.bad) problems.push("FRAUD_DAILY_SPEND_CAP_CENTS must be a whole number of cents greater than zero");
     if (!taxRulesJson) problems.push("TAX_RULES_JSON is not set (LicenseHub's tax rules have not been supplied)");
+  }
+  // Production asked for ordering but the configuration is invalid: ordering stays closed (fail closed) and the reason is logged as an
+  // error once per process, besides being listed in Admin > Configuration. Only variable names appear, never values.
+  // (Not during `next build`, which prerenders pages with NODE_ENV=production but serves nobody.)
+  if (requested && problems.length && env.NODE_ENV === "production" && env.NEXT_PHASE !== "phase-production-build") {
+    const fresh = problems.filter((p) => !reportedProblems.has(p));
+    if (fresh.length) {
+      fresh.forEach((p) => reportedProblems.add(p));
+      log("error", "config.commerce_invalid", { problems: fresh, effect: "COMMERCE_ENABLED=true was refused; ordering stays closed until this is fixed" });
+    }
   }
   return {
     enabled: requested && problems.length === 0,
@@ -86,7 +112,7 @@ export function loadConfig(env: Env = process.env): CommerceConfig {
     paymentProvider,
     paymentSecretKey,
     paymentWebhookSecret,
-    paymentHoldMs: (holdValid ? holdMinutes : DEFAULT_PAYMENT_HOLD_MINUTES) * 60_000,
+    paymentHoldMs: (holdMinutes ?? DEFAULT_PAYMENT_HOLD_MINUTES) * 60_000,
     encryptionKey,
     taxRulesJson,
     secureCookies,

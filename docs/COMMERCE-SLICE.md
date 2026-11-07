@@ -211,7 +211,7 @@ lock: the second finds the first's payment (same key: returned unchanged; differ
 takes the same lock.
 
 **Extension (decision: revalidate, then extend once, for a fixed window).** A hold that is still valid is lengthened to `now + window` and never
-shortened. The window is `PAYMENT_HOLD_MINUTES` (whole minutes, 5 to 120, default 30; an invalid value keeps commerce off). It is longer than the
+shortened. The window is `PAYMENT_HOLD_MINUTES` (whole minutes, 30 to 120, default 30; an invalid value keeps commerce off and, in production, is logged as `config.commerce_invalid`). It is longer than the
 15 minute order hold because it has to cover the customer's time on the provider's page. The extension is written in the same transaction as the
 payment row and the order's move to `payment_pending`, so the three commit or roll back together. It cannot be repeated: a repeat of the same request
 returns the existing payment without re-checking or extending, an order can hold only one open or settled payment, and a failed payment fails the order

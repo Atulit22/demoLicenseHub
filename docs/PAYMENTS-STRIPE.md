@@ -27,7 +27,7 @@ What you need to do:
    PAYMENT_PROVIDER=stripe
    PAYMENT_SECRET_KEY=sk_test_...
    PAYMENT_WEBHOOK_SECRET=whsec_...
-   PAYMENT_HOLD_MINUTES=30        # Stripe sessions last at least 30 minutes; keep this at 30 or more
+   PAYMENT_HOLD_MINUTES=30        # 30 to 120 (enforced); the Stripe checkout page stays open exactly this long
    ```
 5. Admin > Configuration must show **Stripe, test mode**. Run the test-mode checklist below, then swap in live keys.
 

@@ -3,6 +3,7 @@
 //   PAYMENT_PROVIDER=fake with a webhook secret, NOT in production               -> the development fake
 // Anything else is the provider that refuses everything.
 
+import { DEFAULT_PAYMENT_HOLD_MINUTES, parsePaymentHoldMinutes } from "../config";
 import { getPaymentProvider, unconfiguredPaymentProvider, type PaymentProvider } from "../payment";
 import { createFakePaymentProvider } from "./fake";
 import { createStripeProvider } from "./stripe";
@@ -14,8 +15,9 @@ export function resolvePaymentProvider(key: string | null, o: { env: Record<stri
   if (registered !== unconfiguredPaymentProvider) return registered;
   const secretKey = o.env.PAYMENT_SECRET_KEY?.trim();
   if (key === "stripe" && secretKey && /^(sk|rk)_(test|live)_/.test(secretKey) && o.webhookSecret) {
-    const hold = Number(o.env.PAYMENT_HOLD_MINUTES);
-    return createStripeProvider({ secretKey, webhookSecret: o.webhookSecret, sessionMinutes: Number.isInteger(hold) && hold > 0 ? hold : undefined });
+    // The checkout page lasts exactly as long as the key hold (validated: 30 to 120 minutes; an invalid value keeps commerce closed and
+    // falls back to the default here), so a customer can never pay after their keys were released.
+    return createStripeProvider({ secretKey, webhookSecret: o.webhookSecret, sessionMinutes: parsePaymentHoldMinutes(o.env.PAYMENT_HOLD_MINUTES) ?? DEFAULT_PAYMENT_HOLD_MINUTES });
   }
   if (key === "fake" && o.env.NODE_ENV !== "production" && o.webhookSecret) {
     let fake = fakeBySecret.get(o.webhookSecret);
