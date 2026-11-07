@@ -697,7 +697,7 @@ test("configuration reports states only and cannot change anything; commerce is 
   const body = await json(res);
   const text = JSON.stringify(body);
   for (const secret of ["sk_live_SUPERSECRET_VALUE", "whsec_SUPERSECRET_VALUE", "pa55word", "db.internal", Buffer.alloc(32, 7).toString("base64")]) assert.equal(text.includes(secret), false, secret);
-  assert.deepEqual([body.data.commerce.enabled, body.data.commerce.control, body.data.payment.providerImplementation, body.data.payment.credentials, body.data.database.reachable], [false, "environment", "not_connected", "configured", true]);
+  assert.deepEqual([body.data.commerce.enabled, body.data.commerce.control, body.data.payment.providerImplementation, body.data.payment.credentials, body.data.database.reachable], [false, "environment", "fake", "configured", true]);
   for (const method of ["POST", "PATCH", "DELETE"] as const) assert.equal((await r.c.send(r.c.handlers.configuration as Handler, method, "/api/admin/configuration", { body: { commerceEnabled: true } })).status, 405);
   const dash = await json(await r.c.send(r.c.handlers.dashboard as Handler, "GET", "/api/admin/dashboard"));
   assert.equal(dash.data.config.commerce.enabled, false);
