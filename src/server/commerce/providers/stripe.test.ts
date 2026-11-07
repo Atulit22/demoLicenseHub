@@ -5,7 +5,7 @@
 import assert from "node:assert/strict";
 import { createHmac } from "node:crypto";
 import { test } from "node:test";
-import { IgnoredWebhookEvent, WebhookVerificationError } from "../payment";
+import { IgnoredWebhookEvent, PaymentProviderError, WebhookVerificationError } from "../payment";
 import { createStripeProvider, formEncode, verifyStripeSignature } from "./stripe";
 
 const SECRET = "whsec_test_secret";
@@ -77,7 +77,46 @@ test("refund: finds the payment intent from the session, refunds the amount with
   const post = calls.find((c) => c.method === "POST")!;
   assert.equal(post.headers["Idempotency-Key"], "refund-abc");
   const sent = new URLSearchParams(post.body);
-  assert.deepEqual([sent.get("payment_intent"), sent.get("amount"), sent.get("metadata[checkout_session]")], ["pi_1", "5000", "cs_1"]);
+  assert.deepEqual([sent.get("payment_intent"), sent.get("amount"), sent.get("metadata[checkout_session]"), sent.get("metadata[licensehub_refund_id]")], ["pi_1", "5000", "cs_1", "refund-abc"]);
+});
+
+test("refund retry: a refund Stripe already holds for this ledger id is returned, never created a second time", async () => {
+  const calls: { method: string; url: string }[] = [];
+  const f = (async (url: string, init: RequestInit) => {
+    calls.push({ method: init.method ?? "GET", url });
+    if (url.includes("/checkout/sessions/cs_1")) return Response.json({ id: "cs_1", payment_intent: "pi_1" });
+    if (url.includes("/refunds?payment_intent=pi_1")) return Response.json({ data: [
+      { id: "re_other", status: "succeeded", metadata: { licensehub_refund_id: "someone-else" } },
+      { id: "re_failed", status: "failed", metadata: { licensehub_refund_id: "refund-abc" } },
+      { id: "re_mine", status: "succeeded", metadata: { licensehub_refund_id: "refund-abc" } },
+    ] });
+    return Response.json({ error: { code: "unexpected" } }, { status: 400 });
+  }) as unknown as typeof fetch;
+  const out = await provider(f).refundPayment({ providerPaymentId: "cs_1", amountCents: 5_000, idempotencyKey: "refund-abc" });
+  assert.deepEqual(out, { providerRefundId: "re_mine", status: "succeeded" });
+  assert.equal(calls.filter((c) => c.method === "POST").length, 0, "no new refund was created");
+});
+
+test("errors are classified by what is known: 4xx and 429 = Stripe did nothing; 5xx, timeout and network = outcome unknown", async () => {
+  const answering = (status: number) => (async () => Response.json({ error: { code: status === 402 ? "card_declined" : "x" } }, { status })) as unknown as typeof fetch;
+  const failure = async (f: typeof fetch, timeoutMs?: number) => {
+    try {
+      await createStripeProvider({ secretKey: "sk_test_x", webhookSecret: SECRET, fetch: f, now: () => NOW, timeoutMs }).refundPayment({ providerPaymentId: "cs_1", amountCents: 1, idempotencyKey: "k" });
+    } catch (e) {
+      assert.ok(e instanceof PaymentProviderError, String(e));
+      return { outcome: e.outcome, reason: e.reason };
+    }
+    assert.fail("expected a failure");
+  };
+  assert.deepEqual(await failure(answering(400)), { outcome: "not_done", reason: "x" });
+  assert.deepEqual(await failure(answering(402)), { outcome: "not_done", reason: "card_declined" });
+  assert.deepEqual(await failure(answering(429)), { outcome: "not_done", reason: "rate_limited" });
+  assert.deepEqual(await failure(answering(500)), { outcome: "unknown", reason: "provider_5xx" });
+  assert.deepEqual(await failure(answering(503)), { outcome: "unknown", reason: "provider_5xx" });
+  const hanging = ((_u: string, init: RequestInit) => new Promise((_resolve, reject) => init.signal?.addEventListener("abort", () => reject(init.signal!.reason)))) as unknown as typeof fetch;
+  assert.deepEqual(await failure(hanging, 30), { outcome: "unknown", reason: "timeout" });
+  const unreachable = (async () => { throw new TypeError("fetch failed"); }) as unknown as typeof fetch;
+  assert.deepEqual(await failure(unreachable), { outcome: "unknown", reason: "network" });
 });
 
 test("retrievePayment reports paid, pending and expired sessions", async () => {

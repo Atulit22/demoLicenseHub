@@ -12,7 +12,7 @@
 
 import { createHmac, timingSafeEqual } from "node:crypto";
 import type { Currency } from "../money";
-import { IgnoredWebhookEvent, WebhookVerificationError, type CreateCheckoutInput, type PaymentProvider, type ProviderEvent, type ProviderPaymentState } from "../payment";
+import { IgnoredWebhookEvent, PaymentProviderError, WebhookVerificationError, type CreateCheckoutInput, type PaymentProvider, type ProviderEvent, type ProviderPaymentState } from "../payment";
 
 const API = "https://api.stripe.com/v1";
 /** Signatures older than this are refused (replay window), as Stripe recommends. */
@@ -25,6 +25,8 @@ export interface StripeOptions {
   webhookSecret: string;
   /** How long the hosted page stays open, minutes (Stripe allows 30..1440). Defaults to 30. */
   sessionMinutes?: number;
+  /** Per API call; defaults to STRIPE_TIMEOUT_MS. */
+  timeoutMs?: number;
   fetch?: Fetch;
   now?: () => Date;
 }
@@ -42,16 +44,23 @@ export function formEncode(obj: Record<string, unknown>, prefix = ""): string {
   return parts.filter(Boolean).join("&");
 }
 
-export class StripeApiError extends Error {
+/**
+ * Stripe answered with an error. A 4xx (including 429) means Stripe did nothing ("not_done"); a 5xx means the outcome is unknown, as
+ * Stripe's own guidance says, and only a retry with the same idempotency key is safe.
+ */
+export class StripeApiError extends PaymentProviderError {
   readonly status: number;
   readonly code: string | null;
   constructor(status: number, code: string | null) {
-    super(`Stripe API error ${status}${code ? ` (${code})` : ""}`);
+    super(status >= 500 ? "unknown" : "not_done", status >= 500 ? "provider_5xx" : status === 429 ? "rate_limited" : (code ?? `http_${status}`), `Stripe API error ${status}${code ? ` (${code})` : ""}`);
     this.name = "StripeApiError";
     this.status = status;
     this.code = code;
   }
 }
+
+/** Default time allowed for one Stripe API call before it is abandoned (outcome then unknown). */
+export const STRIPE_TIMEOUT_MS = 20_000;
 
 /** Verifies a Stripe-Signature header (t=..., v1=...) over the raw body. Throws WebhookVerificationError. */
 export function verifyStripeSignature(rawBody: string, header: string | undefined, secret: string, nowSeconds: number): void {
@@ -87,7 +96,14 @@ export function createStripeProvider(o: StripeOptions): PaymentProvider {
     const headers: Record<string, string> = { Authorization: `Bearer ${o.secretKey}`, "Stripe-Version": "2024-06-20" };
     if (body) headers["Content-Type"] = "application/x-www-form-urlencoded";
     if (idempotencyKey) headers["Idempotency-Key"] = idempotencyKey;
-    const res = await f(`${API}${path}`, { method, headers, body: body ? formEncode(body) : undefined });
+    let res: Response;
+    try {
+      res = await f(`${API}${path}`, { method, headers, body: body ? formEncode(body) : undefined, signal: AbortSignal.timeout(o.timeoutMs ?? STRIPE_TIMEOUT_MS) });
+    } catch (e) {
+      // No answer: the request may or may not have reached Stripe.
+      const timedOut = e instanceof Error && (e.name === "TimeoutError" || e.name === "AbortError");
+      throw new PaymentProviderError("unknown", timedOut ? "timeout" : "network", timedOut ? "Stripe did not answer in time" : "Stripe could not be reached");
+    }
     const data = (await res.json().catch(() => ({}))) as { error?: { code?: string } } & T;
     if (!res.ok) throw new StripeApiError(res.status, data.error?.code ?? null);
     return data;
@@ -125,8 +141,14 @@ export function createStripeProvider(o: StripeOptions): PaymentProvider {
     async refundPayment(input) {
       const s = await call<Session>("GET", `/checkout/sessions/${encodeURIComponent(input.providerPaymentId)}`);
       if (!s.payment_intent) throw new StripeApiError(409, "no_payment_intent");
-      const r = await call<{ id: string; status: string }>("POST", "/refunds", { payment_intent: s.payment_intent, amount: input.amountCents, metadata: { checkout_session: input.providerPaymentId } }, input.idempotencyKey);
-      return { providerRefundId: r.id, status: r.status === "succeeded" ? "succeeded" : "processing" };
+      const asResult = (r: { id: string; status: string }) => ({ providerRefundId: r.id, status: r.status === "succeeded" ? ("succeeded" as const) : ("processing" as const) });
+      // A refund this ledger entry already created (an earlier attempt that timed out, possibly beyond Stripe's 24-hour idempotency window)
+      // is found by its LicenseHub id and returned instead of creating a second one.
+      const existing = await call<{ data?: { id: string; status: string; metadata?: Record<string, string> }[] }>("GET", `/refunds?payment_intent=${encodeURIComponent(s.payment_intent)}&limit=100`);
+      const mine = existing.data?.find((r) => r.metadata?.licensehub_refund_id === input.idempotencyKey && r.status !== "failed" && r.status !== "canceled");
+      if (mine) return asResult(mine);
+      const r = await call<{ id: string; status: string }>("POST", "/refunds", { payment_intent: s.payment_intent, amount: input.amountCents, metadata: { checkout_session: input.providerPaymentId, licensehub_refund_id: input.idempotencyKey } }, input.idempotencyKey);
+      return asResult(r);
     },
 
     verifyWebhook({ rawBody, headers }): ProviderEvent {

@@ -30,12 +30,30 @@ provider webhook refund.succeeded ->  succeeded    (only now: payment/order refu
 provider webhook refund.failed / no provider / provider error -> failed (retryable, same provider idempotency key = refund id)
 ```
 
+A failed send records what is known about it in `providerStatus` (with `failureCode`):
+
+| failureCode | providerStatus | Meaning |
+|---|---|---|
+| `provider_not_configured` | `not_sent` | No provider able to refund this payment; nothing left LicenseHub. |
+| `provider_rejected` | `rejected` | The provider answered and did nothing (4xx, including rate limiting). |
+| `provider_timeout` / `provider_error` | `unknown` | No clear answer (timeout, dropped connection, provider 5xx): the provider **may** have refunded. |
+
+While a payment has a refund in `failed / unknown`, **no new refund can be requested on it** (`409 refund_outcome_unknown`): only retrying
+that same refund is safe, because it reuses the refund id as the provider idempotency key. The Stripe adapter also tags each refund with
+`metadata.licensehub_refund_id` and, before creating one, looks for an existing refund with that tag, so a retry after Stripe's 24-hour
+idempotency window still cannot refund twice. Stripe API calls time out after 20 seconds.
+
+**Customer refund requests** (Admin > Support > Approve) go through the same ledger with a fixed idempotency key per request. The request
+becomes `approved`, and the customer gets the "approved" message and email, **only once the provider has accepted the refund** (it has
+returned a refund reference, or confirmed it). A rejected, timed-out or unsent refund answers `502 refund_not_sent`: the request stays
+`pending`, the customer is told nothing, and approving again retries the same refund.
+
 * Endpoints: `POST /api/admin/payments/<id>/refunds` (Idempotency-Key header, `amountCents`, `reason`, `confirm`, optional `orderItemId`,
   `revealedAcknowledged`), `POST /api/admin/refunds/<id>/retry`. Only `super_admin` holds `refunds:process`.
-* **No real provider exists yet.** With none configured a refund is recorded as `failed / provider_not_configured`; LicenseHub never
-  marks a refund succeeded without the provider saying so. The `fake` provider is refused in production and exists for tests only.
-  A real adapter implements `PaymentProvider.refundPayment` and delivers `refund.succeeded` / `refund.failed` webhooks (with
-  `providerRefundId`); see `docs/PAYMENT-PROVIDER-DECISION.md`.
+* With no provider configured a refund is recorded as `failed / provider_not_configured`; LicenseHub never marks a refund succeeded
+  without the provider saying so. The `fake` provider is refused in production and exists for development and tests only. The Stripe
+  adapter (`src/server/commerce/providers/stripe.ts`, `docs/PAYMENTS-STRIPE.md`) implements `PaymentProvider.refundPayment` and maps
+  Stripe's `refund.*` webhooks to `refund.succeeded` / `refund.failed` (with `providerRefundId`); it has not yet been run against Stripe.
 * A refund the provider makes by itself (`payment.refunded`, cumulative total) is recorded as a succeeded ledger row for the difference.
 * Licences: a refund of a whole line, or of the rest of the order, **revokes** that line's keys (never returned to the pool) and
   releases keys that were only reserved. A partial amount not tied to a line leaves licences alone.

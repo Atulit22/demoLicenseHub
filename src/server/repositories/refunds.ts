@@ -19,7 +19,7 @@
 
 import { inTransaction, type Prisma, type PrismaClient } from "../db/prisma";
 import { setPaymentStatus, transitionOrder, type Order } from "../commerce/order";
-import { PaymentMismatchError, PaymentNotConfiguredError, type PaymentProvider, type ProviderEvent } from "../commerce/payment";
+import { PaymentMismatchError, PaymentNotConfiguredError, PaymentProviderError, type PaymentProvider, type ProviderEvent } from "../commerce/payment";
 import { checkRefundAmount, committedCents, refundableCents, succeededCents, type RefundAmountError, type RevealedKeyPolicy } from "../commerce/refund";
 import { assertLicenceTransition, assertPaymentTransition, type PaymentStatus } from "../commerce/status";
 import { log } from "../logger";
@@ -40,6 +40,8 @@ const systemActor = (provider: string, eventId: string): AuditActor => ({ adminI
 
 export type RefundFailure =
   | "payment_not_found" | "payment_not_refundable" | "invalid_item" | "exceeds_line_total" | "licence_revealed" | "revealed_ack_required"
+  /** An earlier refund on this payment failed with an unknown outcome at the provider: retry THAT refund before asking for another. */
+  | "refund_outcome_unknown"
   | RefundAmountError;
 
 // ---------- ledger reads ----------
@@ -101,6 +103,9 @@ export async function requestRefundInTx(tx: Prisma.TransactionClient, req: Refun
     if (repeat) return { ok: true, refund: repeat, created: false }; // the same request again: nothing is created or re-checked
 
     if (!SETTLED.includes(payment.status)) return { ok: false, code: "payment_not_refundable" };
+    // The provider may have paid out an earlier refund whose call timed out. A new refund (new id, new provider idempotency key) could
+    // then pay the same money twice, so it waits until that refund is retried and its outcome is known.
+    if (await tx.refund.findFirst({ where: { paymentId: payment.id, status: "failed", providerStatus: "unknown" }, select: { id: true } })) return { ok: false, code: "refund_outcome_unknown" };
     const ledger = await tx.refund.findMany({ where: { paymentId: payment.id }, select: { status: true, amountCents: true, orderItemId: true } });
     const refundable = refundableCents(payment.amountCents, ledger);
     const bad = checkRefundAmount(req.amountCents, refundable);
@@ -168,14 +173,20 @@ export async function executeRefund(client: PrismaClient, refundId: string, prov
   if (claim.kind === "done") return { ok: true, refund: claim.refund, alreadyInProgress: true };
 
   // 2. the provider (no transaction open). The refund id is the idempotency key.
-  let result: Awaited<ReturnType<PaymentProvider["refundPayment"]>> | { failure: string };
-  if (!claim.providerPaymentId || claim.paymentProvider !== provider.key) result = { failure: "provider_not_configured" };
+  //    A failure is recorded with what is known about it (providerStatus): "not_sent" (nothing reached a provider), "rejected" (the
+  //    provider answered and did nothing) or "unknown" (it may have acted: timeout, dropped connection, provider 5xx). An unknown one
+  //    blocks NEW refunds on the payment until it is retried (requestRefundInTx), because only the same refund id is safe to resend.
+  let result: Awaited<ReturnType<PaymentProvider["refundPayment"]>> | { failure: string; providerStatus: "not_sent" | "rejected" | "unknown" };
+  if (!claim.providerPaymentId || claim.paymentProvider !== provider.key) result = { failure: "provider_not_configured", providerStatus: "not_sent" };
   else {
     try {
       result = await provider.refundPayment({ providerPaymentId: claim.providerPaymentId, amountCents: claim.refund.amountCents, idempotencyKey: claim.refund.id });
     } catch (e) {
-      result = { failure: e instanceof PaymentNotConfiguredError ? "provider_not_configured" : "provider_error" };
-      if (!(e instanceof PaymentNotConfiguredError)) log("error", "refund.provider_error", { refundId, message: e instanceof Error ? e.message.slice(0, 120) : "unknown" });
+      if (e instanceof PaymentNotConfiguredError) result = { failure: "provider_not_configured", providerStatus: "not_sent" };
+      else if (e instanceof PaymentProviderError && e.outcome === "not_done") result = { failure: "provider_rejected", providerStatus: "rejected" };
+      else if (e instanceof PaymentProviderError && e.reason === "timeout") result = { failure: "provider_timeout", providerStatus: "unknown" };
+      else result = { failure: "provider_error", providerStatus: "unknown" };
+      if (!(e instanceof PaymentNotConfiguredError)) log("error", "refund.provider_error", { refundId, failure: result.failure, reason: e instanceof PaymentProviderError ? e.reason : "unclassified", message: e instanceof Error ? e.message.slice(0, 120) : "unknown" });
     }
   }
 
@@ -185,7 +196,7 @@ export async function executeRefund(client: PrismaClient, refundId: string, prov
     const cur = await tx.refund.findUniqueOrThrow({ where: { id: refundId }, select: refundSelect });
     if (cur.status !== "processing") return { ok: true, refund: cur, alreadyInProgress: true }; // a webhook got there first
     if ("failure" in result) {
-      const failed = await tx.refund.update({ where: { id: refundId }, data: { status: "failed", failureCode: result.failure, providerStatus: "not_sent", completedAt: now }, select: refundSelect });
+      const failed = await tx.refund.update({ where: { id: refundId }, data: { status: "failed", failureCode: result.failure, providerStatus: result.providerStatus, completedAt: now }, select: refundSelect });
       await appendAudit(tx, actor, { action: "refund.fail", entityType: "Refund", entityId: refundId, metadata: { orderId: cur.orderId, amountCents: cur.amountCents, currency: cur.currency, failureCode: result.failure } });
       return { ok: true, refund: failed, alreadyInProgress: false };
     }

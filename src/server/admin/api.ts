@@ -174,8 +174,19 @@ export function buildAdminApi(deps: Partial<ApiDeps> = {}) {
           });
           if (!asked.ok) return refundRefusal(asked.code, asked.refundableCents);
           const provider = resolvePaymentProvider(c.config.paymentProvider, { env: env(), webhookSecret: c.config.paymentWebhookSecret });
-          await executeRefund(c.db, asked.refund.id, provider, actor, c.now);
-          refundId = asked.refund.id;
+          // A repeated approval reuses the same refund (same ledger id, same provider idempotency key), so retrying can never pay twice.
+          const sent = await executeRefund(c.db, asked.refund.id, provider, actor, c.now);
+          if (!sent.ok) return jsonError(409, "conflict", sent.code === "exceeds_refundable" ? "The payment no longer has room for this refund." : "This refund can no longer be sent: the payment is not in a refundable state.");
+          // Approve ONLY once the provider has accepted the refund. Anything else leaves the request pending, tells the customer nothing,
+          // and keeps the failed refund in the ledger with its reason, to be retried by approving again.
+          // "processing" without a provider reference is another request's call still in flight (it may yet fail): not accepted yet.
+          const accepted = sent.refund.status === "succeeded" || (sent.refund.status === "processing" && sent.refund.providerRefundId !== null);
+          if (!accepted && sent.refund.status === "processing") return jsonError(409, "refund_in_progress", "This refund is being sent to the payment provider by another request right now. Reload the ticket in a moment.");
+          if (!accepted) {
+            const why = REFUND_NOT_SENT[sent.refund.failureCode ?? ""] ?? "The payment provider did not accept the refund.";
+            return jsonError(502, "refund_not_sent", `${why} The request is still pending and the customer has not been told anything. Approve again to retry the same refund; it cannot be paid twice.`);
+          }
+          refundId = sent.refund.id;
         }
         const out = await support.decideRefundRequest(c.db, actor, { ticketId, decision: c.input.decision, note: c.input.note, refundId, siteUrl: c.config.siteUrl, now: c.now });
         return body(c, out, {}, 200, rid);
@@ -415,7 +426,16 @@ function parseRefundDecision(b: unknown): Result<RefundDecisionBody> {
   return errors.length ? fail(...errors) : ok({ decision: b.decision as "approve" | "decline", note: (b.note as string).trim(), amountCents: typeof b.amountCents === "number" ? b.amountCents : null, revealedAcknowledged: b.revealedAcknowledged === true });
 }
 
+/** Why a refund handed to the provider was not accepted (Refund.failureCode), in words for the administrator. */
+const REFUND_NOT_SENT: Record<string, string> = {
+  provider_not_configured: "No payment provider able to refund this payment is configured, so nothing was sent.",
+  provider_rejected: "The payment provider refused the refund.",
+  provider_timeout: "The payment provider did not answer in time, so it is not known whether the refund went through.",
+  provider_error: "The payment provider could not be reached or returned an error, so it is not known whether the refund went through.",
+};
+
 const REFUND_REFUSAL: Record<RefundFailure, { status: number; text: string }> = {
+  refund_outcome_unknown: { status: 409, text: "An earlier refund on this payment did not get a clear answer from the payment provider. Retry that refund first (it cannot be paid twice); a new one could refund the same money again." },
   payment_not_found: { status: 404, text: "Payment was not found." },
   payment_not_refundable: { status: 409, text: "This payment is not settled, or has been refunded in full, so nothing can be refunded." },
   invalid_amount: { status: 422, text: "The amount must be a positive whole number of cents." },

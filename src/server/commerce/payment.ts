@@ -75,6 +75,23 @@ export class IgnoredWebhookEvent extends Error {
     this.reason = reason;
   }
 }
+/**
+ * A provider call that did not succeed, classified by what is known about its effect:
+ *   "not_done"  the provider answered and certainly did nothing (a refusal, invalid request, rate limit).
+ *   "unknown"   the request may have been acted on: a timeout, a dropped connection or a provider-side 5xx. Only a retry with the SAME
+ *               idempotency key (or a lookup at the provider) settles it; a different request could do the same thing twice.
+ * `reason` is a short machine code for logs and the ledger; it never carries secrets.
+ */
+export class PaymentProviderError extends Error {
+  readonly outcome: "not_done" | "unknown";
+  readonly reason: string;
+  constructor(outcome: "not_done" | "unknown", reason: string, message = `payment provider call failed (${outcome}: ${reason})`) {
+    super(message);
+    this.name = "PaymentProviderError";
+    this.outcome = outcome;
+    this.reason = reason;
+  }
+}
 export class PaymentMismatchError extends Error {
   constructor(message: string) {
     super(message);
