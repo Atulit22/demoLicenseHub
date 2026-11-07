@@ -80,7 +80,7 @@ export function SupportList() {
         <ul className="divide-y divide-line rounded-store border border-line">
           {state.map((t) => (
             <li key={t.id}>
-              <Link href={`/account/support/${t.id}`} className="flex flex-wrap items-center justify-between gap-2 px-4 py-3 hover:bg-surface-muted">
+              <Link href={`/account/support/ticket?id=${encodeURIComponent(t.id)}`} className="flex flex-wrap items-center justify-between gap-2 px-4 py-3 hover:bg-surface-muted">
                 <div className="min-w-0">
                   <p className="truncate text-sm font-medium">{t.subject}</p>
                   <p className="text-xs text-fg-muted">
@@ -156,7 +156,7 @@ export function NewTicketForm() {
       body: { subject: String(f.get("subject") ?? ""), category: refund ? "refund" : String(f.get("category")), message: String(f.get("message") ?? ""), orderId: orderId || null, ...(refund ? { refund } : {}) },
     });
     setBusy(false);
-    if (res.ok) return router.push(`/account/support/${res.data.ticket.id}`);
+    if (res.ok) return router.push(`/account/support/ticket?id=${encodeURIComponent(res.data.ticket.id)}`);
     setError(res.error.message ?? (res.status === 429 ? "Too many requests. Please wait a while and try again." : res.error.details?.join(" ") ?? "Your request could not be sent. Check the form and try again."));
   }
 
@@ -308,4 +308,10 @@ export function TicketThread({ id }: { id: string }) {
       )}
     </div>
   );
+}
+
+/** The ticket page: the id comes from the address on the client, so the page itself stays static. */
+export function TicketThreadRoute() {
+  const id = useSearchParams().get("id");
+  return id ? <TicketThread id={id} /> : <Notice kind="error">This support request was not found.</Notice>;
 }
