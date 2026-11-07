@@ -15,7 +15,8 @@ import { PaymentNotConfiguredError, unconfiguredPaymentProvider, WebhookVerifica
 import { resolvePaymentProvider } from "../commerce/providers";
 import { hashToken } from "../commerce/security";
 import { parseTaxConfig, type TaxConfig } from "../commerce/tax";
-import type { Order } from "../commerce/order";
+import type { CreateOrderError, Order } from "../commerce/order";
+import { COUPON_REFUSAL_TEXT } from "../commerce/coupon";
 import { fail, isId, isRecord, ok, parseAddCartItem, parseAddress, parseEmail, unknownKeys, type AddressInput, type Result } from "../commerce/validation";
 import { log } from "../logger";
 import { addCartItem, checkStoredCart, clearCartItems, getCart, getOrCreateCart, refreshCartPrices, removeCartItem, setCartItemQuantity, type CartOwner, type MutationResult } from "../repositories/carts";
@@ -72,10 +73,11 @@ function orderView(o: Order) {
     currency: o.currency,
     subtotalCents: o.subtotalCents,
     discountCents: o.discountCents,
+    couponCode: o.couponCode,
     taxCents: o.taxCents,
     totalCents: o.totalCents,
     billingAddress: o.billingAddress,
-    items: o.items.map((i) => ({ productName: i.productName, variantLabel: i.variantLabel, publisherName: i.publisherName, sku: i.sku, quantity: i.quantity, unitPriceCents: i.unitPriceCents, taxCents: i.taxCents, totalCents: i.totalCents })),
+    items: o.items.map((i) => ({ productName: i.productName, variantLabel: i.variantLabel, publisherName: i.publisherName, sku: i.sku, quantity: i.quantity, unitPriceCents: i.unitPriceCents, discountCents: i.discountCents, taxCents: i.taxCents, totalCents: i.totalCents })),
     createdAt: o.createdAt,
   };
 }
@@ -88,7 +90,23 @@ const CANCEL_REFUSAL_TEXT: Record<CancelRefusal, string> = {
   order_closed: "This order can no longer be cancelled.",
 };
 
-const ORDER_ERROR_STATUS: Record<string, number> = { empty_cart: 422, not_orderable: 422, price_changed: 409, currency_mismatch: 409, tax_unavailable: 422, insufficient_stock: 409, spend_limit: 422 };
+const ORDER_ERROR_STATUS: Record<string, number> = { empty_cart: 422, not_orderable: 422, price_changed: 409, currency_mismatch: 409, tax_unavailable: 422, insufficient_stock: 409, spend_limit: 422, coupon_invalid: 422 };
+
+/** The error answer for a refused order or quote. A refused discount code carries a sentence the customer can read. */
+function orderErrorResponse(error: CreateOrderError): Response {
+  const message = error.code === "coupon_invalid" ? COUPON_REFUSAL_TEXT[error.reason] : undefined;
+  return jsonError(ORDER_ERROR_STATUS[error.code] ?? 422, error.code, message, [JSON.stringify({ ...error, code: undefined })]);
+}
+
+/** An optional discount code field: absent/empty = none, otherwise text up to 40 characters (the format is checked by the coupon lookup). */
+function parseCouponField(v: unknown, errors: string[]): string | null {
+  if (v === undefined || v === null || v === "") return null;
+  if (typeof v !== "string" || v.length > 40) {
+    errors.push("couponCode must be text of at most 40 characters");
+    return null;
+  }
+  return v.trim() || null;
+}
 
 /** B4: nothing is reserved or charged for an address nobody has proved they own (it also cuts card-testing and fake accounts). */
 const EMAIL_NOT_VERIFIED_TEXT = "Verify your email address to place an order. We sent you a link when you registered; you can ask for a new one.";
@@ -310,20 +328,22 @@ export function buildHandlers(deps: Partial<ApiDeps> = {}) {
      * POST /api/cart/quote { countryCode }: what the customer's cart costs in that billing country, tax included. Reads only: nothing is
      * created or reserved. The order itself recomputes everything; these figures are what the checkout previews.
      */
-    cartQuote: r<{ countryCode: string }>({
+    cartQuote: r<{ countryCode: string; couponCode: string | null }>({
       method: "POST",
       auth: "customer",
+      rateLimit: { name: "coupon", by: "session" },
       parse: (body) => {
         if (!isRecord(body)) return fail("body must be a JSON object");
-        const errors = unknownKeys(body, ["countryCode"]);
+        const errors = unknownKeys(body, ["countryCode", "couponCode"]);
         if (typeof body.countryCode !== "string" || !/^[A-Z]{2}$/.test(body.countryCode)) errors.push("countryCode must be a two-letter country code");
-        return errors.length ? fail(...errors) : ok({ countryCode: body.countryCode as string });
+        const couponCode = parseCouponField(body.couponCode, errors);
+        return errors.length ? fail(...errors) : ok({ countryCode: body.countryCode as string, couponCode });
       },
       run: async ({ session, input, db, config, now }) => {
         const taxConfig = taxConfigOf(config.taxRulesJson);
         if (!taxConfig) return jsonError(503, "tax_misconfigured");
-        const out = await quoteCart(db, { customerId: session!.id, countryCode: input.countryCode, taxConfig, commerceEnabled: config.enabled, now });
-        if (!out.ok) return jsonError(ORDER_ERROR_STATUS[out.error.code] ?? 422, out.error.code, undefined, [JSON.stringify({ ...out.error, code: undefined })]);
+        const out = await quoteCart(db, { customerId: session!.id, countryCode: input.countryCode, taxConfig, commerceEnabled: config.enabled, couponCode: input.couponCode, now });
+        if (!out.ok) return orderErrorResponse(out.error);
         return jsonOk({ quote: out.quote });
       },
     }),
@@ -351,14 +371,15 @@ export function buildHandlers(deps: Partial<ApiDeps> = {}) {
       auth: "customer",
       parse: (body) => {
         if (!isRecord(body)) return fail("body must be a JSON object");
-        const errors = unknownKeys(body, ["billingAddress", "shippingAddress", "consent"]);
+        const errors = unknownKeys(body, ["billingAddress", "shippingAddress", "consent", "couponCode"]);
         const consent = parseConsent(body.consent);
         if (!consent.ok) errors.push(...consent.errors);
         const billing = parseAddress(body.billingAddress);
         if (!billing.ok) errors.push(...billing.errors.map((e) => `billingAddress: ${e}`));
         const shipping = body.shippingAddress === undefined ? null : parseAddress(body.shippingAddress);
         if (shipping && !shipping.ok) errors.push(...shipping.errors.map((e) => `shippingAddress: ${e}`));
-        return errors.length ? fail(...errors) : ok({ billingAddress: (billing as { value: AddressInput }).value, shippingAddress: shipping ? (shipping as { value: AddressInput }).value : null, consent: (consent as { value: ConsentInput }).value });
+        const couponCode = parseCouponField(body.couponCode, errors);
+        return errors.length ? fail(...errors) : ok({ billingAddress: (billing as { value: AddressInput }).value, shippingAddress: shipping ? (shipping as { value: AddressInput }).value : null, consent: (consent as { value: ConsentInput }).value, couponCode });
       },
       run: async ({ request, session, input, db, config, now }) => {
         const key = idempotencyKey(request);
@@ -366,8 +387,8 @@ export function buildHandlers(deps: Partial<ApiDeps> = {}) {
         if (!(await findCustomerAuthById(db, session!.id))?.emailVerifiedAt) return jsonError(403, "email_not_verified", EMAIL_NOT_VERIFIED_TEXT);
         const taxConfig = taxConfigOf(config.taxRulesJson);
         if (!taxConfig) return jsonError(503, "tax_misconfigured");
-        const result = await createOrderFromCart(db, { customerId: session!.id, idempotencyKey: key.value, billingAddress: input.billingAddress, shippingAddress: input.shippingAddress, taxConfig, commerceEnabled: config.enabled, consent: { ...input.consent, ipHash: consentIpHash(clientAddress(request, deps.env ?? process.env), config.encryptionKey) }, limits: { firstOrderCapCents: config.fraudFirstOrderCapCents, dailySpendCapCents: config.fraudDailySpendCapCents }, now });
-        if (!result.ok) return jsonError(ORDER_ERROR_STATUS[result.error.code] ?? 422, result.error.code, undefined, [JSON.stringify({ ...result.error, code: undefined })]);
+        const result = await createOrderFromCart(db, { customerId: session!.id, idempotencyKey: key.value, billingAddress: input.billingAddress, shippingAddress: input.shippingAddress, taxConfig, commerceEnabled: config.enabled, consent: { ...input.consent, ipHash: consentIpHash(clientAddress(request, deps.env ?? process.env), config.encryptionKey) }, limits: { firstOrderCapCents: config.fraudFirstOrderCapCents, dailySpendCapCents: config.fraudDailySpendCapCents }, couponCode: input.couponCode, now });
+        if (!result.ok) return orderErrorResponse(result.error);
         return jsonOk({ order: orderView(result.order) }, result.created ? 201 : 200);
       },
     }),

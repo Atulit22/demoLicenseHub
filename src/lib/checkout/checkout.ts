@@ -19,9 +19,11 @@ export interface BillingAddress {
 export interface Quote {
   currency: string;
   subtotalCents: number;
+  discountCents: number;
+  couponCode: string | null;
   taxCents: number;
   totalCents: number;
-  lines: { productName: string; quantity: number; unitPriceCents: number; taxRateBps: number; taxCents: number; totalCents: number }[];
+  lines: { productName: string; quantity: number; unitPriceCents: number; taxRateBps: number; discountCents: number; taxCents: number; totalCents: number }[];
 }
 
 export interface OrderView {
@@ -36,10 +38,10 @@ export interface OrderView {
   totalCents: number;
 }
 
-export const quoteCart = (countryCode: string) => api<{ quote: Quote }>("/api/cart/quote", { method: "POST", body: { countryCode } });
+export const quoteCart = (countryCode: string, couponCode: string | null = null) => api<{ quote: Quote }>("/api/cart/quote", { method: "POST", body: couponCode ? { countryCode, couponCode } : { countryCode } });
 
-export const placeOrder = (address: BillingAddress, idempotencyKey: string) =>
-  api<{ order: OrderView }>("/api/orders", { method: "POST", body: { billingAddress: address, consent: currentConsent() }, headers: { "Idempotency-Key": idempotencyKey } });
+export const placeOrder = (address: BillingAddress, idempotencyKey: string, couponCode: string | null = null) =>
+  api<{ order: OrderView }>("/api/orders", { method: "POST", body: { billingAddress: address, consent: currentConsent(), ...(couponCode ? { couponCode } : {}) }, headers: { "Idempotency-Key": idempotencyKey } });
 
 export const startPayment = (orderId: string, idempotencyKey: string) =>
   api<{ payment: { id: string; status: string }; redirectUrl: string | null }>("/api/payments", { method: "POST", body: { orderId }, headers: { "Idempotency-Key": idempotencyKey } });
@@ -93,6 +95,8 @@ export function checkoutErrorText(code: string, status = 0, message?: string): s
     case "order_not_payable":
     case "order_totals_mismatch":
       return message ?? "This order can no longer be paid. Please return to your basket and start again.";
+    case "coupon_invalid":
+      return message ?? "That discount code cannot be used.";
     case "rate_limited":
       return "Too many attempts. Please wait a moment and try again.";
     case "authentication_required":

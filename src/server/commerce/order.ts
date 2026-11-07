@@ -9,6 +9,7 @@ import type { Cart } from "./cart";
 import type { Currency } from "./money";
 import { assertFulfilmentTransition, assertOrderTransition, assertPaymentTransition, TransitionError } from "./status";
 import type { FulfilmentStatus, OrderStatus, PaymentStatus } from "./status";
+import { computeDiscount, type CouponRefusal, type CouponRule } from "./coupon";
 import { calculateTax, type TaxConfig, type TaxResult } from "./tax";
 import type { AddressInput } from "./validation";
 import { orderability, type CommerceVariant, type NotOrderableReason } from "./variant";
@@ -35,8 +36,10 @@ export interface OrderLine {
   /** The variant's price as sold: tax-exclusive unless the variant's price was tax-inclusive (net = totalCents - taxCents). */
   unitPriceCents: number;
   taxRateBps: number;
+  /** Discount taken off this line before tax, in the line's own price basis (0 without a coupon). */
+  discountCents: number;
   taxCents: number;
-  /** Gross line total: net + tax. */
+  /** Gross line total after the discount: net + tax. */
   totalCents: number;
 }
 
@@ -61,6 +64,8 @@ export interface Order {
   taxCents: number;
   totalCents: number;
   taxBasis: string;
+  /** The discount code applied, upper case; null without one. */
+  couponCode: string | null;
   billingAddress: Readonly<AddressInput>;
   shippingAddress: Readonly<AddressInput> | null;
   items: readonly OrderLine[];
@@ -77,6 +82,8 @@ export type CreateOrderError =
   | { code: "insufficient_stock" }
   /** Over a configured fraud limit (C6): the customer's first order, or the day's total, would exceed it. */
   | { code: "spend_limit"; limit: "first_order" | "daily" }
+  /** The discount code cannot be used for this basket (or at all). */
+  | { code: "coupon_invalid"; reason: CouponRefusal }
   | { code: "tax_unavailable"; variantId: string; tax: Exclude<TaxResult, { status: "calculated" }>["status"] };
 
 export type CreateOrderResult = { ok: true; order: Order } | { ok: false; error: CreateOrderError };
@@ -91,6 +98,8 @@ export interface CreateOrderInput {
   shippingAddress?: AddressInput | null;
   taxConfig: TaxConfig;
   commerceEnabled: boolean;
+  /** A discount code already checked for usability (dates, limits) by the caller; this function checks it against the basket. */
+  coupon?: { rule: CouponRule; eligible: (variant: CommerceVariant) => boolean } | null;
   now: Date;
 }
 
@@ -107,8 +116,8 @@ export function createOrder(input: CreateOrderInput): CreateOrderResult {
   const err = (error: CreateOrderError): CreateOrderResult => ({ ok: false, error });
   if (cart.items.length === 0) return err({ code: "empty_cart" });
 
-  const lines: OrderLine[] = [];
-  const rules = new Set<string>();
+  // Pass 1: every line orderable, at the price the customer saw, in one currency.
+  const priced: { item: Cart["items"][number]; variant: CommerceVariant; unitPriceCents: number; taxInclusive: boolean; amount: number; key: string }[] = [];
   let currency: Currency | null = null;
   for (const item of cart.items) {
     const variant = lookup(item.variantId);
@@ -119,14 +128,30 @@ export function createOrder(input: CreateOrderInput): CreateOrderResult {
     if (o.unitPriceCents !== item.unitPriceCents) return err({ code: "price_changed", variantId: item.variantId, snapshotCents: item.unitPriceCents, currentCents: o.unitPriceCents });
     if (currency !== null && currency !== o.currency) return err({ code: "currency_mismatch" });
     currency = o.currency;
+    priced.push({ item, variant, unitPriceCents: o.unitPriceCents, taxInclusive: o.taxInclusive, amount: o.unitPriceCents * item.quantity, key: `${input.id}:${priced.length + 1}` });
+  }
 
-    const amount = o.unitPriceCents * item.quantity;
-    const tax = calculateTax({ config: input.taxConfig, country: input.billingAddress.countryCode, taxClass: variant.taxClass, amountCents: amount, amountIncludesTax: o.taxInclusive });
+  // Pass 2: the discount, shared across the eligible lines before tax.
+  let perLine = new Map<string, number>();
+  const coupon = input.coupon ?? null;
+  if (coupon) {
+    const d = computeDiscount(coupon.rule, priced.map((p) => ({ key: p.key, amountCents: p.amount, eligible: coupon.eligible(p.variant) })), currency!);
+    if (!d.ok) return err({ code: "coupon_invalid", reason: d.reason });
+    perLine = d.perLine;
+  }
+
+  // Pass 3: tax on what is actually charged, and the snapshots.
+  const lines: OrderLine[] = [];
+  const rules = new Set<string>();
+  for (const p of priced) {
+    const { item, variant } = p;
+    const discount = perLine.get(p.key) ?? 0;
+    const tax = calculateTax({ config: input.taxConfig, country: input.billingAddress.countryCode, taxClass: variant.taxClass, amountCents: p.amount - discount, amountIncludesTax: p.taxInclusive });
     if (tax.status !== "calculated") return err({ code: "tax_unavailable", variantId: item.variantId, tax: tax.status });
     rules.add(`rule:${tax.ruleId}`);
 
     lines.push({
-      id: `${input.id}:${lines.length + 1}`,
+      id: p.key,
       variantId: variant.id,
       productName: variant.name,
       variantLabel: variant.variantLabel,
@@ -143,16 +168,19 @@ export function createOrder(input: CreateOrderInput): CreateOrderResult {
         taxClass: variant.taxClass,
       }),
       quantity: item.quantity,
-      unitPriceCents: o.unitPriceCents,
+      unitPriceCents: p.unitPriceCents,
       taxRateBps: tax.rateBps,
+      discountCents: discount,
       taxCents: tax.taxCents,
       totalCents: tax.grossCents,
     });
   }
 
-  const subtotalCents = lines.reduce((s, l) => s + (l.totalCents - l.taxCents), 0);
+  // subtotal = what the lines cost before the discount (net; for tax-inclusive lines, gross less their tax), so that
+  // total = subtotal - discount + tax always holds.
+  const discountCents = lines.reduce((s, l) => s + l.discountCents, 0);
+  const subtotalCents = lines.reduce((s, l) => s + (l.totalCents - l.taxCents), 0) + discountCents;
   const taxCents = lines.reduce((s, l) => s + l.taxCents, 0);
-  const discountCents = 0; // no discount engine yet: nothing may reduce an order without one
   return {
     ok: true,
     order: {
@@ -168,6 +196,7 @@ export function createOrder(input: CreateOrderInput): CreateOrderResult {
       taxCents,
       totalCents: subtotalCents - discountCents + taxCents,
       taxBasis: [...rules].sort().join(","),
+      couponCode: coupon ? coupon.rule.code : null,
       billingAddress: Object.freeze({ ...input.billingAddress }),
       shippingAddress: input.shippingAddress ? Object.freeze({ ...input.shippingAddress }) : null,
       items: Object.freeze(lines),
@@ -187,14 +216,19 @@ export function orderTotalsConsistent(order: Order): boolean {
   if (order.items.length === 0) return false;
   let net = 0;
   let tax = 0;
+  let discount = 0;
   for (const l of order.items) {
     if (!Number.isInteger(l.quantity) || l.quantity < 1) return false;
-    const expected = l.unitPriceCents * l.quantity;
+    const d = l.discountCents ?? 0;
+    if (!Number.isInteger(d) || d < 0) return false;
+    const expected = l.unitPriceCents * l.quantity - d;
+    if (expected < 0) return false;
     if (l.totalCents !== expected && l.totalCents - l.taxCents !== expected) return false;
     net += l.totalCents - l.taxCents;
     tax += l.taxCents;
+    discount += d;
   }
-  return order.subtotalCents === net && order.taxCents === tax && order.totalCents === order.subtotalCents - order.discountCents + order.taxCents && order.totalCents > 0;
+  return order.discountCents === discount && order.subtotalCents === net + discount && order.taxCents === tax && order.totalCents === order.subtotalCents - order.discountCents + order.taxCents && order.totalCents > 0;
 }
 
 // ---------- status changes ----------

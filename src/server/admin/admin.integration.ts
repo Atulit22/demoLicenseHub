@@ -176,6 +176,11 @@ const E: Endpoint[] = [
   { handler: "adminInviteDelete", method: "DELETE", path: "/api/admin/invitations/x1", permission: "admins:manage", id: "x1" },
   { handler: "configuration", method: "GET", path: "/api/admin/configuration", permission: "settings:read" },
   { handler: "audit", method: "GET", path: "/api/admin/audit", permission: "audit:read" },
+  { handler: "coupons", method: "GET", path: "/api/admin/coupons", permission: "coupons:read" },
+  { handler: "couponGet", method: "GET", path: "/api/admin/coupons/x1", permission: "coupons:read", id: "x1" },
+  { handler: "couponPost", method: "POST", path: "/api/admin/coupons", permission: "coupons:manage", body: { code: "TEST10", kind: "percent", percentBps: 1000 } },
+  { handler: "couponPatch", method: "PATCH", path: "/api/admin/coupons/x1", permission: "coupons:manage", id: "x1", body: { active: false } },
+  { handler: "couponDelete", method: "DELETE", path: "/api/admin/coupons/x1", permission: "coupons:manage", id: "x1" },
 ];
 
 test("the endpoint table covers every handler of the admin API", () => {

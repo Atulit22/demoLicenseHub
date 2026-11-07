@@ -29,6 +29,8 @@ export const AUDIT_ACTIONS = [
   "admin.mfa.enable", "admin.mfa.disable", "admin.mfa.reset", "admin.mfa.recovery_used", "admin.mfa.recovery_regenerate",
   "admin.invite", "admin.invite.revoke", "admin.invite.accept",
   "admin.session.revoke",
+  "coupon.create", "coupon.update", "coupon.delete",
+  "support.reply", "support.status", "refund_request.decide",
 ] as const;
 export type AuditAction = (typeof AUDIT_ACTIONS)[number];
 

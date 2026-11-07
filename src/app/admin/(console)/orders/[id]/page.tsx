@@ -73,7 +73,7 @@ async function Content({ params }: { params: IdParams }) {
               </TableWrap>
               <dl className="ml-auto grid max-w-xs gap-1 border-t border-line px-4 py-3 text-[13px]">
                 <div className="flex justify-between"><dt className="text-fg-muted">Subtotal</dt><dd className="tabular-nums">{formatMoney(o.subtotalCents, o.currency)}</dd></div>
-                {o.discountCents > 0 && <div className="flex justify-between"><dt className="text-fg-muted">Discount</dt><dd className="tabular-nums">−{formatMoney(o.discountCents, o.currency)}</dd></div>}
+                {o.discountCents > 0 && <div className="flex justify-between"><dt className="text-fg-muted">Discount{o.couponCode && <span className="ml-1 font-mono text-[11px]">({o.couponCode})</span>}</dt><dd className="tabular-nums">−{formatMoney(o.discountCents, o.currency)}</dd></div>}
                 <div className="flex justify-between"><dt className="text-fg-muted">Tax <span className="text-[11px]">({o.taxBasis})</span></dt><dd className="tabular-nums">{formatMoney(o.taxCents, o.currency)}</dd></div>
                 <div className="flex justify-between border-t border-line pt-1 font-semibold"><dt>Total</dt><dd className="tabular-nums">{formatMoney(o.totalCents, o.currency)}</dd></div>
               </dl>

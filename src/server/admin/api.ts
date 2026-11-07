@@ -23,6 +23,7 @@ import * as pimp from "../repositories/adminProductImport";
 import { checkMapping, inspect as inspectTable, parseRows, readTable, SpreadsheetError } from "./productImport";
 import { parseImport, parseXlsxImport } from "./licenceImport";
 import * as cat from "../repositories/adminCatalogue";
+import * as coupons from "../repositories/adminCoupons";
 import * as com from "../repositories/adminCommerce";
 import { resolveByAdmin as resolveExceptionByAdmin } from "../repositories/opsExceptions";
 import { cancelOrder } from "../repositories/orderCancellation";
@@ -100,6 +101,13 @@ export function buildAdminApi(deps: Partial<ApiDeps> = {}) {
   return {
     // ---------- overview ----------
     dashboard: r({ method: "GET", permission: "dashboard:read", run: async (c) => { const d = await q.dashboard(read(c)); return body(c, { counts: d.counts, config: d.config, recentAudit: d.recentAudit, alerts: d.alerts, recentOrders: d.recentOrders, revenue: d.revenue }); } }),
+
+    // ---------- discount codes ----------
+    coupons: list("coupons:read", q.coupons),
+    couponGet: detail("coupons:read", (c, id) => q.couponDetail(c, id)),
+    couponPost: mutate("POST", "coupons:manage", (b) => coupons.parseCoupon(b, "create"), (c, actor) => coupons.createCoupon(c.db, actor, c.input as coupons.CouponInput), 201),
+    couponPatch: mutate("PATCH", "coupons:manage", (b) => coupons.parseCoupon(b, "update"), (c, actor, id) => coupons.updateCoupon(c.db, actor, id!, c.input as coupons.CouponPatch)),
+    couponDelete: mutate("DELETE", "coupons:manage", undefined, (c, actor, id) => coupons.deleteCoupon(c.db, actor, id!)),
 
     // ---------- catalogue ----------
     products: list("catalogue:read", q.products),

@@ -7,6 +7,7 @@ import type { AdminSession } from "../auth/types";
 import type { PrismaClient } from "../db/prisma";
 import * as audit from "../repositories/adminAudit";
 import * as cat from "../repositories/adminCatalogue";
+import * as coupon from "../repositories/adminCoupons";
 import * as com from "../repositories/adminCommerce";
 import * as imp from "../repositories/adminProductImport";
 import * as sup from "../repositories/adminSupply";
@@ -370,4 +371,25 @@ export async function auditLog(ctx: ReadCtx, sp: SearchInput) {
   };
   const [list, options] = await Promise.all([audit.listAudit(ctx.db, filter, pageOf(sp)), audit.auditFilterOptions(ctx.db)]);
   return { list, options, filter };
+}
+
+// ---------- discount codes ----------
+
+export async function coupons(ctx: ReadCtx, sp: SearchInput) {
+  requirePermission(ctx.session, "coupons:read");
+  const filter = { q: searchText(sp), state: oneOf(sp, "state", ["active", "inactive", "expired", "scheduled"] as const) };
+  return { list: await coupon.listCoupons(ctx.db, filter, pageOf(sp), ctx.now), filter };
+}
+
+export async function couponDetail(ctx: ReadCtx, id: string) {
+  requirePermission(ctx.session, "coupons:read");
+  const [c, history] = await Promise.all([coupon.getCoupon(ctx.db, id), requirePermissionQuiet(ctx.session, "audit:read") ? audit.recentAuditFor(ctx.db, "Coupon", id) : Promise.resolve(null)]);
+  return c ? { ...c, history } : null;
+}
+
+/** Publishers and categories a discount code can be limited to. */
+export async function couponFormOptions(ctx: ReadCtx) {
+  requirePermission(ctx.session, "coupons:read");
+  const o = await cat.catalogueOptions(ctx.db);
+  return { publishers: o.publishers, categories: o.categories };
 }

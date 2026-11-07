@@ -216,6 +216,7 @@ export interface OrderDetail {
   currency: string;
   subtotalCents: number;
   discountCents: number;
+  couponCode: string | null;
   taxCents: number;
   totalCents: number;
   taxBasis: string;
@@ -257,7 +258,7 @@ export async function getOrderDetail(db: Db, id: string): Promise<OrderDetail | 
   };
   return {
     id: row.id, orderNumber: row.orderNumber, customer: row.customer, status: row.status, paymentStatus: row.paymentStatus, fulfilmentStatus: row.fulfilmentStatus, currency: row.currency,
-    subtotalCents: row.subtotalCents, discountCents: row.discountCents, taxCents: row.taxCents, totalCents: row.totalCents, taxBasis: row.taxBasis,
+    subtotalCents: row.subtotalCents, discountCents: row.discountCents, couponCode: row.couponCode, taxCents: row.taxCents, totalCents: row.totalCents, taxBasis: row.taxBasis,
     billingAddress: row.billingAddress, shippingAddress: row.shippingAddress, placedAt: row.placedAt, createdAt: row.createdAt,
     consent: row.termsVersion || row.withdrawalAckVersion ? { termsVersion: row.termsVersion, termsAcceptedAt: row.termsAcceptedAt, withdrawalAckVersion: row.withdrawalAckVersion, withdrawalAckAt: row.withdrawalAckAt, ipRecorded: row.consentIpHash !== null } : null,
     items: row.items.map((i) => ({ id: i.id, productName: i.productName, variantLabel: i.variantLabel, publisherName: i.publisherName, sku: i.sku, productSnapshot: i.productSnapshot, quantity: i.quantity, unitPriceCents: i.unitPriceCents, taxRateBps: i.taxRateBps, taxCents: i.taxCents, totalCents: i.totalCents, licencesAssigned: i._count.assignments, licences: licenceState(i.id) })),

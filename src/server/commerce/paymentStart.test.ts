@@ -10,12 +10,12 @@ import { PAYMENT_HOLD_MS } from "../repositories/reservations";
 const line = (o: Partial<OrderLine> = {}): OrderLine => ({
   id: "o:1", variantId: "v1", productName: "P", variantLabel: null, publisherName: "Pub", sku: null,
   productSnapshot: { slug: "p", licenceType: "perpetual", termMonths: null, devices: 1, users: 1, region: null, platforms: [], taxClass: "standard" },
-  quantity: 1, unitPriceCents: 10_000, taxRateBps: 2500, taxCents: 2500, totalCents: 12_500, ...o,
+  quantity: 1, unitPriceCents: 10_000, taxRateBps: 2500, discountCents: 0, taxCents: 2500, totalCents: 12_500, ...o,
 });
 const order = (items: OrderLine[], o: Partial<Order> = {}): Order => ({
   id: "o", orderNumber: "LH-1", customerId: "c", status: "pending", paymentStatus: "unpaid", fulfilmentStatus: "unfulfilled", currency: "EUR",
   subtotalCents: items.reduce((s, l) => s + l.totalCents - l.taxCents, 0), discountCents: 0, taxCents: items.reduce((s, l) => s + l.taxCents, 0),
-  totalCents: items.reduce((s, l) => s + l.totalCents, 0), taxBasis: "rule:x", billingAddress: {} as Order["billingAddress"], shippingAddress: null,
+  totalCents: items.reduce((s, l) => s + l.totalCents, 0), taxBasis: "rule:x", couponCode: null, billingAddress: {} as Order["billingAddress"], shippingAddress: null,
   items, events: [], createdAt: new Date(0), placedAt: null, ...o,
 });
 

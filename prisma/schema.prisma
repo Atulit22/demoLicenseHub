@@ -166,6 +166,7 @@ model Publisher {
   /// Display order in storefront lists (lower first; ties by name). Set by the catalogue seed.
   position    Int             @default(0)
   families    ProductFamily[]
+  coupons     Coupon[]
   createdAt   DateTime        @default(now())
   updatedAt   DateTime        @updatedAt
 }
@@ -178,6 +179,7 @@ model Category {
   position      Int             @default(0)
   subcategories Subcategory[]
   families      ProductFamily[]
+  coupons       Coupon[]
   createdAt     DateTime        @default(now())
   updatedAt     DateTime        @updatedAt
 }
@@ -693,6 +695,9 @@ model Order {
   withdrawalAckVersion String?
   withdrawalAckAt      DateTime?
   consentIpHash        String?
+  /// The discount code applied (upper case, a copy). The redemption row is the ledger; this is for display and search.
+  couponCode           String?
+  couponRedemption     CouponRedemption?
   placedAt             DateTime?
   createdAt            DateTime           @default(now())
   updatedAt            DateTime           @updatedAt
@@ -719,6 +724,8 @@ model OrderItem {
   quantity         Int
   unitPriceCents   Int
   taxRateBps       Int
+  /// The part of the order discount allocated to this line, in the line's own price basis, BEFORE tax. totalCents is after it.
+  discountCents    Int                 @default(0)
   taxCents         Int
   totalCents       Int
   assignments      LicenceAssignment[]
@@ -821,6 +828,59 @@ model PaymentWebhookEvent {
   processedAt DateTime?
 
   @@unique([provider, eventId])
+}
+
+// ---------- discount codes ----------
+
+enum CouponKind {
+  percent
+  fixed
+}
+
+/// A discount code. `percent` takes percentBps (1..9000 = 0.01%..90%), `fixed` takes amountCents + currency. The discount is applied to
+/// eligible lines before tax and never takes an order to zero. Scope: every product, or only one publisher's and/or one category's.
+/// Usage counts are DERIVED from CouponRedemption rows of live orders (not failed or cancelled), under a row lock on the coupon.
+model Coupon {
+  id               String             @id @default(cuid())
+  /// Upper case, A-Z 0-9 - _, unique.
+  code             String             @unique
+  description      String?
+  kind             CouponKind
+  percentBps       Int?
+  amountCents      Int?
+  currency         String?            @db.Char(3)
+  minSubtotalCents Int?
+  publisherId      String?
+  publisher        Publisher?         @relation(fields: [publisherId], references: [id], onDelete: Restrict)
+  categoryId       String?
+  category         Category?          @relation(fields: [categoryId], references: [id], onDelete: Restrict)
+  startsAt         DateTime?
+  endsAt           DateTime?
+  maxRedemptions   Int?
+  maxPerCustomer   Int?
+  firstOrderOnly   Boolean            @default(false)
+  active           Boolean            @default(true)
+  redemptions      CouponRedemption[]
+  createdAt        DateTime           @default(now())
+  updatedAt        DateTime           @updatedAt
+
+  @@index([active])
+}
+
+/// One use of a coupon by one order, written in the order's own transaction. A failed or cancelled order no longer counts as a use.
+model CouponRedemption {
+  id            String   @id @default(cuid())
+  couponId      String
+  coupon        Coupon   @relation(fields: [couponId], references: [id])
+  orderId       String   @unique
+  order         Order    @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  customerId    String
+  code          String
+  discountCents Int
+  currency      String   @db.Char(3)
+  createdAt     DateTime @default(now())
+
+  @@index([couponId, customerId])
 }
 
 // ---------- licence fulfilment ----------

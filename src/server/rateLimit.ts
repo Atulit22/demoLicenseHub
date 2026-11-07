@@ -44,6 +44,10 @@ export const DEFAULT_LIMITS = {
   resendVerification: { limit: 5, windowSec: 3600 },
   resendVerificationAddress: { limit: 20, windowSec: 3600 },
   passwordChange: { limit: 10, windowSec: 3600 },
+  // Checkout quotes (per customer). The quote is where a discount code is tried, so this also bounds code guessing.
+  coupon: { limit: 60, windowSec: 600 },
+  // Support messages and refund requests (per customer).
+  support: { limit: 10, windowSec: 3600 },
   // Administrator lifecycle. adminLogin is per client address and adminAccount per email, so a rotated address cannot brute-force one
   // account; adminMfa limits second-factor guesses (per address and per administrator); adminReset covers reset and invitation links;
   // adminSecurity covers a signed-in administrator's own password, two-step and invitation actions.

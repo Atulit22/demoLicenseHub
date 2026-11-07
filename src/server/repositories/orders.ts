@@ -22,12 +22,13 @@ import { loadDomainCart, lockCart } from "./carts";
 import { snapshotAddress } from "./customers";
 import { DEFAULT_CURRENCY, getVariantsByIds, lookupFrom } from "./products";
 import { RESERVATION_TTL_MS, reserveInTransaction } from "./reservations";
+import { recordRedemption, resolveCoupon, type ResolvedCoupon } from "./coupons";
 
 export const orderSelect = {
   id: true, orderNumber: true, customerId: true, status: true, paymentStatus: true, fulfilmentStatus: true, currency: true,
-  subtotalCents: true, discountCents: true, taxCents: true, totalCents: true, taxBasis: true, billingAddress: true, shippingAddress: true,
+  subtotalCents: true, discountCents: true, taxCents: true, totalCents: true, taxBasis: true, couponCode: true, billingAddress: true, shippingAddress: true,
   placedAt: true, createdAt: true,
-  items: { select: { id: true, variantId: true, productName: true, variantLabel: true, publisherName: true, sku: true, productSnapshot: true, quantity: true, unitPriceCents: true, taxRateBps: true, taxCents: true, totalCents: true }, orderBy: { id: "asc" as const } },
+  items: { select: { id: true, variantId: true, productName: true, variantLabel: true, publisherName: true, sku: true, productSnapshot: true, quantity: true, unitPriceCents: true, taxRateBps: true, discountCents: true, taxCents: true, totalCents: true }, orderBy: { id: "asc" as const } },
   events: { select: { fromStatus: true, toStatus: true, actor: true, reason: true, createdAt: true }, orderBy: [{ createdAt: "asc" as const }, { id: "asc" as const }] },
 } satisfies Prisma.OrderSelect;
 type OrderRow = Prisma.OrderGetPayload<{ select: typeof orderSelect }>;
@@ -46,6 +47,7 @@ export function toDomainOrder(row: OrderRow): Order {
     taxCents: row.taxCents,
     totalCents: row.totalCents,
     taxBasis: row.taxBasis,
+    couponCode: row.couponCode,
     billingAddress: row.billingAddress as unknown as AddressInput,
     shippingAddress: (row.shippingAddress as unknown as AddressInput | null) ?? null,
     items: row.items.map((i): OrderLine => ({
@@ -59,6 +61,7 @@ export function toDomainOrder(row: OrderRow): Order {
       quantity: i.quantity,
       unitPriceCents: i.unitPriceCents,
       taxRateBps: i.taxRateBps,
+      discountCents: i.discountCents,
       taxCents: i.taxCents,
       totalCents: i.totalCents,
     })),
@@ -124,6 +127,8 @@ export interface CreateOrderRequest {
   consent?: { termsVersion: string; withdrawalVersion: string; ipHash: string | null };
   /** Fraud limits in cents (C6); null/absent = unlimited. */
   limits?: { firstOrderCapCents: number | null; dailySpendCapCents: number | null };
+  /** A discount code as the customer typed it. Checked (and its use counted) under a lock in the order's own transaction. */
+  couponCode?: string | null;
   now: Date;
 }
 
@@ -148,6 +153,12 @@ export async function createOrderFromCart(client: PrismaClient, req: CreateOrder
         const cart = await loadDomainCart(tx, { customerId: req.customerId }, req.now);
         if (!cart) return { ok: false, error: { code: "empty_cart" } } as const;
         const variants = await getVariantsByIds(tx, cart.items.map((i) => i.variantId), cart.currency ?? DEFAULT_CURRENCY, req.now);
+        let coupon: Extract<ResolvedCoupon, { ok: true }> | null = null;
+        if (req.couponCode) {
+          const c = await resolveCoupon(tx, req.couponCode, req.customerId, req.now, { lock: true });
+          if (!c.ok) return { ok: false, error: { code: "coupon_invalid", reason: c.reason } } as const;
+          coupon = c;
+        }
         const orderId = randomUUID();
         const result = createOrder({
           id: orderId,
@@ -159,6 +170,7 @@ export async function createOrderFromCart(client: PrismaClient, req: CreateOrder
           shippingAddress: req.shippingAddress ? snapshotAddress(req.shippingAddress) : null,
           taxConfig: req.taxConfig,
           commerceEnabled: req.commerceEnabled,
+          coupon,
           now: req.now,
         });
         if (!result.ok) return { ok: false, error: result.error } as const;
@@ -169,15 +181,16 @@ export async function createOrderFromCart(client: PrismaClient, req: CreateOrder
         await tx.order.create({
           data: {
             id: o.id, orderNumber: o.orderNumber, customerId: o.customerId, status: o.status, paymentStatus: o.paymentStatus, fulfilmentStatus: o.fulfilmentStatus,
-            currency: o.currency, subtotalCents: o.subtotalCents, discountCents: o.discountCents, taxCents: o.taxCents, totalCents: o.totalCents, taxBasis: o.taxBasis,
+            currency: o.currency, subtotalCents: o.subtotalCents, discountCents: o.discountCents, taxCents: o.taxCents, totalCents: o.totalCents, taxBasis: o.taxBasis, couponCode: o.couponCode,
             billingAddress: o.billingAddress as unknown as Prisma.InputJsonValue,
             shippingAddress: o.shippingAddress ? (o.shippingAddress as unknown as Prisma.InputJsonValue) : undefined,
             idempotencyKey: req.idempotencyKey,
             ...(req.consent ? { termsVersion: req.consent.termsVersion, termsAcceptedAt: req.now, withdrawalAckVersion: req.consent.withdrawalVersion, withdrawalAckAt: req.now, consentIpHash: req.consent.ipHash } : {}),
-            items: { create: o.items.map((l) => ({ id: l.id, variantId: l.variantId, productName: l.productName, variantLabel: l.variantLabel, publisherName: l.publisherName, sku: l.sku, productSnapshot: l.productSnapshot as unknown as Prisma.InputJsonValue, quantity: l.quantity, unitPriceCents: l.unitPriceCents, taxRateBps: l.taxRateBps, taxCents: l.taxCents, totalCents: l.totalCents })) },
+            items: { create: o.items.map((l) => ({ id: l.id, variantId: l.variantId, productName: l.productName, variantLabel: l.variantLabel, publisherName: l.publisherName, sku: l.sku, productSnapshot: l.productSnapshot as unknown as Prisma.InputJsonValue, quantity: l.quantity, unitPriceCents: l.unitPriceCents, taxRateBps: l.taxRateBps, discountCents: l.discountCents, taxCents: l.taxCents, totalCents: l.totalCents })) },
             events: { create: o.events.map((e) => ({ fromStatus: e.from, toStatus: e.to, actor: e.actor, reason: e.reason, createdAt: e.at })) },
           },
         });
+        if (coupon && o.discountCents > 0) await recordRedemption(tx, { couponId: coupon.rule.id, code: coupon.rule.code, orderId: o.id, customerId: o.customerId, discountCents: o.discountCents, currency: o.currency, now: req.now });
         // Hold the keys now, in this transaction, so two buyers can never pay for the same last key. Only products sold from
         // licence keys are reserved here; one without any key inventory has nothing to hold. A shortage throws and rolls the
         // whole order back (the cart stays open).
@@ -213,9 +226,12 @@ export async function createOrderFromCart(client: PrismaClient, req: CreateOrder
 export interface CartQuote {
   currency: string;
   subtotalCents: number;
+  discountCents: number;
+  /** The code that was applied (upper case), or null. */
+  couponCode: string | null;
   taxCents: number;
   totalCents: number;
-  lines: { productName: string; quantity: number; unitPriceCents: number; taxRateBps: number; taxCents: number; totalCents: number }[];
+  lines: { productName: string; quantity: number; unitPriceCents: number; taxRateBps: number; discountCents: number; taxCents: number; totalCents: number }[];
 }
 
 /**
@@ -223,10 +239,16 @@ export interface CartQuote {
  * tax), but nothing is written and no key is reserved. The checkout shows this BEFORE the customer commits; the order recomputes and
  * the server's figures at that moment are the ones charged. Errors are the order errors (price_changed, tax_unavailable, ...).
  */
-export async function quoteCart(client: PrismaClient, req: { customerId: string; countryCode: string; taxConfig: TaxConfig; commerceEnabled: boolean; now: Date }): Promise<{ ok: true; quote: CartQuote } | { ok: false; error: CreateOrderError }> {
+export async function quoteCart(client: PrismaClient, req: { customerId: string; countryCode: string; taxConfig: TaxConfig; commerceEnabled: boolean; couponCode?: string | null; now: Date }): Promise<{ ok: true; quote: CartQuote } | { ok: false; error: CreateOrderError }> {
   const cart = await loadDomainCart(client, { customerId: req.customerId }, req.now);
   if (!cart || cart.items.length === 0) return { ok: false, error: { code: "empty_cart" } };
   const variants = await getVariantsByIds(client, cart.items.map((i) => i.variantId), cart.currency ?? DEFAULT_CURRENCY, req.now);
+  let coupon: Extract<ResolvedCoupon, { ok: true }> | null = null;
+  if (req.couponCode) {
+    const c = await resolveCoupon(client, req.couponCode, req.customerId, req.now);
+    if (!c.ok) return { ok: false, error: { code: "coupon_invalid", reason: c.reason } };
+    coupon = c;
+  }
   const result = createOrder({
     id: "quote",
     orderNumber: "quote",
@@ -237,11 +259,12 @@ export async function quoteCart(client: PrismaClient, req: { customerId: string;
     shippingAddress: null,
     taxConfig: req.taxConfig,
     commerceEnabled: req.commerceEnabled,
+    coupon,
     now: req.now,
   });
   if (!result.ok) return { ok: false, error: result.error };
   const o = result.order;
-  return { ok: true, quote: { currency: o.currency, subtotalCents: o.subtotalCents, taxCents: o.taxCents, totalCents: o.totalCents, lines: o.items.map((l) => ({ productName: l.productName, quantity: l.quantity, unitPriceCents: l.unitPriceCents, taxRateBps: l.taxRateBps, taxCents: l.taxCents, totalCents: l.totalCents })) } };
+  return { ok: true, quote: { currency: o.currency, subtotalCents: o.subtotalCents, discountCents: o.discountCents, couponCode: o.couponCode, taxCents: o.taxCents, totalCents: o.totalCents, lines: o.items.map((l) => ({ productName: l.productName, quantity: l.quantity, unitPriceCents: l.unitPriceCents, taxRateBps: l.taxRateBps, discountCents: l.discountCents, taxCents: l.taxCents, totalCents: l.totalCents })) } };
 }
 
 const DAY_MS = 24 * 3_600_000;

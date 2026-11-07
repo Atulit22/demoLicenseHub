@@ -26,6 +26,10 @@ const ADMIN: readonly Permission[] = [
   "customers:manage",
   "licences:read",
   "licences:manage",
+  "coupons:read",
+  "support:read",
+  "support:manage",
+  "reports:read",
 ];
 
 export const ROLE_PERMISSIONS: Readonly<Record<AdminRole, readonly Permission[]>> = {

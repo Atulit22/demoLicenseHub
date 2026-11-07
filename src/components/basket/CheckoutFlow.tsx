@@ -48,6 +48,11 @@ export function CheckoutFlow() {
   const [redirecting, setRedirecting] = useState(false);
   const [errors, setErrors] = useState<string[]>([]);
   const [restored, setRestored] = useState<"working" | "done" | "none" | null>(cancelledOrder ? "working" : null);
+  // Discount code: what the customer typed, the code the server accepted (sent with every quote and the order), and why one was refused.
+  const [couponInput, setCouponInput] = useState("");
+  const [coupon, setCoupon] = useState<string | null>(null);
+  const [couponError, setCouponError] = useState<string | null>(null);
+  const [couponBusy, setCouponBusy] = useState(false);
   const orderKey = useRef<string>("");
   // Synchronous re-entry guard: state updates are batched, so three quick clicks would otherwise all pass the `busy` check.
   const submitting = useRef(false);
@@ -87,12 +92,16 @@ export function CheckoutFlow() {
   useEffect(() => {
     if (!customer || commerceOpen !== true || lines.length === 0 || !country) return;
     let live = true;
-    void quoteCart(country).then((res) => {
+    void quoteCart(country, coupon).then((res) => {
       if (!live) return;
       if (res.ok) {
         setQuote(res.data.quote);
         setQuoteError(null);
         setPriceChanged(false);
+      } else if (res.error.code === "coupon_invalid") {
+        // The code no longer applies (basket changed, limit reached, expired): drop it and price without it.
+        setCouponError(checkoutErrorText(res.error.code, res.status, res.error.message));
+        setCoupon(null);
       } else {
         setQuote(null);
         setPriceChanged(res.error.code === "price_changed");
@@ -104,7 +113,32 @@ export function CheckoutFlow() {
     };
     // cartKey stands in for `lines`: the quote is re-fetched when what is in the basket changes, not on every render
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [customer, commerceOpen, country, cartKey]);
+  }, [customer, commerceOpen, country, cartKey, coupon]);
+
+  const applyCoupon = useCallback(async () => {
+    const code = couponInput.trim();
+    if (!code) return;
+    if (!country) {
+      setCouponError("Choose your billing country first, so the total can be calculated.");
+      return;
+    }
+    setCouponBusy(true);
+    setCouponError(null);
+    const res = await quoteCart(country, code);
+    setCouponBusy(false);
+    if (res.ok) {
+      setCoupon(res.data.quote.couponCode);
+      setQuote(res.data.quote);
+      setQuoteError(null);
+    } else {
+      setCouponError(checkoutErrorText(res.error.code, res.status, res.error.message));
+    }
+  }, [couponInput, country]);
+  const removeCoupon = () => {
+    setCoupon(null);
+    setCouponInput("");
+    setCouponError(null);
+  };
 
   const set = (k: keyof BillingAddress) => (e: { target: { value: string } }) => setAddress((a) => ({ ...a, [k]: k === "company" || k === "line2" || k === "region" || k === "postalCode" || k === "vatId" ? e.target.value || null : e.target.value }));
 
@@ -125,10 +159,17 @@ export function CheckoutFlow() {
       submitting.current = true;
       setBusy(true);
       setErrors([]);
-      const order = await placeOrder({ ...address, vatId: null }, orderKey.current);
+      const order = await placeOrder({ ...address, vatId: null }, orderKey.current, coupon);
       if (!order.ok) {
         submitting.current = false;
         setBusy(false);
+        if (order.error.code === "coupon_invalid") {
+          // Nothing was created. Drop the code; the quote refreshes without it and the customer sees the new total before trying again.
+          setCoupon(null);
+          setCouponError(checkoutErrorText(order.error.code, order.status, order.error.message));
+          setErrors(["Your discount code could no longer be applied. Check the updated total and place the order again."]);
+          return;
+        }
         setErrors([checkoutErrorText(order.error.code, order.status, order.error.details?.[0])]);
         if (order.error.code === "price_changed") {
           setQuote(null);
@@ -146,7 +187,7 @@ export function CheckoutFlow() {
       setRedirecting(true); // keep the page from showing an "empty basket" while the browser leaves
       window.location.assign(pay.data.redirectUrl ?? `/checkout/return?order=${encodeURIComponent(order.data.order.id)}`);
     },
-    [address, canPlace, refreshCart],
+    [address, canPlace, refreshCart, coupon],
   );
 
   // ---------- states before the form ----------
@@ -203,6 +244,25 @@ export function CheckoutFlow() {
       {cancelNotice}
       {basketError && <Notice kind="error">{basketError}</Notice>}
       <Summary lines={lines} itemCount={itemCount} onEdit={openDrawer} quote={quote} />
+
+      <section aria-labelledby="discount-code" className="rounded-store border border-line bg-surface px-5 py-4">
+        <h2 id="discount-code" className="text-sm font-semibold">Discount code</h2>
+        {coupon ? (
+          <div className="mt-2 flex flex-wrap items-center justify-between gap-3 text-sm">
+            <p role="status"><span className="font-mono font-semibold">{coupon}</span> applied{quote && quote.discountCents > 0 ? <> · you save <span className="font-mono tabular-nums">{formatPrice(quote.discountCents)}</span></> : null}</p>
+            <button type="button" onClick={removeCoupon} className="text-sm text-fg-muted underline hover:text-fg">Remove</button>
+          </div>
+        ) : (
+          <div className="mt-2 flex flex-wrap items-end gap-2">
+            <div className="min-w-0 flex-1">
+              <label htmlFor="coupon" className="sr-only">Discount code</label>
+              <input id="coupon" value={couponInput} onChange={(e) => setCouponInput(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); void applyCoupon(); } }} maxLength={40} autoComplete="off" spellCheck={false} placeholder="Enter a code" aria-invalid={couponError ? true : undefined} aria-describedby={couponError ? "coupon-error" : undefined} className="h-10 w-full rounded-store-sm border border-line-strong bg-surface px-3 font-mono text-sm uppercase text-fg placeholder:font-sans placeholder:normal-case focus-visible:border-primary focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-primary/40" />
+            </div>
+            <Button type="button" variant="outline" onClick={() => void applyCoupon()} disabled={couponBusy || !couponInput.trim()}>{couponBusy ? "Checking…" : "Apply"}</Button>
+          </div>
+        )}
+        {couponError && <p id="coupon-error" role="alert" className="mt-2 text-sm text-danger">{couponError}</p>}
+      </section>
 
       <section aria-labelledby="billing" className="rounded-store border border-line bg-surface px-5 py-5">
         <h2 id="billing" className="text-lg font-semibold tracking-tight">Billing details</h2>
@@ -302,6 +362,9 @@ function Summary({ lines, itemCount, onEdit, quote }: { lines: ReturnType<typeof
       </ul>
       <dl className="space-y-1 border-t border-line bg-surface-muted px-5 py-4 text-sm">
         <div className="flex justify-between"><dt>Subtotal</dt><dd className="font-mono tabular-nums">{formatPrice(quote ? quote.subtotalCents : subtotal)}</dd></div>
+        {quote && quote.discountCents > 0 && (
+          <div className="flex justify-between text-success"><dt>Discount{quote.couponCode ? <span className="ml-1 font-mono text-xs">({quote.couponCode})</span> : null}</dt><dd className="font-mono tabular-nums">−{formatPrice(quote.discountCents)}</dd></div>
+        )}
         <div className="flex justify-between"><dt>Tax</dt><dd className="font-mono tabular-nums">{quote ? formatPrice(quote.taxCents) : "Calculated once you choose a country"}</dd></div>
         <div className="flex justify-between border-t border-line pt-2 text-base font-semibold"><dt>Total</dt><dd className="font-mono tabular-nums">{quote ? formatPrice(quote.totalCents) : "—"}</dd></div>
       </dl>
