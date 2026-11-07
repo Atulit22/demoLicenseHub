@@ -10,6 +10,7 @@ const TABS = [
   { href: "/account", label: "Account" },
   { href: "/account/orders", label: "Orders" },
   { href: "/account/addresses", label: "Addresses" },
+  { href: "/account/support", label: "Support" },
 ] as const;
 
 /**
@@ -30,7 +31,7 @@ export function AccountShell({ children }: { children: ReactNode }) {
     <div className="pb-16">
       <nav aria-label="Account" className="flex flex-wrap items-center gap-x-6 gap-y-2 border-b border-line">
         {TABS.map((t) => (
-          <Link key={t.href} href={t.href} aria-current={pathname === t.href ? "page" : undefined} className={cx("-mb-px border-b-2 py-3 text-sm", pathname === t.href ? "border-primary font-medium text-fg" : "border-transparent text-fg-muted hover:text-fg")}>
+          <Link key={t.href} href={t.href} aria-current={pathname === t.href ? "page" : undefined} className={cx("-mb-px border-b-2 py-3 text-sm", pathname === t.href || (t.href !== "/account" && pathname.startsWith(`${t.href}/`)) ? "border-primary font-medium text-fg" : "border-transparent text-fg-muted hover:text-fg")}>
             {t.label}
           </Link>
         ))}

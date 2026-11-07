@@ -24,6 +24,8 @@ import { checkMapping, inspect as inspectTable, parseRows, readTable, Spreadshee
 import { parseImport, parseXlsxImport } from "./licenceImport";
 import * as cat from "../repositories/adminCatalogue";
 import * as coupons from "../repositories/adminCoupons";
+import * as support from "../repositories/support";
+import { fail, isRecord, ok, unknownKeys, type Result } from "../commerce/validation";
 import * as com from "../repositories/adminCommerce";
 import { resolveByAdmin as resolveExceptionByAdmin } from "../repositories/opsExceptions";
 import { cancelOrder } from "../repositories/orderCancellation";
@@ -108,6 +110,50 @@ export function buildAdminApi(deps: Partial<ApiDeps> = {}) {
     couponPost: mutate("POST", "coupons:manage", (b) => coupons.parseCoupon(b, "create"), (c, actor) => coupons.createCoupon(c.db, actor, c.input as coupons.CouponInput), 201),
     couponPatch: mutate("PATCH", "coupons:manage", (b) => coupons.parseCoupon(b, "update"), (c, actor, id) => coupons.updateCoupon(c.db, actor, id!, c.input as coupons.CouponPatch)),
     couponDelete: mutate("DELETE", "coupons:manage", undefined, (c, actor, id) => coupons.deleteCoupon(c.db, actor, id!)),
+
+    // ---------- support ----------
+    supportTickets: list("support:read", q.supportTickets),
+    supportTicketGet: detail("support:read", (c, id) => q.supportTicketDetail(c, id)),
+    supportReplyPost: mutate("POST", "support:manage", parseStaffReply, (c, actor, id) => support.staffReply(c.db, actor, { ticketId: id!, ...c.input, siteUrl: c.config.siteUrl, now: c.now }), 201),
+    supportTicketPatch: mutate("PATCH", "support:manage", parseTicketStatus, (c, actor, id) => support.setTicketStatus(c.db, actor, { ticketId: id!, status: c.input.status, now: c.now })),
+    /**
+     * POST /api/admin/support/<id>/refund-decision { decision, note, amountCents?, revealedAcknowledged? }. Decline: support:manage.
+     * Approve: refunds:process as well, and the refund goes through the SAME ledger as a refund from the order page (refundable amount,
+     * line total, revealed-key policy), with an idempotency key derived from the request, so a repeated click cannot refund twice.
+     */
+    supportRefundDecisionPost: r<RefundDecisionBody>({
+      method: "POST",
+      permission: "support:manage",
+      rateLimit: { name: "adminRefund", by: "session" },
+      parse: parseRefundDecision,
+      run: async (c) => {
+        const rid = requestId(c);
+        requirePermission(c.session, "support:manage");
+        const ticketId = c.params.id;
+        if (!isId(ticketId)) return notFound();
+        const actor = await actorOf(c, rid);
+        if (!actor) return jsonError(403, "forbidden", "You do not have permission to perform this action.");
+        const t = await q.supportTicketDetail(read(c), ticketId);
+        if (!t || !t.refundRequestDetail) return notFound();
+        if (t.refundRequestDetail.status !== "pending") return jsonError(409, "conflict", `This refund request was already ${t.refundRequestDetail.status}.`);
+        let refundId: string | null = null;
+        if (c.input.decision === "approve") {
+          requirePermission(c.session, "refunds:process");
+          const paymentId = t.orderInfo?.paidPaymentId;
+          if (!paymentId) return jsonError(409, "conflict", "This order has no settled payment to refund.");
+          const asked = await requestRefund(c.db, {
+            paymentId, amountCents: c.input.amountCents!, reason: `Refund request ${t.number}`.slice(0, 200), orderItemId: t.refundRequestDetail.orderItem?.id ?? null,
+            clientKey: `rr-${t.refundRequestDetail.id}`, actor, revealedPolicy: c.config.refundRevealedKeys, revealedAcknowledged: c.input.revealedAcknowledged, now: c.now,
+          });
+          if (!asked.ok) return refundRefusal(asked.code, asked.refundableCents);
+          const provider = resolvePaymentProvider(c.config.paymentProvider, { env: env(), webhookSecret: c.config.paymentWebhookSecret });
+          await executeRefund(c.db, asked.refund.id, provider, actor, c.now);
+          refundId = asked.refund.id;
+        }
+        const out = await support.decideRefundRequest(c.db, actor, { ticketId, decision: c.input.decision, note: c.input.note, refundId, siteUrl: c.config.siteUrl, now: c.now });
+        return body(c, out, {}, 200, rid);
+      },
+    }),
 
     // ---------- catalogue ----------
     products: list("catalogue:read", q.products),
@@ -309,6 +355,38 @@ export function buildAdminApi(deps: Partial<ApiDeps> = {}) {
 }
 
 const REFUND_KEY_RE = /^[A-Za-z0-9_-]{8,128}$/;
+
+// ---------- support bodies ----------
+
+const NO_CONTROL_TEXT = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/;
+const TICKET_STATUSES = ["open", "answered", "closed"] as const;
+
+function parseStaffReply(b: unknown): Result<{ body: string; internal: boolean; status?: support.TicketStatus }> {
+  if (!isRecord(b)) return fail("body must be a JSON object");
+  const errors = unknownKeys(b, ["body", "internal", "status"]);
+  if (typeof b.body !== "string" || !b.body.trim() || b.body.length > 5000 || NO_CONTROL_TEXT.test(b.body)) errors.push("body must be text of 1 to 5000 characters");
+  if (b.internal !== undefined && typeof b.internal !== "boolean") errors.push("internal must be true or false");
+  if (b.status !== undefined && !(TICKET_STATUSES as readonly unknown[]).includes(b.status)) errors.push("status must be open, answered or closed");
+  return errors.length ? fail(...errors) : ok({ body: (b.body as string).trim(), internal: b.internal === true, ...(b.status ? { status: b.status as support.TicketStatus } : {}) });
+}
+
+function parseTicketStatus(b: unknown): Result<{ status: support.TicketStatus }> {
+  if (!isRecord(b)) return fail("body must be a JSON object");
+  const errors = unknownKeys(b, ["status"]);
+  if (!(TICKET_STATUSES as readonly unknown[]).includes(b.status)) errors.push("status must be open, answered or closed");
+  return errors.length ? fail(...errors) : ok({ status: b.status as support.TicketStatus });
+}
+
+interface RefundDecisionBody { decision: "approve" | "decline"; note: string; amountCents: number | null; revealedAcknowledged: boolean }
+function parseRefundDecision(b: unknown): Result<RefundDecisionBody> {
+  if (!isRecord(b)) return fail("body must be a JSON object");
+  const errors = unknownKeys(b, ["decision", "note", "amountCents", "revealedAcknowledged"]);
+  if (b.decision !== "approve" && b.decision !== "decline") errors.push("decision must be approve or decline");
+  if (typeof b.note !== "string" || b.note.trim().length < 5 || b.note.length > 2000 || NO_CONTROL_TEXT.test(b.note)) errors.push("note must be text of 5 to 2000 characters");
+  if (b.decision === "approve" && (typeof b.amountCents !== "number" || !Number.isSafeInteger(b.amountCents) || b.amountCents <= 0)) errors.push("amountCents must be a positive whole number of cents");
+  if (b.revealedAcknowledged !== undefined && typeof b.revealedAcknowledged !== "boolean") errors.push("revealedAcknowledged must be true or false");
+  return errors.length ? fail(...errors) : ok({ decision: b.decision as "approve" | "decline", note: (b.note as string).trim(), amountCents: typeof b.amountCents === "number" ? b.amountCents : null, revealedAcknowledged: b.revealedAcknowledged === true });
+}
 
 const REFUND_REFUSAL: Record<RefundFailure, { status: number; text: string }> = {
   payment_not_found: { status: 404, text: "Payment was not found." },

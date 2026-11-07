@@ -460,6 +460,7 @@ model Customer {
   orders              Order[]
   sessions            AuthSession[]
   licenceAccess       LicenceAccessLog[]
+  supportTickets      SupportTicket[]
   verificationTokens  EmailVerificationToken[]
   passwordResetTokens PasswordResetToken[]
   createdAt           DateTime                 @default(now())
@@ -698,6 +699,9 @@ model Order {
   /// The discount code applied (upper case, a copy). The redemption row is the ledger; this is for display and search.
   couponCode           String?
   couponRedemption     CouponRedemption?
+  supportTickets       SupportTicket[]
+  refundRequests       RefundRequest[]
+  invoice              Invoice?
   placedAt             DateTime?
   createdAt            DateTime           @default(now())
   updatedAt            DateTime           @updatedAt
@@ -731,6 +735,7 @@ model OrderItem {
   assignments      LicenceAssignment[]
   reservedLicences LicenceInventory[]
   refunds          Refund[]
+  refundRequests   RefundRequest[]
 
   /// Lets a Refund reference (line, order) together, so the database itself guarantees a refunded line belongs to the refunded order.
   @@unique([id, orderId])
@@ -813,6 +818,7 @@ model Refund {
   createdAt        DateTime     @default(now())
   updatedAt        DateTime     @updatedAt
   completedAt      DateTime?
+  refundRequest    RefundRequest?
 
   @@unique([paymentId, providerRefundId])
   @@index([orderId, createdAt])
@@ -881,6 +887,113 @@ model CouponRedemption {
   createdAt     DateTime @default(now())
 
   @@index([couponId, customerId])
+}
+
+// ---------- support ----------
+
+/// A customer's support request. status: open (waiting for staff), answered (waiting for the customer), closed.
+model SupportTicket {
+  id             String           @id @default(cuid())
+  /// SUP-XXXXXXXX, shown to the customer.
+  number         String           @unique
+  customerId     String
+  customer       Customer         @relation(fields: [customerId], references: [id])
+  orderId        String?
+  order          Order?           @relation(fields: [orderId], references: [id])
+  subject        String
+  /// order, licence_key, refund, billing, account, other
+  category       String
+  status         String           @default("open")
+  messages       SupportMessage[]
+  refundRequest  RefundRequest?
+  lastActivityAt DateTime         @default(now())
+  createdAt      DateTime         @default(now())
+  updatedAt      DateTime         @updatedAt
+
+  @@index([customerId, lastActivityAt])
+  @@index([status, lastActivityAt])
+}
+
+/// One message on a ticket. `internal` notes are staff-only and never returned to the customer. Append-only.
+model SupportMessage {
+  id         String        @id @default(cuid())
+  ticketId   String
+  ticket     SupportTicket @relation(fields: [ticketId], references: [id], onDelete: Cascade)
+  /// customer | staff
+  author     String
+  /// A copy (customer name or "LicenseHub support"); adminId records which administrator wrote a staff message.
+  authorName String
+  adminId    String?
+  body       String
+  internal   Boolean       @default(false)
+  createdAt  DateTime      @default(now())
+
+  @@index([ticketId, createdAt])
+}
+
+/// A customer's request for a refund, raised through a ticket. A request is not a refund: approving it creates a Refund through the ledger.
+/// At most one PENDING request per order (partial unique index in the migration).
+model RefundRequest {
+  id             String        @id @default(cuid())
+  ticketId       String        @unique
+  ticket         SupportTicket @relation(fields: [ticketId], references: [id], onDelete: Cascade)
+  orderId        String
+  order          Order         @relation(fields: [orderId], references: [id])
+  orderItemId    String?
+  orderItem      OrderItem?    @relation(fields: [orderItemId], references: [id])
+  customerId     String
+  /// key_not_working, wrong_product, duplicate_purchase, not_delivered, changed_mind, other
+  reason         String
+  /// pending, approved, declined, withdrawn
+  status         String        @default("pending")
+  decisionNote   String?
+  decidedByEmail String?
+  decidedAt      DateTime?
+  refundId       String?       @unique
+  refund         Refund?       @relation(fields: [refundId], references: [id])
+  createdAt      DateTime      @default(now())
+
+  @@index([status, createdAt])
+  @@index([orderId])
+}
+
+// ---------- invoices ----------
+
+/// One invoice per paid order, numbered from a gap-free sequence at the moment the order is first paid. The seller block is a COPY of the
+/// business settings at that moment, so later edits to the settings never change an issued invoice.
+model Invoice {
+  id          String   @id @default(cuid())
+  /// e.g. INV-2026-000123. Unique and sequential (InvoiceCounter).
+  number      String   @unique
+  orderId     String   @unique
+  order       Order    @relation(fields: [orderId], references: [id])
+  seller      Json
+  issuedAt    DateTime @default(now())
+
+  @@index([issuedAt])
+}
+
+/// The invoice number sequence per year, incremented under a row lock so numbers are gap-free and never repeat.
+model InvoiceCounter {
+  year Int @id
+  last Int @default(0)
+}
+
+/// Business settings an owner edits in the console (seller identity on invoices and emails, support contact, stock alert level).
+/// A single row with id "default". Nothing here is invented: every field starts empty.
+model BusinessSettings {
+  id                String   @id @default("default")
+  legalName         String?
+  tradingName       String?
+  address           String?
+  registrationNo    String?
+  vatId             String?
+  supportEmail      String?
+  supportPhone      String?
+  invoicePrefix     String   @default("INV")
+  invoiceFooter     String?
+  lowStockThreshold Int      @default(5)
+  updatedAt         DateTime @updatedAt
 }
 
 // ---------- licence fulfilment ----------

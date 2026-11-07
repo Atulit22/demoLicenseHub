@@ -68,3 +68,20 @@ export const paymentFailedEmail = (o: OrderRef, siteUrl: string | null): Rendere
     `Your payment for order ${o.orderNumber} (${money(o.totalCents, o.currency)}) was not completed, so the order was cancelled and nothing was charged.`,
     `If you still want the product, you can order it again: ${accountUrl(siteUrl, "/products")}`,
   ]);
+
+/** Support answered a ticket. The reply itself stays in the account (it may mention order details); the email only points there. */
+export const supportReplyEmail = (t: { number: string; subject: string }, siteUrl: string | null): RenderedEmail =>
+  render(`We replied to your support request ${t.number}`, [
+    `There is a new reply to your support request "${t.subject}" (${t.number}).`,
+    `Read it and answer in your account: ${accountUrl(siteUrl, "/account/support")}`,
+  ]);
+
+/** A refund request was approved or declined. */
+export const refundRequestDecidedEmail = (r: { number: string; orderNumber: string; approved: boolean; note: string }, siteUrl: string | null): RenderedEmail =>
+  render(r.approved ? `Your refund for order ${r.orderNumber} has been approved` : `About your refund request for order ${r.orderNumber}`, [
+    r.approved
+      ? `We approved your refund request for order ${r.orderNumber} (${r.number}). The refund has been sent to your payment provider; depending on your bank it can take a few days to show.`
+      : `We looked at your refund request for order ${r.orderNumber} (${r.number}) and could not approve it.`,
+    `Our note: ${r.note}`,
+    `You can reply in your account: ${accountUrl(siteUrl, "/account/support")}`,
+  ]);

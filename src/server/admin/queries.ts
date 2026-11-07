@@ -8,6 +8,7 @@ import type { PrismaClient } from "../db/prisma";
 import * as audit from "../repositories/adminAudit";
 import * as cat from "../repositories/adminCatalogue";
 import * as coupon from "../repositories/adminCoupons";
+import * as supportRepo from "../repositories/support";
 import * as com from "../repositories/adminCommerce";
 import * as imp from "../repositories/adminProductImport";
 import * as sup from "../repositories/adminSupply";
@@ -392,4 +393,36 @@ export async function couponFormOptions(ctx: ReadCtx) {
   requirePermission(ctx.session, "coupons:read");
   const o = await cat.catalogueOptions(ctx.db);
   return { publishers: o.publishers, categories: o.categories };
+}
+
+// ---------- support ----------
+
+export async function supportTickets(ctx: ReadCtx, sp: SearchInput) {
+  requirePermission(ctx.session, "support:read");
+  const filter = {
+    q: searchText(sp),
+    status: oneOf(sp, "status", ["open", "answered", "closed"] as const),
+    category: oneOf(sp, "category", supportRepo.TICKET_CATEGORIES),
+    refund: oneOf(sp, "refund", ["pending"] as const),
+  };
+  return { list: await supportRepo.listTicketsForAdmin(ctx.db, filter, pageOf(sp)), filter };
+}
+
+export async function supportTicketDetail(ctx: ReadCtx, id: string) {
+  requirePermission(ctx.session, "support:read");
+  const t = await supportRepo.getTicketForAdmin(ctx.db, id);
+  if (!t) return null;
+  // What the refund decision needs: what remains refundable on the paid payment, and whether a key covered by the request was already shown.
+  let refundable: { refundableCents: number; suggestedCents: number; revealed: boolean } | null = null;
+  if (t.refundRequestDetail && t.orderInfo?.paidPaymentId) {
+    const [payment, ledger, revealed] = await Promise.all([
+      ctx.db.payment.findUniqueOrThrow({ where: { id: t.orderInfo.paidPaymentId }, select: { amountCents: true } }),
+      ctx.db.refund.findMany({ where: { paymentId: t.orderInfo.paidPaymentId, status: { in: ["requested", "processing", "succeeded"] } }, select: { amountCents: true } }),
+      ctx.db.licenceAssignment.count({ where: { revokedAt: null, inventory: { status: "delivered" }, orderItem: t.refundRequestDetail.orderItem ? { id: t.refundRequestDetail.orderItem.id } : { orderId: t.orderInfo.id } } }),
+    ]);
+    const left = payment.amountCents - ledger.reduce((s, r) => s + r.amountCents, 0);
+    refundable = { refundableCents: Math.max(0, left), suggestedCents: Math.max(0, Math.min(left, t.refundRequestDetail.orderItem?.totalCents ?? left)), revealed: revealed > 0 };
+  }
+  const history = requirePermissionQuiet(ctx.session, "audit:read") ? await audit.recentAuditFor(ctx.db, "SupportTicket", id) : null;
+  return { ...t, refundable, history };
 }

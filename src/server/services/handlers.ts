@@ -77,7 +77,7 @@ function orderView(o: Order) {
     taxCents: o.taxCents,
     totalCents: o.totalCents,
     billingAddress: o.billingAddress,
-    items: o.items.map((i) => ({ productName: i.productName, variantLabel: i.variantLabel, publisherName: i.publisherName, sku: i.sku, quantity: i.quantity, unitPriceCents: i.unitPriceCents, discountCents: i.discountCents, taxCents: i.taxCents, totalCents: i.totalCents })),
+    items: o.items.map((i) => ({ id: i.id, productName: i.productName, variantLabel: i.variantLabel, publisherName: i.publisherName, sku: i.sku, quantity: i.quantity, unitPriceCents: i.unitPriceCents, discountCents: i.discountCents, taxCents: i.taxCents, totalCents: i.totalCents })),
     createdAt: o.createdAt,
   };
 }

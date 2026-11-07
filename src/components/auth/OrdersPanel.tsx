@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import { api } from "@/lib/auth/client";
 import { noLicenceText } from "@/lib/auth/orderText";
@@ -90,6 +91,7 @@ function OrderCard({ order: initial }: { order: OrderRow }) {
       {order.status === "pending" && order.paymentStatus === "unpaid" && <CancelOrder order={order} onCancelled={() => setOrder({ ...order, status: "cancelled" })} />}
       {order.status === "cancelled" && <p className="mt-2 text-sm text-fg-muted">This order was cancelled. Nothing was charged.</p>}
       <PaymentNote order={order} />
+      <OrderLinks order={order} />
       {licences === "idle" && (
         <button type="button" onClick={() => void load()} className="mt-3 text-sm font-medium text-primary hover:underline">
           View licences
@@ -111,7 +113,7 @@ function PaymentNote({ order }: { order: OrderRow }) {
   const pending = order.refund?.pendingCents ?? 0;
   const lines: string[] = [];
   if (order.status === "payment_pending") lines.push("A payment for this order is in progress, so it cannot be cancelled right now.");
-  else if (["paid", "processing", "fulfilled", "completed"].includes(order.status) && pending === 0) lines.push("This order has been paid, so it cannot be cancelled online. If you need a refund, contact support.");
+  else if (["paid", "processing", "fulfilled", "completed"].includes(order.status) && pending === 0) lines.push("This order has been paid, so it cannot be cancelled. You can request a refund below.");
   if (pending > 0) lines.push(`A refund of ${money(pending, order.currency)} is being processed. We will update this page when it has been confirmed.`);
   if (refunded > 0) lines.push(`${money(refunded, order.currency)} has been refunded to your original payment method.`);
   if (lines.length === 0) return null;
@@ -120,6 +122,19 @@ function PaymentNote({ order }: { order: OrderRow }) {
       {lines.map((l) => (
         <p key={l}>{l}</p>
       ))}
+    </div>
+  );
+}
+
+/** Invoice, help and refund request. The server decides what is allowed; these are only the ways in. */
+function OrderLinks({ order }: { order: OrderRow }) {
+  const paid = ["paid", "partially_refunded", "refunded"].includes(order.paymentStatus);
+  const refundable = ["paid", "partially_refunded"].includes(order.paymentStatus) && (order.refund?.pendingCents ?? 0) === 0;
+  return (
+    <div className="mt-3 flex flex-wrap gap-x-5 gap-y-1 text-sm">
+      {paid && <a href={`/api/orders/${order.id}/invoice`} className="font-medium text-primary hover:underline" target="_blank" rel="noopener">Invoice</a>}
+      <Link href={`/account/support/new?order=${order.id}`} className="font-medium text-primary hover:underline">Get help</Link>
+      {refundable && <Link href={`/account/support/new?order=${order.id}&refund=1`} className="font-medium text-primary hover:underline">Request a refund</Link>}
     </div>
   );
 }

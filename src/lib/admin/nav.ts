@@ -46,7 +46,13 @@ export const ADMIN_NAV: NavGroup[] = [
       { href: "/admin/supplier-mappings", label: "Supplier mappings", permission: "supplier:read" },
     ],
   },
-  { label: "Customers", items: [{ href: "/admin/customers", label: "Customers", permission: "customers:read" }] },
+  {
+    label: "Customers",
+    items: [
+      { href: "/admin/customers", label: "Customers", permission: "customers:read" },
+      { href: "/admin/support", label: "Support", permission: "support:read" },
+    ],
+  },
   {
     label: "Licences",
     items: [

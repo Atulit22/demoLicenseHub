@@ -181,6 +181,11 @@ const E: Endpoint[] = [
   { handler: "couponPost", method: "POST", path: "/api/admin/coupons", permission: "coupons:manage", body: { code: "TEST10", kind: "percent", percentBps: 1000 } },
   { handler: "couponPatch", method: "PATCH", path: "/api/admin/coupons/x1", permission: "coupons:manage", id: "x1", body: { active: false } },
   { handler: "couponDelete", method: "DELETE", path: "/api/admin/coupons/x1", permission: "coupons:manage", id: "x1" },
+  { handler: "supportTickets", method: "GET", path: "/api/admin/support", permission: "support:read" },
+  { handler: "supportTicketGet", method: "GET", path: "/api/admin/support/x1", permission: "support:read", id: "x1" },
+  { handler: "supportReplyPost", method: "POST", path: "/api/admin/support/x1/messages", permission: "support:manage", id: "x1", body: { body: "Hello" } },
+  { handler: "supportTicketPatch", method: "PATCH", path: "/api/admin/support/x1", permission: "support:manage", id: "x1", body: { status: "closed" } },
+  { handler: "supportRefundDecisionPost", method: "POST", path: "/api/admin/support/x1/refund-decision", permission: "support:manage", id: "x1", body: { decision: "decline", note: "Not eligible" } },
 ];
 
 test("the endpoint table covers every handler of the admin API", () => {
