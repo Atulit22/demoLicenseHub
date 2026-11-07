@@ -992,7 +992,7 @@ model BusinessSettings {
   supportPhone      String?
   invoicePrefix     String   @default("INV")
   invoiceFooter     String?
-  lowStockThreshold Int      @default(5)
+  lowStockThreshold Int      @default(10)
   updatedAt         DateTime @updatedAt
 }
 

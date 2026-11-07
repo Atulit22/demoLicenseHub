@@ -38,6 +38,11 @@ export function jsonError(status: number, code: string, message?: string, detail
   return Response.json({ error: { code, ...(message ? { message } : {}), ...(details ? { details } : {}) } }, { status, headers: { "Cache-Control": "no-store" } });
 }
 
+/** A PDF download: private, never cached, never sniffed. */
+export function pdfResponse(bytes: Uint8Array, filename: string): Response {
+  return new Response(bytes as unknown as BodyInit, { status: 200, headers: { "Content-Type": "application/pdf", "Content-Disposition": `attachment; filename="${filename.replace(/[^A-Za-z0-9._-]/g, "_")}"`, "Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff" } });
+}
+
 export function jsonOk(body: unknown, status = 200, cookies: readonly string[] = []): Response {
   const headers = new Headers({ "Cache-Control": "no-store" });
   for (const c of cookies) headers.append("Set-Cookie", c);

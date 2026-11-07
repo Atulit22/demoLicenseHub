@@ -10,7 +10,7 @@ import { consentIpHash, parseConsent, type ConsentInput } from "../commerce/cons
 import { createFakePaymentProvider } from "../commerce/providers/fake";
 import { clientAddress } from "../rateLimit";
 import { errorResponse, } from "../commerce/errors";
-import { jsonError, jsonOk, route, type ApiDeps, type Handler, type RouteContext, type Session } from "../commerce/http";
+import { jsonError, jsonOk, pdfResponse, route, type ApiDeps, type Handler, type RouteContext, type Session } from "../commerce/http";
 import { PaymentNotConfiguredError, unconfiguredPaymentProvider, WebhookVerificationError, type PaymentProvider } from "../commerce/payment";
 import { resolvePaymentProvider } from "../commerce/providers";
 import { hashToken } from "../commerce/security";
@@ -29,6 +29,8 @@ import { customerRefundStates } from "../repositories/refunds";
 import { listLicencesForCustomerOrder, revealLicence } from "../repositories/customerLicences";
 import { attachProviderReference, failStartedPayment, getPaymentByProviderRef, getPaymentForCustomer, processEventAndFulfil, startPayment, type StartPaymentFailure } from "../repositories/payments";
 import { newSessionToken } from "../commerce/security";
+import { getInvoiceDocument } from "../repositories/business";
+import { renderInvoicePdf } from "../invoices/pdf";
 
 // ---------- helpers ----------
 
@@ -507,6 +509,22 @@ export function buildHandlers(deps: Partial<ApiDeps> = {}) {
         const event = fake.verifyWebhook({ rawBody, headers });
         const outcome = await processEventAndFulfil(db, "fake", event, now, { provider: fake, siteUrl: config.siteUrl });
         return jsonOk({ outcome: outcome.outcome });
+      },
+    }),
+
+    /**
+     * GET /api/orders/<id>/invoice: the PDF invoice of the caller's own PAID order (issued on first request for an order paid before
+     * invoices existed). Anyone else's order, or an unpaid one, is a 404. Never cached.
+     */
+    invoiceGet: r({
+      method: "GET",
+      auth: "customer",
+      commerce: "open",
+      run: async ({ session, db, params, now }) => {
+        if (!isId(params.id)) return jsonError(404, "not_found");
+        const doc = await getInvoiceDocument(db, params.id, session!.id, now);
+        if (!doc) return jsonError(404, "not_found");
+        return pdfResponse(await renderInvoicePdf(doc), `invoice-${doc.number}.pdf`);
       },
     }),
 

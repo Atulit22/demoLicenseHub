@@ -31,6 +31,7 @@ export const AUDIT_ACTIONS = [
   "admin.session.revoke",
   "coupon.create", "coupon.update", "coupon.delete",
   "support.reply", "support.status", "refund_request.decide",
+  "settings.update",
 ] as const;
 export type AuditAction = (typeof AUDIT_ACTIONS)[number];
 

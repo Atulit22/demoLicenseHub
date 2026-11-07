@@ -13,7 +13,7 @@
 import { randomUUID } from "node:crypto";
 import { requirePermission } from "../auth/authorization";
 import type { AdminSession } from "../auth/types";
-import { jsonError, jsonOk, route, type ApiDeps, type Handler, type RouteContext, type RouteSpec } from "../commerce/http";
+import { jsonError, jsonOk, pdfResponse, route, type ApiDeps, type Handler, type RouteContext, type RouteSpec } from "../commerce/http";
 import { loadConfig } from "../commerce/config";
 import { isId } from "../commerce/validation";
 import { inviteAdministrator, type AccountCtx } from "../auth/adminAccount";
@@ -25,6 +25,8 @@ import { parseImport, parseXlsxImport } from "./licenceImport";
 import * as cat from "../repositories/adminCatalogue";
 import * as coupons from "../repositories/adminCoupons";
 import * as support from "../repositories/support";
+import * as business from "../repositories/business";
+import { renderInvoicePdf } from "../invoices/pdf";
 import { fail, isRecord, ok, unknownKeys, type Result } from "../commerce/validation";
 import * as com from "../repositories/adminCommerce";
 import { resolveByAdmin as resolveExceptionByAdmin } from "../repositories/opsExceptions";
@@ -110,6 +112,31 @@ export function buildAdminApi(deps: Partial<ApiDeps> = {}) {
     couponPost: mutate("POST", "coupons:manage", (b) => coupons.parseCoupon(b, "create"), (c, actor) => coupons.createCoupon(c.db, actor, c.input as coupons.CouponInput), 201),
     couponPatch: mutate("PATCH", "coupons:manage", (b) => coupons.parseCoupon(b, "update"), (c, actor, id) => coupons.updateCoupon(c.db, actor, id!, c.input as coupons.CouponPatch)),
     couponDelete: mutate("DELETE", "coupons:manage", undefined, (c, actor, id) => coupons.deleteCoupon(c.db, actor, id!)),
+
+    // ---------- business settings and invoices ----------
+    settings: r({ method: "GET", permission: "settings:read", run: async (c) => body(c, await business.getBusinessSettings(c.db)) }),
+    settingsPatch: mutate("PATCH", "settings:manage", business.parseSettingsPatch, (c, actor) => business.updateBusinessSettings(c.db, actor, c.input)),
+    orderInvoiceGet: r({
+      method: "GET",
+      permission: "orders:read",
+      run: async (c) => {
+        const id = c.params.id;
+        if (!isId(id)) return notFound();
+        const doc = await business.getInvoiceDocument(c.db, id, null, c.now);
+        return doc ? pdfResponse(await renderInvoicePdf(doc), `invoice-${doc.number}.pdf`) : jsonError(404, "not_found", "This order has not been paid, so it has no invoice.");
+      },
+    }),
+
+    // ---------- reports ----------
+    salesReport: r({ method: "GET", permission: "reports:read", run: async (c) => { const out = await q.salesReport(read(c), sp(c)); return body(c, out.report, { from: out.range.fromDay, to: out.range.toDay }); } }),
+    salesCsv: r({
+      method: "GET",
+      permission: "reports:read",
+      run: async (c) => {
+        const out = await q.salesCsv(read(c), sp(c));
+        return new Response(out.csv, { status: 200, headers: { "Content-Type": "text/csv; charset=utf-8", "Content-Disposition": `attachment; filename="sales-${out.range.fromDay}-to-${out.range.toDay}.csv"`, "Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff" } });
+      },
+    }),
 
     // ---------- support ----------
     supportTickets: list("support:read", q.supportTickets),

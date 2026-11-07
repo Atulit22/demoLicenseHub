@@ -15,7 +15,13 @@ export interface NavGroup {
 }
 
 export const ADMIN_NAV: NavGroup[] = [
-  { label: "Overview", items: [{ href: "/admin", label: "Dashboard", permission: "dashboard:read" }] },
+  {
+    label: "Overview",
+    items: [
+      { href: "/admin", label: "Dashboard", permission: "dashboard:read" },
+      { href: "/admin/reports", label: "Reports", permission: "reports:read" },
+    ],
+  },
   {
     label: "Catalogue",
     items: [
@@ -66,6 +72,7 @@ export const ADMIN_NAV: NavGroup[] = [
     label: "System",
     items: [
       { href: "/admin/admin-users", label: "Admin users", permission: "admins:read" },
+      { href: "/admin/settings", label: "Business settings", permission: "settings:read" },
       { href: "/admin/configuration", label: "Configuration", permission: "settings:read" },
       { href: "/admin/jobs", label: "Jobs", permission: "settings:read" },
       { href: "/admin/audit", label: "Audit log", permission: "audit:read" },

@@ -28,6 +28,7 @@ import { enqueueEmail } from "./emailOutbox";
 import { raiseException } from "./opsExceptions";
 import { applyRefundEvent, executeRefund, findRefundByProviderRef, isRefundEvent, requestRefundInTx, SYSTEM_ACTOR } from "./refunds";
 import { extendHold, lockAndCheckHold, PAYMENT_HOLD_MS } from "./reservations";
+import { issueInvoiceInTx } from "./business";
 
 const paymentSelect = { id: true, orderId: true, provider: true, providerPaymentId: true, idempotencyKey: true, amountCents: true, currency: true, status: true, failureCode: true } as const;
 type PaymentRow = Prisma.PaymentGetPayload<{ select: typeof paymentSelect }>;
@@ -216,6 +217,8 @@ export async function processProviderEvent(client: PrismaClient, provider: strin
       if (result.outcome === "applied") {
         await tx.payment.update({ where: { id: payment.id }, data: { status: result.payment.status, failureCode: result.payment.failureCode, providerPaymentId: result.payment.providerPaymentId } });
         await persistOrderChange(tx, before, result.order);
+        // The invoice is numbered in the same transaction that records the money: a paid order always has exactly one, gap-free.
+        if (result.order.paymentStatus === "paid" && before.paymentStatus !== "paid") await issueInvoiceInTx(tx, before.id, now);
       } else {
         log("info", "payment.event.ignored", { provider, eventId: event.id, type: event.type, reason: result.reason });
       }

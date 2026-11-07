@@ -9,6 +9,8 @@ import * as audit from "../repositories/adminAudit";
 import * as cat from "../repositories/adminCatalogue";
 import * as coupon from "../repositories/adminCoupons";
 import * as supportRepo from "../repositories/support";
+import * as business from "../repositories/business";
+import * as reports from "../repositories/reports";
 import * as com from "../repositories/adminCommerce";
 import * as imp from "../repositories/adminProductImport";
 import * as sup from "../repositories/adminSupply";
@@ -60,6 +62,8 @@ export interface Dashboard {
   alerts: com.InventoryAlert[] | null;
   recentOrders: com.OrderRow[] | null;
   revenue: { currency: string; totalCents: number }[] | null;
+  support: { open: number; pendingRefunds: number } | null;
+  lowStockThreshold: number;
 }
 
 export async function dashboard(ctx: ReadCtx): Promise<Dashboard> {
@@ -68,12 +72,14 @@ export async function dashboard(ctx: ReadCtx): Promise<Dashboard> {
   // Recent activity is shown only to someone who may read the audit log, and only if there is any.
   const canAudit = requirePermissionQuiet(ctx.session, "audit:read");
   const recentAudit = canAudit ? (await audit.listAudit(ctx.db, {}, { page: 1, pageSize: 8 })).items : [];
-  const [alerts, recentOrders, revenue] = await Promise.all([
+  const [alerts, recentOrders, revenue, support, lowStockThreshold] = await Promise.all([
     requirePermissionQuiet(ctx.session, "licences:read") ? com.inventoryAlerts(ctx.db, 10, ctx.now) : null,
     requirePermissionQuiet(ctx.session, "orders:read") ? com.listOrders(ctx.db, {}, { page: 1, pageSize: 5 }, "created", "desc").then((l) => l.items) : null,
     requirePermissionQuiet(ctx.session, "orders:read") ? com.paidRevenue(ctx.db) : null,
+    requirePermissionQuiet(ctx.session, "support:read") ? supportRepo.countOpenTickets(ctx.db) : null,
+    com.defaultLowStockThreshold(ctx.db),
   ]);
-  return { counts, config: describeConfig(ctx.env, reachable), recentAudit, alerts, recentOrders, revenue };
+  return { counts, config: describeConfig(ctx.env, reachable), recentAudit, alerts, recentOrders, revenue, support, lowStockThreshold };
 }
 
 function requirePermissionQuiet(session: AdminSession, permission: Parameters<typeof requirePermission>[1]): boolean {
@@ -313,7 +319,7 @@ export async function inventory(ctx: ReadCtx, sp: SearchInput) {
   requirePermission(ctx.session, "licences:read");
   const filter = { q: searchText(sp), level: oneOf(sp, "level", com.STOCK_LEVELS) };
   const [list, counts] = await Promise.all([com.inventoryOverview(ctx.db, filter, pageOf(sp), ctx.now), com.dashboardCounts(ctx.db, ctx.now)]);
-  return { list, counts: counts.licences, filter, threshold: com.LOW_STOCK_THRESHOLD };
+  return { list, counts: counts.licences, filter, threshold: await com.defaultLowStockThreshold(ctx.db) };
 }
 
 /** The products a key import can target (commercial only), for the import form's product picker. */
@@ -425,4 +431,40 @@ export async function supportTicketDetail(ctx: ReadCtx, id: string) {
   }
   const history = requirePermissionQuiet(ctx.session, "audit:read") ? await audit.recentAuditFor(ctx.db, "SupportTicket", id) : null;
   return { ...t, refundable, history };
+}
+
+// ---------- business settings ----------
+
+export async function businessSettings(ctx: ReadCtx) {
+  requirePermission(ctx.session, "settings:read");
+  const settings = await business.getBusinessSettings(ctx.db);
+  return { settings, missing: business.missingSellerDetails(settings) };
+}
+
+// ---------- reports ----------
+
+const DAY = 86_400_000;
+const isoDay = (d: Date) => d.toISOString().slice(0, 10);
+
+/** from/to as YYYY-MM-DD (UTC, both inclusive). Default: the last 30 days including today. At most 366 days. */
+export function reportRange(sp: SearchInput, now: Date): { from: Date; to: Date; fromDay: string; toDay: string } {
+  const parse = (v: string | undefined) => (v && /^\d{4}-\d{2}-\d{2}$/.test(v) && !Number.isNaN(Date.parse(`${v}T00:00:00Z`)) ? new Date(`${v}T00:00:00Z`) : null);
+  const today = new Date(`${isoDay(now)}T00:00:00Z`);
+  let to = parse(one(sp, "to")) ?? today;
+  let from = parse(one(sp, "from")) ?? new Date(to.getTime() - 29 * DAY);
+  if (from > to) [from, to] = [to, from];
+  if (to.getTime() - from.getTime() > 365 * DAY) from = new Date(to.getTime() - 365 * DAY);
+  return { from, to: new Date(to.getTime() + DAY), fromDay: isoDay(from), toDay: isoDay(to) };
+}
+
+export async function salesReport(ctx: ReadCtx, sp: SearchInput) {
+  requirePermission(ctx.session, "reports:read");
+  const range = reportRange(sp, ctx.now);
+  return { report: await reports.salesReport(ctx.db, { from: range.from, to: range.to }), range };
+}
+
+export async function salesCsv(ctx: ReadCtx, sp: SearchInput) {
+  requirePermission(ctx.session, "reports:read");
+  const range = reportRange(sp, ctx.now);
+  return { csv: await reports.salesCsv(ctx.db, { from: range.from, to: range.to }), range };
 }

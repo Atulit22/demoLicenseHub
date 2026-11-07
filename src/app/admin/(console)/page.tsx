@@ -32,7 +32,7 @@ const state = (ok: boolean, yes: string, no: string) => <Badge tone={ok ? "succe
 
 async function Content() {
   return guard("dashboard:read", async (ctx) => {
-    const { counts: c, config, recentAudit, alerts, recentOrders, revenue } = await q.dashboard(ctx);
+    const { counts: c, config, recentAudit, alerts, recentOrders, revenue, support, lowStockThreshold } = await q.dashboard(ctx);
     const link = (permission: Parameters<typeof can>[1], href: string) => (can(ctx, permission) ? href : undefined);
     return (
       <div className="space-y-4">
@@ -50,8 +50,15 @@ async function Content() {
           <StatCard label="Available keys" value={can(ctx, "licences:read") ? (c.licences.available || null) : null} href={link("licences:read", "/admin/inventory")} />
         </div>
 
+        {support && (support.open > 0 || support.pendingRefunds > 0) && (
+          <Notice tone="warning" title="Customers are waiting">
+            {support.open > 0 && <Link href="/admin/support?status=open" className="mr-4 underline">{support.open} support request{support.open === 1 ? "" : "s"} waiting for a reply</Link>}
+            {support.pendingRefunds > 0 && <Link href="/admin/support?refund=pending" className="underline">{support.pendingRefunds} refund request{support.pendingRefunds === 1 ? "" : "s"} to decide</Link>}
+          </Notice>
+        )}
+
         <div className="flex flex-wrap gap-2 text-[13px]">
-          {([["catalogue:write", "/admin/products/new", "Add product"], ["licences:manage", "/admin/licences/import", "Import licence keys"], ["orders:read", "/admin/orders", "View orders"], ["catalogue:write", "/admin/publishers/new", "Add publisher"]] as const).map(([permission, href, label]) =>
+          {([["catalogue:write", "/admin/products/new", "Add product"], ["licences:manage", "/admin/licences/import", "Import licence keys"], ["orders:read", "/admin/orders", "View orders"], ["coupons:manage", "/admin/coupons/new", "New discount code"], ["reports:read", "/admin/reports", "Sales report"], ["catalogue:write", "/admin/publishers/new", "Add publisher"]] as const).map(([permission, href, label]) =>
             can(ctx, permission) ? <Link key={href} href={href} className="inline-flex h-9 items-center rounded-store-sm border border-line-strong bg-surface px-3 font-medium hover:bg-surface-muted">{label}</Link> : null,
           )}
         </div>
@@ -59,9 +66,9 @@ async function Content() {
         {(alerts || recentOrders) && (
           <div className="grid gap-4 xl:grid-cols-2">
             {alerts && (
-              <Panel title="Inventory alerts" description="Active commercial products with 10 or fewer keys available." flush actions={link("licences:read", "/admin/licences") ? <Link href="/admin/licences" className="text-xs text-primary hover:underline">Inventory</Link> : undefined}>
+              <Panel title="Inventory alerts" description={`Active commercial products at or below their low-stock level (default ${lowStockThreshold} keys, set in Business settings).`} flush actions={link("licences:read", "/admin/licences") ? <Link href="/admin/licences" className="text-xs text-primary hover:underline">Inventory</Link> : undefined}>
                 {alerts.length === 0 ? (
-                  <p className="px-4 py-3 text-[13px] text-fg-muted">No stock alerts. Every active commercial product has more than 10 keys available, or none is active yet.</p>
+                  <p className="px-4 py-3 text-[13px] text-fg-muted">No stock alerts. Every active commercial product is above its low-stock level, or none is active yet.</p>
                 ) : (
                   <ul className="divide-y divide-line">
                     {alerts.map((a) => (

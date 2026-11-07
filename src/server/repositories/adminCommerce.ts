@@ -449,17 +449,23 @@ export function changeAdminUser(client: PrismaClient, actor: AuditActor, targetI
 
 // ---------- dashboard: inventory alerts and revenue ----------
 
-/** At or below this many available keys a product is flagged "low", unless the product sets its own `lowStockThreshold`. */
+/**
+ * At or below this many available keys a product is flagged "low". Precedence: the product's own `lowStockThreshold`, else the default the
+ * owner sets in Business settings, else this value (used only if the settings row is missing).
+ */
 export const LOW_STOCK_THRESHOLD = 10;
-
-/** SQL for a product's effective threshold: its own setting, else the default. */
 /**
  * SQL for a key the next buyer can take: available, or reserved with a hold that has run out. One clock for every figure: the application's
  * `now`, passed as a Date (a UTC instant), the same value the reserve rule compares against. The database zone never enters into it.
  */
 const sellable = (now: Date) => Prisma.sql`(l.status = 'available' OR (l.status = 'reserved' AND l."reservedUntil" <= ${now}))`;
 const heldNow = (now: Date) => Prisma.sql`(l.status = 'reserved' AND l."reservedUntil" > ${now})`;
-const thresholdOf = Prisma.sql`COALESCE(v."lowStockThreshold", ${LOW_STOCK_THRESHOLD})`;
+const thresholdOf = Prisma.sql`COALESCE(v."lowStockThreshold", (SELECT bs."lowStockThreshold" FROM "BusinessSettings" bs WHERE bs.id = 'default'), ${LOW_STOCK_THRESHOLD})`;
+
+/** The default threshold in force (Business settings, else LOW_STOCK_THRESHOLD). */
+export async function defaultLowStockThreshold(db: Db): Promise<number> {
+  return (await db.businessSettings.findUnique({ where: { id: "default" }, select: { lowStockThreshold: true } }))?.lowStockThreshold ?? LOW_STOCK_THRESHOLD;
+}
 
 export interface InventoryAlert {
   variantId: string;

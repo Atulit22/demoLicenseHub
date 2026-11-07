@@ -43,6 +43,7 @@ async function Content({ params }: { params: IdParams }) {
           back={{ href: "/admin/orders", label: "Orders" }}
           title={`Order ${o.orderNumber}`}
           description={<span className="flex flex-wrap items-center gap-1.5"><StatusBadge value={o.status} /><StatusBadge value={o.paymentStatus} label={`Payment: ${humanize(o.paymentStatus)}`} /><StatusBadge value={o.fulfilmentStatus} label={`Fulfilment: ${humanize(o.fulfilmentStatus)}`} /></span>}
+          actions={["paid", "partially_refunded", "refunded"].includes(o.paymentStatus) ? <a href={`/api/admin/orders/${o.id}/invoice`} className="inline-flex h-9 items-center rounded-store-sm border border-line-strong bg-surface px-3 text-[13px] font-medium hover:bg-surface-muted">Download invoice</a> : undefined}
         />
         <div className="mb-4">
           <Notice tone="info">This is the order as it was sold. Line items, prices, tax and addresses are copies taken at order time, so they do not change when the catalogue does. This screen has no way to edit them.</Notice>
