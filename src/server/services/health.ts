@@ -2,14 +2,14 @@
 // States only (no versions, no hostnames, no secrets), never cached. Commerce being off is not a failure: it is reported, not alarmed.
 
 import { loadConfig } from "../commerce/config";
-import { getDb } from "../db/prisma";
+import { defaultDeps } from "../commerce/http";
 import { pingDatabase } from "../repositories/adminCommerce";
 
 export async function health(): Promise<Response> {
   const started = Date.now();
   let database = false;
   try {
-    database = await pingDatabase(await getDb());
+    database = await pingDatabase(await defaultDeps().db());
   } catch {
     database = false;
   }
