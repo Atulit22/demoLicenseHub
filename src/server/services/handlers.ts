@@ -11,7 +11,7 @@ import { createFakePaymentProvider } from "../commerce/providers/fake";
 import { clientAddress } from "../rateLimit";
 import { errorResponse, } from "../commerce/errors";
 import { jsonError, jsonOk, pdfResponse, route, type ApiDeps, type Handler, type RouteContext, type Session } from "../commerce/http";
-import { PaymentNotConfiguredError, unconfiguredPaymentProvider, WebhookVerificationError, type PaymentProvider } from "../commerce/payment";
+import { IgnoredWebhookEvent, PaymentNotConfiguredError, unconfiguredPaymentProvider, WebhookVerificationError, type PaymentProvider } from "../commerce/payment";
 import { resolvePaymentProvider } from "../commerce/providers";
 import { hashToken } from "../commerce/security";
 import { parseTaxConfig, type TaxConfig } from "../commerce/tax";
@@ -568,6 +568,7 @@ export function buildHandlers(deps: Partial<ApiDeps> = {}) {
       } catch (e) {
         if (e instanceof PaymentNotConfiguredError) return jsonError(503, "payments_not_configured");
         if (e instanceof WebhookVerificationError) return jsonError(400, "invalid_signature");
+        if (e instanceof IgnoredWebhookEvent) return jsonOk({ outcome: "ignored" });
         return errorResponse(e, "POST webhook");
       }
     }) as Handler,

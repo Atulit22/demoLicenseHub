@@ -3,6 +3,7 @@
 // the result: only whether it is present and well-formed. Pure: the environment is passed in.
 
 import { loadConfig } from "../commerce/config";
+import { smtpConfig } from "../mail/smtp";
 
 export type SettingState = "configured" | "not_configured" | "invalid";
 
@@ -20,14 +21,22 @@ export interface ConfigReport {
     control: "environment";
   };
   database: { configured: boolean; reachable: boolean | null };
-  payment: { provider: string | null; providerImplementation: "not_connected"; credentials: SettingState; webhookSecret: SettingState };
+  /** stripe_live / stripe_test = the Stripe adapter is active with that kind of key; fake = development provider; not_connected otherwise. */
+  payment: { provider: string | null; providerImplementation: "stripe_live" | "stripe_test" | "fake" | "not_connected"; credentials: SettingState; webhookSecret: SettingState };
   tax: { rules: SettingState };
-  email: { delivery: "not_connected" | "development_outbox" };
+  email: { delivery: "smtp" | "not_connected" | "development_outbox" };
   encryption: { licenceKeyEncryption: SettingState };
   sessions: { secureCookies: boolean };
 }
 
 type Env = Record<string, string | undefined>;
+
+/** Mirrors providers/index.ts: which adapter actually answers for these settings. */
+function implementation(provider: string | null, secret: string | null, webhook: string | null, nodeEnv: string | undefined): ConfigReport["payment"]["providerImplementation"] {
+  if (provider === "stripe" && secret && webhook && /^(sk|rk)_(test|live)_/.test(secret)) return /_live_/.test(secret) ? "stripe_live" : "stripe_test";
+  if (provider === "fake" && webhook && nodeEnv !== "production") return "fake";
+  return "not_connected";
+}
 
 export function describeConfig(env: Env, databaseReachable: boolean | null): ConfigReport {
   const c = loadConfig(env);
@@ -46,11 +55,9 @@ export function describeConfig(env: Env, databaseReachable: boolean | null): Con
     siteUrl: c.siteUrl,
     commerce: { requested: env.COMMERCE_ENABLED === "true", enabled: c.enabled, problems: c.problems, control: "environment" },
     database: { configured: c.databaseConfigured, reachable: databaseReachable },
-    // No payment provider implementation ships in this build (registerPaymentProvider has no caller), so the
-    // provider is "not connected" whatever the variables say; the variables are reported separately.
-    payment: { provider: c.paymentProvider, providerImplementation: "not_connected", credentials: state(c.paymentSecretKey !== null), webhookSecret: state(c.paymentWebhookSecret !== null) },
+    payment: { provider: c.paymentProvider, providerImplementation: implementation(c.paymentProvider, c.paymentSecretKey, c.paymentWebhookSecret, env.NODE_ENV), credentials: c.paymentProvider === "stripe" && c.paymentSecretKey && !/^(sk|rk)_(test|live)_/.test(c.paymentSecretKey) ? "invalid" : state(c.paymentSecretKey !== null), webhookSecret: state(c.paymentWebhookSecret !== null) },
     tax: { rules: taxState },
-    email: { delivery: env.NODE_ENV === "development" ? "development_outbox" : "not_connected" },
+    email: { delivery: smtpConfig(env) ? "smtp" : env.NODE_ENV === "development" ? "development_outbox" : "not_connected" },
     encryption: { licenceKeyEncryption: rawKey ? (c.encryptionKey ? "configured" : "invalid") : "not_configured" },
     sessions: { secureCookies: c.secureCookies },
   };

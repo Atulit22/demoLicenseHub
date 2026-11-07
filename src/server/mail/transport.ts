@@ -7,6 +7,8 @@
 //   `next dev` only        `devMailTransport`: keeps messages in memory, readable at /api/dev/outbox. DEVELOPMENT ONLY.
 //   tests                  `MemoryMailTransport`, injected explicitly.
 
+import { createSmtpTransport, smtpConfig } from "./smtp";
+
 export interface OutgoingMail {
   /** The outbox row id. A provider that supports idempotency keys should pass it, so a resend after a crash is not delivered twice. */
   messageKey: string;
@@ -48,4 +50,9 @@ const g = globalThis as unknown as { __licensehubDevMail?: MemoryMailTransport }
 /** The development-only transport (one per process, surviving hot reload). */
 export const devMailTransport = (): MemoryMailTransport => (g.__licensehubDevMail ??= new MemoryMailTransport());
 
-export const defaultMailTransport = (env: Record<string, string | undefined> = process.env): MailTransport => (env.NODE_ENV === "development" ? devMailTransport() : unconfiguredTransport);
+/** SMTP when SMTP_URL and MAIL_FROM are set (any environment); else the development memory transport under `next dev`; else nothing is delivered. */
+export const defaultMailTransport = (env: Record<string, string | undefined> = process.env): MailTransport => {
+  const smtp = smtpConfig(env);
+  if (smtp) return createSmtpTransport(smtp);
+  return env.NODE_ENV === "development" ? devMailTransport() : unconfiguredTransport;
+};

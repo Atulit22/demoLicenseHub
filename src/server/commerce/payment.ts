@@ -1,7 +1,6 @@
 // Payment abstraction. The order and payment records know a provider only by a plain key ("stripe", ...)
-// and the provider's own payment id; nothing provider-specific is stored or imported here. Adding Stripe
-// later means writing one class that implements PaymentProvider and registering it. No provider is
-// implemented today: `getPaymentProvider` returns a provider that refuses every call.
+// and the provider's own payment id; nothing provider-specific is stored or imported here. Providers live in
+// ./providers (stripe.ts for real money, fake.ts for development) and are chosen by providers/index.ts.
 //
 // Never stored or handled here: card numbers, CVV, or any raw payment credential. Card entry happens on
 // the provider's hosted page; LicenseHub only sees the provider's references and statuses.
@@ -65,6 +64,15 @@ export class WebhookVerificationError extends Error {
   constructor(message = "webhook signature could not be verified") {
     super(message);
     this.name = "WebhookVerificationError";
+  }
+}
+/** A correctly signed webhook this application has no use for (another event type, a refund made outside LicenseHub). Answered 200, changes nothing. */
+export class IgnoredWebhookEvent extends Error {
+  readonly reason: string;
+  constructor(reason: string) {
+    super(`ignored webhook event: ${reason}`);
+    this.name = "IgnoredWebhookEvent";
+    this.reason = reason;
   }
 }
 export class PaymentMismatchError extends Error {

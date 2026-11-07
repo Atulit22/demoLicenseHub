@@ -9,6 +9,7 @@
 //                          answers 404 in every other environment. DEVELOPMENT ONLY: it holds raw tokens.
 
 import { log } from "../logger";
+import { createSmtpEmailSender, smtpConfig } from "../mail/smtp";
 
 export interface EmailMessage {
   to: string;
@@ -85,4 +86,10 @@ const g = globalThis as unknown as { __licensehubDevOutbox?: MemoryEmailSender }
 /** The development-only outbox (one per process, surviving hot reload). Never used unless NODE_ENV is "development". */
 export const devOutbox = (): MemoryEmailSender => (g.__licensehubDevOutbox ??= new MemoryEmailSender());
 
-export const defaultEmailSender = (env: Record<string, string | undefined> = process.env): EmailSender => (env.NODE_ENV === "development" ? devOutbox() : unconfiguredSender);
+/** SMTP when SMTP_URL, MAIL_FROM and NEXT_PUBLIC_SITE_URL are set; else the development outbox under `next dev`; else nothing is delivered. */
+export const defaultEmailSender = (env: Record<string, string | undefined> = process.env): EmailSender => {
+  const smtp = smtpConfig(env);
+  const site = env.NEXT_PUBLIC_SITE_URL?.trim();
+  if (smtp && site) return createSmtpEmailSender(smtp, site);
+  return env.NODE_ENV === "development" ? devOutbox() : unconfiguredSender;
+};

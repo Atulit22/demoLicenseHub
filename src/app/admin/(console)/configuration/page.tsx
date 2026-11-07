@@ -46,7 +46,7 @@ async function Content() {
               columns={1}
               items={[
                 { label: "Provider", value: c.payment.provider ?? "None selected" },
-                { label: "Provider connection", value: <Badge>Not connected</Badge> },
+                { label: "Provider connection", value: <Badge tone={c.payment.providerImplementation === "stripe_live" ? "warning" : c.payment.providerImplementation === "not_connected" ? "neutral" : "info"}>{{ stripe_live: "Stripe, LIVE keys (real money)", stripe_test: "Stripe, test mode", fake: "Development fake (no money)", not_connected: "Not connected" }[c.payment.providerImplementation]}</Badge> },
                 { label: "API credentials", value: stateBadge(c.payment.credentials) },
                 { label: "Webhook secret", value: stateBadge(c.payment.webhookSecret) },
               ]}
@@ -70,7 +70,7 @@ async function Content() {
               items={[
                 { label: "Tax rules", value: stateBadge(c.tax.rules) },
                 { label: "Licence key encryption", value: stateBadge(c.encryption.licenceKeyEncryption) },
-                { label: "Email delivery", value: <Badge>{c.email.delivery === "development_outbox" ? "Development outbox only" : "Not connected"}</Badge> },
+                { label: "Email delivery", value: <Badge tone={c.email.delivery === "smtp" ? "success" : "neutral"}>{c.email.delivery === "smtp" ? "SMTP (real delivery)" : c.email.delivery === "development_outbox" ? "Development outbox only" : "Not connected"}</Badge> },
               ]}
             />
           </Panel>

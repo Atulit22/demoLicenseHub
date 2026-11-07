@@ -236,12 +236,15 @@ test("diffFields reports only what changed, with before and after", () => {
 // ---------- configuration report ----------
 
 test("the configuration report states what is set up and never contains a secret value", () => {
-  const secrets = { PAYMENT_SECRET_KEY: "sk_live_SUPERSECRET", PAYMENT_WEBHOOK_SECRET: "whsec_SUPERSECRET", ENCRYPTION_KEY: Buffer.alloc(32, 9).toString("base64"), DATABASE_URL: "postgresql://user:pa55word@db.internal:5432/prod", TAX_RULES_JSON: "[]" };
+  const secrets = { PAYMENT_SECRET_KEY: "sk_live_SUPERSECRET", PAYMENT_WEBHOOK_SECRET: "whsec_SUPERSECRET", ENCRYPTION_KEY: Buffer.alloc(32, 9).toString("base64"), DATABASE_URL: "postgresql://user:pa55word@db.internal:5432/prod", TAX_RULES_JSON: "[]", SMTP_URL: "smtps://mailer:sm7pPASS@smtp.internal:465", MAIL_FROM: "Shop <no-reply@example.test>" };
   const on = describeConfig({ NODE_ENV: "production", NEXT_PUBLIC_SITE_URL: "https://www.example.test", COMMERCE_ENABLED: "true", PAYMENT_PROVIDER: "stripe", ...secrets }, true);
   const text = JSON.stringify(on);
-  for (const secret of ["sk_live_SUPERSECRET", "whsec_SUPERSECRET", "pa55word", "db.internal", secrets.ENCRYPTION_KEY]) assert.equal(text.includes(secret), false, secret);
+  for (const secret of ["sk_live_SUPERSECRET", "whsec_SUPERSECRET", "pa55word", "db.internal", "sm7pPASS", "smtp.internal", secrets.ENCRYPTION_KEY]) assert.equal(text.includes(secret), false, secret);
   assert.equal(on.payment.credentials, "configured");
-  assert.equal(on.payment.providerImplementation, "not_connected"); // no provider implementation ships, whatever the variables say
+  assert.equal(on.payment.providerImplementation, "stripe_live"); // the Stripe adapter answers for a live key
+  assert.equal(on.email.delivery, "smtp");
+  assert.equal(describeConfig({ PAYMENT_PROVIDER: "stripe", PAYMENT_SECRET_KEY: "nonsense", PAYMENT_WEBHOOK_SECRET: "whsec_x" }, null).payment.credentials, "invalid");
+  assert.equal(describeConfig({ NODE_ENV: "production", PAYMENT_PROVIDER: "fake", PAYMENT_WEBHOOK_SECRET: "x" }, null).payment.providerImplementation, "not_connected"); // the fake never answers in production
   assert.equal(on.commerce.control, "environment");
   const off = describeConfig({}, null);
   assert.deepEqual([off.commerce.requested, off.commerce.enabled, off.database.configured, off.payment.credentials, off.tax.rules, off.encryption.licenceKeyEncryption, off.email.delivery], [false, false, false, "not_configured", "not_configured", "not_configured", "not_connected"]);
