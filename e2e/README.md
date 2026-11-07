@@ -22,6 +22,16 @@ of what that suite must cover.
 
 The script prints `SKIP` for anything this environment could not verify; a skip is never counted as a pass.
 
+## Second suite: `npm run e2e:features` (29 checks)
+
+Run it right after `e2e:checkout`, on the same throw-away database and server (same `E2E_BASE` / `E2E_DB_URL`). Like the first suite it needs a fresh database each time (it creates the code `E2ESAVE10`, which a second run would find already taken). It covers what the
+first suite does not: an administrator creates a discount code in the console (F1); the customer is refused an unknown code, applies the
+real one and pays the discounted total, which is stored with the redemption and an invoice number (F2); the customer downloads the PDF
+invoice and is refused someone else's (F3); a refund request through Account > Support (F4); the administrator finds it in the support
+queue and declines it, the customer is emailed and reads the note, no refund is made (F5); the sales report and CSV agree with the database
+(F6); business settings are saved (F7); seven storefront and account pages fit a 390px phone screen without sideways scrolling (F8).
+Approving a refund request, and the Stripe and SMTP paths, are covered by integration tests (`src/server/services/*.integration.ts`).
+
 ## What it does NOT verify (be honest about this when reporting)
 
 * **Real payments.** Only the development fake provider is exercised: no webhooks signed by a real provider, no 3-D Secure, no refund at a provider, no dispute.

@@ -24,7 +24,9 @@ const check = (cond, msg, detail = "") => {
   if (!cond) process.exitCode = 1;
   return !!cond;
 };
-const eq = (actual, expected, msg) => check(JSON.stringify(actual) === JSON.stringify(expected), msg, `expected ${JSON.stringify(expected)}\n        actual   ${JSON.stringify(actual)}`);
+// Canonical JSON: object keys sorted, so two equal values compare equal whatever order the database returned groups in (arrays keep their order).
+const canon = (v) => JSON.stringify(v, (_k, x) => (x && typeof x === "object" && !Array.isArray(x) ? Object.fromEntries(Object.entries(x).sort(([p], [q]) => (p < q ? -1 : p > q ? 1 : 0))) : x));
+const eq = (actual, expected, msg) => check(canon(actual) === canon(expected), msg, `expected ${JSON.stringify(expected)}\n        actual   ${JSON.stringify(actual)}`);
 const has = (text, needle, msg) => check(String(text).includes(needle), msg, `expected the text to contain ${JSON.stringify(needle)}; text was: ${JSON.stringify(String(text).slice(0, 400))}`);
 const lacks = (text, needle, msg) => check(!String(text).includes(needle), msg, `the text must NOT contain ${JSON.stringify(needle.length > 12 ? needle.slice(0, 6) + "…" : needle)}`);
 const skips = [];
