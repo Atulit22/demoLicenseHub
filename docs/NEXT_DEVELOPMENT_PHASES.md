@@ -30,10 +30,10 @@ No defect that loses money, leaks a key or bypasses authorisation was found. Wha
 
 | Id | Pri | Task | Why | Status | Depends on | Files | Acceptance | Tests | Eff |
 |---|---|---|---|---|---|---|---|---|---|
-| T2 | P1 | Least-privilege database roles: `migrator` (DDL) and `app` (DML only, no `TRUNCATE`/`ALTER`, no `UPDATE/DELETE` on `AdminAuditLog`, `FulfilmentEvent`, `Invoice`) | Today the app's own credentials could erase the audit trail; the triggers stop UPDATE/DELETE but not TRUNCATE | Open | none for the script; B6 to apply | new `prisma/roles.sql`, `docs/DATABASE.md`, `testdb.ts` | Script is idempotent; app runs with `app` role; `TRUNCATE "AdminAuditLog"` as `app` fails | Integration test that connects as `app` and attempts each forbidden statement | M |
+| T2 | P1 | Least-privilege database roles: `migrator` (DDL) and `app` (DML only, no `TRUNCATE`/`ALTER`, no `UPDATE/DELETE` on `AdminAuditLog`, `FulfilmentEvent`, `Invoice`) | Today the app's own credentials could erase the audit trail; the triggers stop UPDATE/DELETE but not TRUNCATE | **Script + proof done** (`3ecf7c0`); applying it on a hosted DB is Open | B6 to apply | new `prisma/roles.sql`, `docs/DATABASE.md`, `testdb.ts` | Script is idempotent; app runs with `app` role; `TRUNCATE "AdminAuditLog"` as `app` fails | Integration test that connects as `app` and attempts each forbidden statement | M |
 | T4 | P1 | Content-Security-Policy, report-only first | Defence in depth against XSS | Open | a report endpoint or host log | `next.config.ts` or `src/proxy.ts` | Header present; no violations on the e2e journeys; then enforce | e2e asserts header; violation count 0 | M |
 | P1-3 | P2 | Body-size limit in front of the webhook (platform/WAF) | The handler reads the whole body before its 256 KB check | Open | B6 | host config, `docs/OPERATIONS.md` | Oversized request refused before the app | manual on staging | S |
-| P1-4 | P2 | Inventory invariant check as a job (read-only), raising an exception on violation | The invariants in `src/server/testing/invariants.ts` only run in tests | Open | none | `src/server/jobs/`, `testing/invariants.ts` → shared module | Job runs every hour; a seeded violation raises one exception | jobs integration test with an injected violation | M |
+| P1-4 | P2 | Inventory invariant check as a job (read-only), raising an exception on violation | The invariants in `src/server/testing/invariants.ts` only run in tests | **Done** (this session: hourly `checkIntegrity` job) | B6 for the scheduler | `src/server/jobs/`, `testing/invariants.ts` → shared module | Job runs every hour; a seeded violation raises one exception | jobs integration test with an injected violation | M |
 | T3 | P2 | Breached-password check | Common-password reuse | Blocked (B11) | B11 | `src/server/auth/policy.ts` | Breached password refused at register/reset; service outage fails open with a log | unit + integration with a stubbed service | S |
 
 ## Phase 2: Core marketplace completion
@@ -63,7 +63,7 @@ No defect that loses money, leaks a key or bypasses authorisation was found. Wha
 | Id | Pri | Task | Why | Status | Depends on | Files | Acceptance | Tests | Eff |
 |---|---|---|---|---|---|---|---|---|---|
 | P4-1 | P1 | **Dead-lettered email: exception + "Send again"** | Failed email was only a count | **Done** (`fadbc65`) | — | `jobs/sendEmails.ts`, `repositories/emailOutbox.ts` | Exception raised once; retry audited; one attempt | 3 integration tests | S |
-| P4-2 | P1 | **Customer email when a refund is confirmed** | Customer heard nothing on completion | **Done** (this session) | — | `repositories/refunds.ts`, `mail/templates.ts` | Exactly one email per refund, only after provider confirmation | 2 integration tests | S |
+| P4-2 | P1 | **Customer email when a refund is confirmed** | Customer heard nothing on completion | **Done** (`16cbb34`, tests `26cc9ff`) | — | `repositories/refunds.ts`, `mail/templates.ts` | Exactly one email per refund, only after provider confirmation | 2 integration tests | S |
 | P4-3 | P2 | Operator email on a new support ticket or licence report | Support is otherwise poll-only | Open | B2 for delivery; recipient decision (reuse `OPS_ALERT_EMAIL` or a new `SUPPORT_ALERT_EMAIL`) | `repositories/support.ts`, `licenceReports.ts` | One email per new ticket; no customer content beyond the ticket number | integration | S |
 | P4-4 | P3 | Margin report (selling price vs. batch acquisition cost / supplier cost) | Costs recorded but unused | Open | real costs (B7) for meaning | `repositories/reports.ts`, reports page | Per-product revenue, cost, margin for a period; CSV | integration | M |
 | P4-5 | P3 | Outbox browser (list dead/pending messages without bodies) | Faster diagnosis | Open | none | jobs page | Lists template, order, status, attempts; no recipient for non-super-admins | integration | S |
@@ -126,5 +126,6 @@ Decisions only the owner (or their advisers) can make. "Blocks" says whether dev
 
 ## What can be built next without any decision
 
-In order: T2 (database roles, script and test), T5 (K2 load test), P1-4 (invariant job), T6 (browser job in CI), T4 (CSP report-only), T7
-mechanics (export now; deletion behind a retention setting), P4-5 (outbox browser), P3-2/P4-3 code paths (delivery waits for B2).
+Done this session: T2 (script and proof; applying it needs B6), P1-4 (integrity job, `aed9541`), P3-1, P4-1, P4-2, and a lease-takeover bug in the email
+sender (`42bfd16`). Next, in order: **T5** (K2 load test), **T6** (browser job in CI), **T4** (CSP report-only), **T7** mechanics (export now;
+deletion behind a retention setting), **P4-5** (outbox browser), then the P3-2/P4-3 alert code paths (delivery waits for B2).

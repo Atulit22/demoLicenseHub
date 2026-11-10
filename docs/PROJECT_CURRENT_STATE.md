@@ -1,6 +1,6 @@
 # LicenseHub: current state of the project
 
-Audited 2026-11-10 against `main` at `58396b3` (plus the changes listed in section 21). Every conclusion below names the code, test or
+Audited 2026-11-10 against `main` at `58396b3`; updated the same day with the changes and test results of this session (section 21). Every conclusion below names the code, test or
 configuration it rests on. Where this file and an older document disagree, the code wins; `docs/LAUNCH-ROADMAP.md` stays the short list of
 launch blockers, and `docs/NEXT_DEVELOPMENT_PHASES.md` is the prioritised work plan built from this audit.
 
@@ -92,7 +92,7 @@ The layering is enforced by `src/server/architecture.test.ts` (no database acces
 | **Delivery types** | One mechanism: an encrypted key per unit, revealed in Account > Orders. | No account-credential, download-link, supplier-delivered or manual delivery. A `bundle` product holds **one** key per unit, so a bundle of two products cannot deliver two keys. | Business decision D-07 (how bundles and non-key products are delivered) before building. |
 | **Supplier management** | Admin CRUD for suppliers, supplier SKUs mapped to variants, cost history, availability history (`repositories/adminSupply.ts`, `/admin/suppliers`, `/admin/supplier-mappings`). Resale is authorised only through an active supplier with a confirmed agreement (`commerce/supplier.ts`). | **No supplier API integration** (no code calls a supplier), no inventory sync, no automated supplier delivery, no margin reporting (costs are recorded but no report uses them). | Blocked on supplier choice (B7). Margin report is P3 and independent. |
 | **Licence batches** | Batch list/detail with provenance; per-key disable (`/api/admin/licences/[id]/disable`). | ~~No bulk withdrawal of a bad batch~~ → **added in this session** (section 21). | Done. |
-| **Email notifications** | Outbox with retries and backoff (8 attempts, then `dead`); templates: licence ready, fulfilment delayed, payment failed, late-payment refund, support reply, refund request decided, provider-case alert; auth emails on a separate path. | No customer email when a refund completes; no admin email for new tickets, licence reports or low stock; dead-lettered email was only a count on Admin > Jobs (**fixed in this session**, section 21). | See Phase 4/5 in the roadmap. |
+| **Email notifications** | Outbox with retries and backoff (8 attempts, then `dead`); templates: licence ready, fulfilment delayed, payment failed, late-payment refund, support reply, refund request decided, provider-case alert; auth emails on a separate path. | No admin email for new tickets, licence reports or low stock. (Refund-completed email and dead-letter recovery were **added this session**, section 21.) | See Phase 4/5 in the roadmap. |
 | **Admin product management** | Create, edit, duplicate, promote/demote, price, availability, own-stock, import + rollback. | Images (above), variant management is per-product only. | P2. |
 | **Content-Security-Policy** | Other security headers set in `next.config.ts`. | No CSP (deliberate, see `docs/LAUNCH-ROADMAP.md` T4). | T4: report-only first. |
 | **Password policy** | Length and common rules (`src/server/auth/policy.ts`). | No breached-password check. | Needs owner approval for third-party lookup (B11). |
@@ -121,7 +121,7 @@ The layering is enforced by `src/server/architecture.test.ts` (no database acces
 | Refund-completed customer email; admin alerts for new tickets, licence reports, low stock | See section 15. | No |
 | Licence expiry handling for subscription keys | `LicenceType.subscription` + `termMonths` exist; nothing acts on expiry. | Business rule needed |
 | Multi-currency | Storefront joins only EUR prices (`storefrontCatalogue.ts:52`); prices display as EUR (`src/lib/format.ts:45`). Other currencies can be stored but never sold. | Business decision |
-| Least-privilege database role | Audit log is append-only by trigger; the table owner could still truncate it. | No (T2) |
+| Least-privilege database role | **Script and proof added this session** (`prisma/roles.sql`, section 21); not yet applied to any hosted database. | B6 to apply |
 | CI browser job | `.github/workflows/ci.yml` has typecheck, lint, unit, integration, build; no e2e. | No (T6) |
 | Error monitoring / alerting integration | Structured JSON logs (`src/server/logger.ts`), `/api/health`; nothing ships them anywhere. | Host (B6) |
 
@@ -144,7 +144,7 @@ logging, licence-key confidentiality.
 | S5 | Keys encrypted at rest; plaintext only in the reveal response; admin views masked; key never logged (verified by e2e S8/S9 historically and by `licences.integration.ts`). | Good | `commerce/security.ts`, `customerLicences.ts` | Key custody/rotation drill (T2/ops) |
 | S6 | Uploads: JSON bodies capped at 16 KB by default; XLSX capped at 2 MB with a 20 MB per-part decompression limit (zip-bomb guard). | Good | `commerce/http.ts:57`, `admin/xlsx.ts:17-18,74,83` | none |
 | S7 | **No Content-Security-Policy.** XSS impact is limited (React escaping, no raw HTML), but CSP is the defence in depth. | Medium | `next.config.ts` comment | T4 report-only → enforce |
-| S8 | **Runtime DB role owns the tables**: the trigger-based append-only audit log can be bypassed by `TRUNCATE`/`ALTER` from the app's own credentials. | Medium | `docs/LAUNCH-ROADMAP.md` T2 | Least-privilege role script |
+| S8 | **Runtime DB role owns the tables** today: the trigger-based append-only audit log can be bypassed by `TRUNCATE`/`ALTER` from the app's own credentials. | Medium until applied | `prisma/roles.sql`, `src/server/db/roles.integration.ts` | Script and test **done this session**; apply on the host (B6) |
 | S9 | No breached-password check. | Low | `src/server/auth/policy.ts` | B11 |
 | S10 | `TRUSTED_PROXY_HOPS` must match the real topology or rate limits are either shared by everyone behind a proxy or forgeable. | Medium (config) | `.env.example` | Set on host (B6) |
 | S11 | A dispute does not withdraw access to an already-delivered key (the provider case holds refunds only). Whether it should is a policy question. | Low | `repositories/providerCases.ts` header | Decision D-09 |
@@ -190,7 +190,7 @@ event nobody holds raises a critical `payment_unmatched` exception and keeps ans
 | Replacement / invalidation from customer reports | COMPLETE |
 | Low-stock threshold (configurable) and dashboard alert | COMPLETE; **no email alert** |
 | Bulk withdrawal of a batch's unsold keys | **Added this session** |
-| Inventory reconciliation job / invariant check in production | PARTIAL: invariants exist for tests (`src/server/testing/invariants.ts`), not as a scheduled check |
+| Inventory reconciliation job / invariant check in production | **Added this session**: hourly read-only `checkIntegrity` job (`src/server/jobs/checkIntegrity.ts`) raising critical exceptions; needs a scheduler (B6) |
 | Subscription expiry | MISSING (rule needed) |
 | Staging acceptance with ≥100 products and ≥1,000 keys | NOT DONE (needs staging) |
 
@@ -227,7 +227,7 @@ Tasks that **still need direct database access or a developer** (candidates for 
 3. Edit or upload product images.
 4. Change navigation menu structure (code change).
 5. Customer data export/erasure.
-6. Run an inventory invariant check on demand.
+6. ~~Run an inventory invariant check~~ → **added this session** (hourly job; also callable on demand through the job endpoint).
 
 ## 15. Email and notification status
 
@@ -238,7 +238,7 @@ Tasks that **still need direct database access or a developer** (candidates for 
 | Fulfilment delayed, payment failed, late-payment refund | Implemented |
 | Support reply, refund request decided | Implemented |
 | Provider-case alert to `OPS_ALERT_EMAIL` | Implemented |
-| Refund completed (provider confirmed) | **MISSING** |
+| Refund completed (provider confirmed) | **Added this session** |
 | New ticket / licence report / low stock → admins | **MISSING** |
 | Dead-letter visibility and retry | **Added this session** |
 | Delivery tracking | Provider message id stored; no bounce/complaint webhook (provider-specific, B2) |
@@ -264,10 +264,12 @@ Run in this audit on Windows (Node 22, embedded PostgreSQL 18):
 |---|---|
 | `npm run typecheck` | pass |
 | `npm run lint` | pass |
-| `npm run catalogue:test` (unit) | 394 / 394 at `58396b3`; see section 21 for the count after this session |
-| `npm run test:integration` | see section 21 |
-| `npm run build` | see section 21 |
-| Browser suites | see section 21 |
+| `npm run catalogue:test` (unit) | 394 / 394 (at `58396b3` and after this session) |
+| `npm run test:integration` | 581 / 581 at `58396b3`; **598 / 598** after this session (see section 21), 0 skipped |
+| `npm run build` | pass, 152 pages (after this session's changes) |
+| `npm run e2e:checkout` | **124 / 124**, 0 skipped (`E2E_MIN_CHECKS=124`), Edge headless, `next dev --webpack`, isolated throw-away embedded PostgreSQL, fake provider |
+| `npm run e2e:features` | **29 / 29**, same environment |
+| HTTP smoke of this session's admin screens | batch page renders "Withdraw unsold keys"; withdraw 200 (3 withdrawn), repeat 200 (0), anonymous 401; exceptions page renders "Send again"; retry 200, repeat 409, exception resolved, one audit row |
 
 Gaps: real Stripe and SMTP, production-build journeys, admin MFA in a browser, K2 load, accessibility, non-Chromium browsers, CI browser
 job, mutation-style checks of admin write workflows in a browser.
@@ -301,4 +303,34 @@ Real customer payments must not be taken until **all** of these are true (consis
 
 ## 21. Changes made in this session
 
-Filled in at the end of the session; see the commit log for exact diffs.
+All on `main`, local only (nothing pushed). Each commit was validated before it was made; the integration suite was re-run in full after
+each group.
+
+| Commit | Change | Proof |
+|---|---|---|
+| `fadbc65` | Dead-lettered email: `email_dead` exception (no recipient, no provider error text) and audited "Send again" (one more attempt) | 3 integration tests; HTTP smoke |
+| `beb3e41` | Withdraw a bad licence batch's unsold keys in one audited step (`POST /api/admin/licence-batches/<id>/withdraw`) | 2 integration tests incl. a race with 4 concurrent reservations; HTTP smoke |
+| `16cbb34` | Customer email when the provider **confirms** a refund (once per refund, same transaction as completion) | 2 refund integration tests |
+| `42bfd16` | **Bug fix:** a sender whose 5-minute lease lapsed could mark a message another worker had taken over or delivered as dead (and raise a false exception) or overwrite that worker's claim. `markFailed` is now guarded by the claim's attempt count and returns `superseded` | 2 regression tests, shown to fail on the old code; concurrent admin retry test |
+| `26cc9ff` | Tests: Stripe synchronous `succeeded` refund emails once (webhook redelivery adds nothing); `pending` and Stripe 5xx send nothing | 3 Stripe integration tests |
+| `518e435` | Tests: batch withdrawal leaves assigned **and revealed** keys and live assignments untouched | shown to fail when the withdrawal is made to select sold keys |
+| `9f97066` | This report, `docs/NEXT_DEVELOPMENT_PHASES.md`, `docs/LAUNCH-ROADMAP.md` corrections | |
+| `3ecf7c0` | Least-privilege runtime role `prisma/roles.sql` (roadmap T2) | 4 integration tests: whole purchase path as the role; 12 forbidden statements refused (`42501`) |
+| `aed9541` | Hourly read-only `checkIntegrity` job; invariants shared by tests and production (`repositories/integrity.ts`) | integration test; all existing invariant users re-run |
+
+Verification requested by the owner, with the result:
+
+1. **Failed-email recovery** cannot double-send through the retry: only a `dead` message can be retried (guarded update, so two
+   simultaneous retries give 200 + 409 and one audit row); a retry gives one attempt, not a new retry cycle; a repeat failure is dead
+   again with a new exception. Delivery remains at-least-once only in the documented crash window (the outbox id is passed as the
+   provider message key). The lease-takeover defect above was found during this verification and fixed.
+2. **Refund email** is queued only inside `completeRefund`, the single place a refund becomes `succeeded`, reached only on provider
+   confirmation (signed `refund.succeeded`, a synchronous provider `succeeded`, or a provider-reported cumulative refund). Requested,
+   processing, failed and unknown-outcome refunds send nothing. Idempotent through the order lock, the early return for an already
+   succeeded refund, and the outbox dedupe key `refund-completed:<refundId>`.
+3. **Batch withdrawal** touches only `available` keys: selected and updated with `status = 'available'` under `FOR UPDATE`, and the
+   database trigger `LicenceInventory_lifecycle_guard` forbids any key that ever had an assignment from being `available` again.
+
+Environment notes: the browser suites ran against a separate embedded PostgreSQL in a temporary directory on port 55441 (database
+`licensehub_e2e_throwaway`), with every setting passed in the process environment; `.env.local` was checksummed before and after and is
+unchanged; the development database was not touched; the server, database and data directory were removed afterwards.
