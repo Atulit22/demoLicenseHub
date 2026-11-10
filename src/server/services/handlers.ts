@@ -5,13 +5,14 @@
 //   API (route gates) -> handler -> repository -> Prisma -> PostgreSQL
 //                              \-> domain rules (src/server/commerce)
 
-import { loadConfig } from "../commerce/config";
+import { loadConfig, PAYMENT_HOLD_MARGIN_MS } from "../commerce/config";
 import { consentIpHash, parseConsent, type ConsentInput } from "../commerce/consent";
 import { createFakePaymentProvider } from "../commerce/providers/fake";
-import { clientAddress } from "../rateLimit";
+import { clientAddress, consume } from "../rateLimit";
 import { errorResponse, } from "../commerce/errors";
-import { jsonError, jsonOk, pdfResponse, route, type ApiDeps, type Handler, type RouteContext, type Session } from "../commerce/http";
-import { IgnoredWebhookEvent, PaymentNotConfiguredError, unconfiguredPaymentProvider, WebhookVerificationError, type PaymentProvider } from "../commerce/payment";
+import { jsonError, jsonOk, pdfResponse, rateLimitedResponse, route, type ApiDeps, type Handler, type RouteContext, type Session } from "../commerce/http";
+import { IgnoredWebhookEvent, isActivityEvent, PaymentNotConfiguredError, PaymentProviderError, unconfiguredPaymentProvider, WebhookVerificationError, type PaymentProvider } from "../commerce/payment";
+import { processProviderActivity } from "../repositories/providerCases";
 import { resolvePaymentProvider } from "../commerce/providers";
 import { hashToken } from "../commerce/security";
 import { parseTaxConfig, type TaxConfig } from "../commerce/tax";
@@ -19,6 +20,7 @@ import type { CreateOrderError, Order } from "../commerce/order";
 import { COUPON_REFUSAL_TEXT } from "../commerce/coupon";
 import { fail, isId, isRecord, ok, parseAddCartItem, parseAddress, parseEmail, unknownKeys, type AddressInput, type Result } from "../commerce/validation";
 import { log } from "../logger";
+import { raiseException } from "../repositories/opsExceptions";
 import { addCartItem, checkStoredCart, clearCartItems, getCart, getOrCreateCart, refreshCartPrices, removeCartItem, setCartItemQuantity, type CartOwner, type MutationResult } from "../repositories/carts";
 import { findCustomerAuthById } from "../repositories/auth";
 import { createCustomer } from "../repositories/customers";
@@ -27,7 +29,7 @@ import { createOrderFromCart, getOrderForCustomer, listOrdersForCustomer, quoteC
 import { cancelOrder, restoreBasketFromOrder, type CancelRefusal } from "../repositories/orderCancellation";
 import { customerRefundStates } from "../repositories/refunds";
 import { listLicencesForCustomerOrder, revealLicence } from "../repositories/customerLicences";
-import { attachProviderReference, failStartedPayment, getPaymentByProviderRef, getPaymentForCustomer, processEventAndFulfil, startPayment, type StartPaymentFailure } from "../repositories/payments";
+import { ensureProviderReference, failStartedPayment, findOpenProviderPayment, getPaymentByProviderRef, getPaymentForCustomer, processEventAndFulfil, startPayment, type StartPaymentFailure } from "../repositories/payments";
 import { newSessionToken } from "../commerce/security";
 import { getInvoiceDocument } from "../repositories/business";
 import { renderInvoicePdf } from "../invoices/pdf";
@@ -98,6 +100,19 @@ const ORDER_ERROR_STATUS: Record<string, number> = { empty_cart: 422, not_ordera
 function orderErrorResponse(error: CreateOrderError): Response {
   const message = error.code === "coupon_invalid" ? COUPON_REFUSAL_TEXT[error.reason] : undefined;
   return jsonError(ORDER_ERROR_STATUS[error.code] ?? 422, error.code, message, [JSON.stringify({ ...error, code: undefined })]);
+}
+
+/**
+ * What POST /api/orders says when the discount code is refused: ONE message whatever the reason (unknown, inactive, expired, used up, minimum,
+ * first-order rules), and no reason detail. The customer has normally just seen the specific reason in the quote (cart/quote answers it, behind
+ * its own rate limit); this endpoint is where a guesser would learn which codes exist, so it says nothing that tells them apart. The
+ * checkout drops the code and shows this message. The reason is logged for support, never the code.
+ */
+export const ORDER_COUPON_REFUSED_TEXT = "That discount code can't be applied to this order. Check the code and your basket, then try again.";
+function orderCreateErrorResponse(error: CreateOrderError): Response {
+  if (error.code !== "coupon_invalid") return orderErrorResponse(error);
+  log("info", "order.coupon_refused", { reason: error.reason });
+  return jsonError(ORDER_ERROR_STATUS.coupon_invalid, "coupon_invalid", ORDER_COUPON_REFUSED_TEXT);
 }
 
 /** An optional discount code field: absent/empty = none, otherwise text up to 40 characters (the format is checked by the coupon lookup). */
@@ -354,6 +369,9 @@ export function buildHandlers(deps: Partial<ApiDeps> = {}) {
      * POST /api/orders/<id>/restore-basket: the customer left the payment page (or the payment failed) and wants their basket back. The
      * order's items return to their cart (lines already there are not doubled); an unpaid order with no payment started is cancelled so its
      * keys return to stock. A paid order is refused. Someone else's order is a 404.
+     * An order whose payment is still open at the provider is not cancelled here, but its hosted checkout is closed (expireCheckout), so the
+     * abandoned page cannot be paid on top of the new order the restored basket leads to. The provider's expiry event then fails the order and
+     * returns its keys through the normal webhook path. Best effort: if the provider cannot be reached, the checkout runs out on its own.
      */
     orderRestoreBasket: r({
       method: "POST",
@@ -363,7 +381,20 @@ export function buildHandlers(deps: Partial<ApiDeps> = {}) {
         if (!isId(params.id)) return jsonError(404, "not_found");
         const out = await restoreBasketFromOrder(db, { customerId: session!.id, orderId: params.id, commerceEnabled: config.enabled, now });
         if (!out.ok) return out.code === "not_found" ? jsonError(404, "not_found") : jsonError(409, "order_paid", "This order has been paid, so it can't be returned to the basket.");
-        return jsonOk({ restored: out.restored, cancelled: out.cancelled });
+        let checkoutClosed: "expired" | "not_open" | "failed" | null = null;
+        if (!out.cancelled) {
+          const open = await findOpenProviderPayment(db, session!.id, params.id);
+          const provider = open ? providerFor({ config }, deps.env ?? process.env) : null;
+          if (open && provider?.expireCheckout && provider.key === open.provider) {
+            try {
+              checkoutClosed = await provider.expireCheckout(open.providerPaymentId);
+            } catch (e) {
+              checkoutClosed = "failed";
+              log("warn", "payment.checkout_expire_failed", { paymentId: open.id, error: e instanceof PaymentProviderError ? e.reason : e instanceof Error ? e.name : "unknown" });
+            }
+          }
+        }
+        return jsonOk({ restored: out.restored, cancelled: out.cancelled, ...(checkoutClosed ? { checkoutClosed } : {}) });
       },
     }),
 
@@ -371,6 +402,9 @@ export function buildHandlers(deps: Partial<ApiDeps> = {}) {
     ordersPost: r({
       method: "POST",
       auth: "customer",
+      // Per customer first, then per address (see DEFAULT_LIMITS): both are counted before anything is read or written, so a refused request
+      // reserves no key, counts no coupon use and leaves no order. A retried request counts too: 10 per 10 minutes is ample for a person.
+      rateLimit: [{ name: "orderCreate", by: "session" }, { name: "orderCreateAddress", by: "address" }],
       parse: (body) => {
         if (!isRecord(body)) return fail("body must be a JSON object");
         const errors = unknownKeys(body, ["billingAddress", "shippingAddress", "consent", "couponCode"]);
@@ -389,8 +423,14 @@ export function buildHandlers(deps: Partial<ApiDeps> = {}) {
         if (!(await findCustomerAuthById(db, session!.id))?.emailVerifiedAt) return jsonError(403, "email_not_verified", EMAIL_NOT_VERIFIED_TEXT);
         const taxConfig = taxConfigOf(config.taxRulesJson);
         if (!taxConfig) return jsonError(503, "tax_misconfigured");
+        if (input.couponCode) {
+          // The same per-customer budget as the quote (the identity is the one route() uses for `by: "session"`), so trying codes through
+          // either endpoint draws on one allowance. Spent before the order transaction: a refusal here touches nothing.
+          const spent = await consume(db, "coupon", `customer:${session!.id}`, now, deps.env ?? process.env);
+          if (!spent.allowed) return rateLimitedResponse(spent.retryAfterSec);
+        }
         const result = await createOrderFromCart(db, { customerId: session!.id, idempotencyKey: key.value, billingAddress: input.billingAddress, shippingAddress: input.shippingAddress, taxConfig, commerceEnabled: config.enabled, consent: { ...input.consent, ipHash: consentIpHash(clientAddress(request, deps.env ?? process.env), config.encryptionKey) }, limits: { firstOrderCapCents: config.fraudFirstOrderCapCents, dailySpendCapCents: config.fraudDailySpendCapCents }, couponCode: input.couponCode, now });
-        if (!result.ok) return orderErrorResponse(result.error);
+        if (!result.ok) return orderCreateErrorResponse(result.error);
         return jsonOk({ order: orderView(result.order) }, result.created ? 201 : 200);
       },
     }),
@@ -417,23 +457,41 @@ export function buildHandlers(deps: Partial<ApiDeps> = {}) {
         if (!(await findCustomerAuthById(db, session!.id))?.emailVerifiedAt) return jsonError(403, "email_not_verified", EMAIL_NOT_VERIFIED_TEXT);
         const provider = providerFor(ctx, deps.env ?? process.env);
         if (provider === unconfiguredPaymentProvider) return jsonError(503, "payments_not_configured"); // before anything is written
-        const started = await startPayment(db, { customerId: session!.id, orderId: input.orderId, idempotencyKey: key.value, provider: provider.key, now, holdMs: config.paymentHoldMs });
+        const started = await startPayment(db, { customerId: session!.id, orderId: input.orderId, idempotencyKey: key.value, provider: provider.key, now, holdMs: config.paymentHoldMs + PAYMENT_HOLD_MARGIN_MS }); // the margin keeps the hold longer than the checkout page (config.ts)
         if (!started.ok) return jsonError(started.code === "order_not_found" ? 404 : 409, started.code, PAYMENT_REFUSAL_TEXT[started.code]);
         let redirectUrl: string | null = null;
         if (started.created) {
+          let checkout: Awaited<ReturnType<PaymentProvider["createCheckout"]>>;
           try {
-            const checkout = await provider.createCheckout({
-              orderId: started.order.id, orderNumber: started.order.orderNumber, amountCents: started.payment.amountCents, currency: started.payment.currency,
+            checkout = await provider.createCheckout({
+              orderId: started.order.id, paymentId: started.payment.id, orderNumber: started.order.orderNumber, amountCents: started.payment.amountCents, currency: started.payment.currency,
               idempotencyKey: started.payment.idempotencyKey, successUrl: `${config.siteUrl}/checkout/return?order=${started.order.id}`, cancelUrl: `${config.siteUrl}/checkout?cancelled=${started.order.id}`,
             });
-            await attachProviderReference(db, started.payment.id, checkout.providerPaymentId);
-            redirectUrl = checkout.redirectUrl;
           } catch (e) {
-            await failStartedPayment(db, started.payment.id, "provider_error", now);
+            // An UNKNOWN outcome (timeout, dropped connection, 5xx): Stripe may have created the session. The customer is never given a link, so
+            // the payment is closed, but if the session is paid anyway its signed webhook carries the payment attempt id and is settled as a late
+            // capture (refunded), never lost. A person is told, so it is not silent.
+            const unknown = e instanceof PaymentProviderError && e.outcome === "unknown";
+            await failStartedPayment(db, started.payment.id, "provider_error", now, unknown ? (tx, orderId) => raiseException(tx, { type: "payment_start_unknown", severity: "warning", summary: "The payment provider did not confirm whether it created a checkout for this order (timeout or provider error). The payment was closed and the customer was not sent to any checkout. If a checkout exists and is paid anyway, its signed event triggers a refund REQUEST (late capture) that is complete only when the provider confirms it; if that event never arrives nothing happens automatically. Check the provider (docs/PAYMENTS-STRIPE.md, \"A payment with no provider reference\").", orderId, paymentId: started.payment.id, detail: { reason: e.reason }, dedupeKey: `payment_start_unknown:${started.payment.id}` }).then(() => undefined) : undefined);
             if (e instanceof PaymentNotConfiguredError) return jsonError(503, "payments_not_configured");
             log("error", "payment.provider_error", { paymentId: started.payment.id, error: e instanceof Error ? e.name : "unknown" });
             return jsonError(502, "payment_provider_error");
           }
+          // The provider HAS a checkout now. Its id must be stored before the customer is sent there; if it cannot be, say so instead of
+          // pretending success. The payment stays pending (it is not failed: the session may exist and be payable), a person is told, and a
+          // signed webhook for the session re-attaches it (bindProviderReference).
+          let stored: "attached" | "already" | "conflict" | "error";
+          try {
+            stored = await ensureProviderReference(db, started.payment.id, provider.key, checkout.providerPaymentId);
+          } catch {
+            stored = "error";
+          }
+          if (stored === "conflict" || stored === "error") {
+            log("error", "payment.reference_not_stored", { paymentId: started.payment.id, result: stored });
+            await raiseException(db, { type: "payment_reference_unsaved", severity: "critical", summary: `A checkout was created at the provider for order ${started.order.orderNumber} but its reference could not be stored (${stored}). The customer was not sent to it. Check the payment at the provider.`, orderId: started.order.id, paymentId: started.payment.id, detail: { result: stored }, dedupeKey: `payment_reference_unsaved:${started.payment.id}` }).catch(() => undefined);
+            return jsonError(502, "payment_provider_error");
+          }
+          redirectUrl = checkout.redirectUrl;
         }
         return jsonOk({ payment: { id: started.payment.id, orderId: started.payment.orderId, status: started.payment.status, amountCents: started.payment.amountCents, currency: started.payment.currency }, redirectUrl }, started.created ? 201 : 200);
       },
@@ -560,6 +618,18 @@ export function buildHandlers(deps: Partial<ApiDeps> = {}) {
         const rawBody = await request.text();
         if (rawBody.length > 256 * 1024) return jsonError(413, "body_too_large");
         const event = provider.verifyWebhook({ rawBody, headers: Object.fromEntries(request.headers) });
+        if (isActivityEvent(event)) {
+          // A refund or dispute LicenseHub did not make. It is acknowledged (2xx) only once it is durably recorded or proven not to be ours; if the
+          // provider cannot be read, or the write fails, the answer is a retryable 503 and the provider sends the notice again.
+          try {
+            const out = await processProviderActivity(await d.db(), provider, event, d.now(), { alertEmails: config.opsAlertEmails, siteUrl: config.siteUrl });
+            return jsonOk({ outcome: out.outcome, ...(out.outcome === "ignored" ? { reason: out.reason } : {}), ...(out.outcome === "recorded" ? { case: out.caseId, classification: out.classification, matched: out.matched } : {}) });
+          } catch (e) {
+            if (e instanceof PaymentProviderError) return jsonError(503, "provider_lookup_failed");
+            log("error", "provider.activity.not_recorded", { provider: provider.key, error: e instanceof Error ? e.name : "unknown" });
+            return jsonError(503, "activity_not_recorded");
+          }
+        }
         const outcome = await processEventAndFulfil(await d.db(), provider.key, event, d.now(), { provider, siteUrl: config.siteUrl });
         if (outcome.outcome === "unknown_payment") return jsonError(404, "unknown_payment");
         if (outcome.outcome === "unknown_refund") return jsonError(404, "unknown_refund");

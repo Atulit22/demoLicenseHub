@@ -32,7 +32,7 @@ const state = (ok: boolean, yes: string, no: string) => <Badge tone={ok ? "succe
 
 async function Content() {
   return guard("dashboard:read", async (ctx) => {
-    const { counts: c, config, recentAudit, alerts, recentOrders, revenue, support, lowStockThreshold } = await q.dashboard(ctx);
+    const { counts: c, config, recentAudit, alerts, recentOrders, revenue, support, lowStockThreshold, readiness } = await q.dashboard(ctx);
     const link = (permission: Parameters<typeof can>[1], href: string) => (can(ctx, permission) ? href : undefined);
     return (
       <div className="space-y-4">
@@ -42,6 +42,13 @@ async function Content() {
             : "Nobody can place an order. The catalogue holds publisher reference records only; none is priced, stocked or authorised for resale."}
         </Notice>
 
+        {readiness && !readiness.requiredReady && (
+          <Notice tone="warning" title={`${readiness.requiredOpen} thing${readiness.requiredOpen === 1 ? "" : "s"} must be settled before real orders are taken`}>
+            {readiness.items.filter((x) => x.required && x.state !== "ready").map((x) => x.label).join(", ")}.{" "}
+            <Link href="/admin/configuration" className="underline">See what is missing and where to set it</Link>
+          </Notice>
+        )}
+
         <div className="grid grid-cols-2 gap-3 lg:grid-cols-5">
           <StatCard label="Revenue" value={revenue && revenue.length ? revenue.map((r) => formatMoney(r.totalCents, r.currency)).join(" · ") : null} note={revenue ? "Paid orders" : "Needs orders access"} />
           <StatCard label="Orders" value={can(ctx, "orders:read") ? (c.commerce.orders || null) : null} href={link("orders:read", "/admin/orders")} />
@@ -50,9 +57,10 @@ async function Content() {
           <StatCard label="Available keys" value={can(ctx, "licences:read") ? (c.licences.available || null) : null} href={link("licences:read", "/admin/inventory")} />
         </div>
 
-        {support && (support.open > 0 || support.pendingRefunds > 0) && (
+        {support && (support.open > 0 || support.pendingRefunds > 0 || support.openLicenceReports > 0) && (
           <Notice tone="warning" title="Customers are waiting">
             {support.open > 0 && <Link href="/admin/support?status=open" className="mr-4 underline">{support.open} support request{support.open === 1 ? "" : "s"} waiting for a reply</Link>}
+            {support.openLicenceReports > 0 && <Link href="/admin/support?category=licence_key&status=open" className="mr-4 underline">{support.openLicenceReports} licence key report{support.openLicenceReports === 1 ? "" : "s"} to review</Link>}
             {support.pendingRefunds > 0 && <Link href="/admin/support?refund=pending" className="underline">{support.pendingRefunds} refund request{support.pendingRefunds === 1 ? "" : "s"} to decide</Link>}
           </Notice>
         )}

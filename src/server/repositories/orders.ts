@@ -190,7 +190,7 @@ export async function createOrderFromCart(client: PrismaClient, req: CreateOrder
             events: { create: o.events.map((e) => ({ fromStatus: e.from, toStatus: e.to, actor: e.actor, reason: e.reason, createdAt: e.at })) },
           },
         });
-        if (coupon && o.discountCents > 0) await recordRedemption(tx, { couponId: coupon.rule.id, code: coupon.rule.code, orderId: o.id, customerId: o.customerId, discountCents: o.discountCents, currency: o.currency, now: req.now });
+        if (coupon && o.discountCents > 0) await recordRedemption(tx, { couponId: coupon.rule.id, code: coupon.rule.code, orderId: o.id, customerId: o.customerId, discountCents: o.discountCents, currency: o.currency, firstOrderOnly: coupon.rule.firstOrderOnly, now: req.now });
         // Hold the keys now, in this transaction, so two buyers can never pay for the same last key. Only products sold from
         // licence keys are reserved here; one without any key inventory has nothing to hold. A shortage throws and rolls the
         // whole order back (the cart stays open).

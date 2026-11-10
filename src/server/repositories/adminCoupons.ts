@@ -245,6 +245,9 @@ export function updateCoupon(client: PrismaClient, actor: AuditActor, id: string
 
 export function deleteCoupon(client: PrismaClient, actor: AuditActor, id: string): Promise<{ id: string; deleted: true }> {
   return inTransaction(client, async (tx) => {
+    // Lock first (as updateCoupon does, and in the same place in the lock order: the coupon row alone), then count: an order that is placing
+    // this code either finished before this runs (and the code is kept) or waits for it and is then told the code does not exist.
+    await tx.$queryRaw`SELECT id FROM "Coupon" WHERE id = ${id} FOR UPDATE`;
     const cur = await tx.coupon.findUnique({ where: { id }, select: { code: true, _count: { select: { redemptions: true } } } });
     if (!cur) throw notFound();
     if (cur._count.redemptions > 0) throw new AdminRuleError("in_use", "This code has been used on orders, so it is kept for their history. Deactivate it instead.");

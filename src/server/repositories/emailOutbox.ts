@@ -4,6 +4,9 @@
 // Delivery is at-least-once in that crash window only; the outbox id is passed to the provider as a message key to make it idempotent.
 
 import { inTransaction, isUniqueViolation, type Db, type PrismaClient } from "../db/prisma";
+import { publicSellerDetails } from "../../lib/sellerDetails";
+import { sellerFooter } from "../mail/templates";
+import { getBusinessSettings } from "./business";
 
 export const MAX_ATTEMPTS = 8;
 export const SEND_LEASE_MS = 5 * 60_000;
@@ -26,9 +29,11 @@ export interface EmailDraft {
 export async function enqueueEmail(db: Db, draft: EmailDraft, now: Date): Promise<boolean> {
   // A plain insert that violates the unique index aborts a surrounding PostgreSQL transaction, so look first; the index settles a race.
   if (draft.dedupeKey && (await db.emailOutbox.findUnique({ where: { dedupeKey: draft.dedupeKey }, select: { id: true } }))) return false;
+  // The seller footer from Admin > Settings, read in the same transaction (see mail/templates.ts sellerFooter).
+  const footer = sellerFooter(publicSellerDetails(await getBusinessSettings(db)));
   try {
     await db.emailOutbox.create({
-      data: { template: draft.template, toEmail: draft.to.trim().toLowerCase(), subject: draft.subject, textBody: draft.text, htmlBody: draft.html ?? null, dedupeKey: draft.dedupeKey ?? null, orderId: draft.orderId ?? null, nextAttemptAt: now },
+      data: { template: draft.template, toEmail: draft.to.trim().toLowerCase(), subject: draft.subject, textBody: draft.text + footer.text, htmlBody: draft.html == null ? null : draft.html + footer.html, dedupeKey: draft.dedupeKey ?? null, orderId: draft.orderId ?? null, nextAttemptAt: now },
       select: { id: true },
     });
     return true;

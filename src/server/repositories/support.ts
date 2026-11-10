@@ -41,6 +41,8 @@ export interface TicketSummary {
   status: TicketStatus;
   order: { id: string; orderNumber: string } | null;
   refundRequest: { status: string } | null;
+  /** Set when the ticket is a report that a licence key does not work (repositories/licenceReports.ts). */
+  licenceReport: { status: string } | null;
   lastActivityAt: Date;
   createdAt: Date;
 }
@@ -74,6 +76,7 @@ const summarySelect = {
   id: true, number: true, subject: true, category: true, status: true, lastActivityAt: true, createdAt: true,
   order: { select: { id: true, orderNumber: true } },
   refundRequest: { select: { status: true } },
+  licenceReport: { select: { status: true } },
 } satisfies Prisma.SupportTicketSelect;
 
 const refundSelect = {
@@ -174,7 +177,11 @@ export async function customerReply(client: PrismaClient, input: { customerId: s
 
 export async function customerClose(client: PrismaClient, input: { customerId: string; ticketId: string; now: Date }): Promise<boolean> {
   const out = await client.supportTicket.updateMany({ where: { id: input.ticketId, customerId: input.customerId, status: { not: "closed" } }, data: { status: "closed", lastActivityAt: input.now } });
-  if (out.count) await client.refundRequest.updateMany({ where: { ticketId: input.ticketId, status: "pending" }, data: { status: "withdrawn", decidedAt: input.now } });
+  if (out.count) {
+    await client.refundRequest.updateMany({ where: { ticketId: input.ticketId, status: "pending" }, data: { status: "withdrawn", decidedAt: input.now } });
+    // A customer who closes their own report withdraws it: an administrator can no longer act on it, and the key can be reported again.
+    await client.licenceReport.updateMany({ where: { ticketId: input.ticketId, status: "open" }, data: { status: "withdrawn" } });
+  }
   return out.count > 0 || (await client.supportTicket.count({ where: { id: input.ticketId, customerId: input.customerId } })) > 0;
 }
 
@@ -206,9 +213,9 @@ export async function getTicketForAdmin(db: Db, id: string) {
   return { ...d, customer: extra.customer, orderInfo: extra.order ? { ...extra.order, paidPaymentId: extra.order.payments[0]?.id ?? null, payments: undefined } : null };
 }
 
-export async function countOpenTickets(db: Db): Promise<{ open: number; pendingRefunds: number }> {
-  const [open, pendingRefunds] = await Promise.all([db.supportTicket.count({ where: { status: "open" } }), db.refundRequest.count({ where: { status: "pending" } })]);
-  return { open, pendingRefunds };
+export async function countOpenTickets(db: Db): Promise<{ open: number; pendingRefunds: number; openLicenceReports: number }> {
+  const [open, pendingRefunds, openLicenceReports] = await Promise.all([db.supportTicket.count({ where: { status: "open" } }), db.refundRequest.count({ where: { status: "pending" } }), db.licenceReport.count({ where: { status: "open" } })]);
+  return { open, pendingRefunds, openLicenceReports };
 }
 
 export async function staffReply(client: PrismaClient, actor: AuditActor, input: { ticketId: string; body: string; internal: boolean; status?: TicketStatus; siteUrl: string | null; now: Date }): Promise<{ id: string }> {

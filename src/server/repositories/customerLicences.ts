@@ -23,7 +23,8 @@ export interface LicenceItemView {
   orderItemId: string;
   productName: string;
   variantLabel: string | null;
-  licences: { id: string; status: "assigned" | "delivered"; deliveredAt: Date | null }[];
+  /** `report`: a problem the customer already reported on this key and is still open (its ticket number), otherwise null. */
+  licences: { id: string; status: "assigned" | "delivered"; deliveredAt: Date | null; report: { ticketNumber: string } | null }[];
 }
 
 export interface OrderLicences {
@@ -44,7 +45,7 @@ export async function listLicencesForCustomerOrder(db: Db, customerId: string, o
       status: true,
       items: {
         orderBy: { id: "asc" },
-        select: { id: true, productName: true, variantLabel: true, assignments: { where: { revokedAt: null, inventory: { status: { in: ["assigned", "delivered"] } } }, orderBy: { assignedAt: "asc" }, select: { id: true, deliveredAt: true, inventory: { select: { status: true } } } } },
+        select: { id: true, productName: true, variantLabel: true, assignments: { where: { revokedAt: null, inventory: { status: { in: ["assigned", "delivered"] } } }, orderBy: { assignedAt: "asc" }, select: { id: true, deliveredAt: true, inventory: { select: { status: true } }, reports: { where: { status: "open" }, take: 1, select: { ticket: { select: { number: true } } } } } } },
       },
     },
   });
@@ -57,7 +58,7 @@ export async function listLicencesForCustomerOrder(db: Db, customerId: string, o
       orderItemId: i.id,
       productName: i.productName,
       variantLabel: i.variantLabel,
-      licences: (NOT_HELD as readonly string[]).includes(order.status) ? [] : i.assignments.map((l) => ({ id: l.id, status: l.inventory.status as "assigned" | "delivered", deliveredAt: l.deliveredAt })),
+      licences: (NOT_HELD as readonly string[]).includes(order.status) ? [] : i.assignments.map((l) => ({ id: l.id, status: l.inventory.status as "assigned" | "delivered", deliveredAt: l.deliveredAt, report: l.reports[0] ? { ticketNumber: l.reports[0].ticket.number } : null })),
     })),
   };
 }

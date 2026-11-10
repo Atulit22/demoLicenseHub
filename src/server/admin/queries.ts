@@ -9,6 +9,7 @@ import * as audit from "../repositories/adminAudit";
 import * as cat from "../repositories/adminCatalogue";
 import * as coupon from "../repositories/adminCoupons";
 import * as supportRepo from "../repositories/support";
+import { getLicenceReportForTicket } from "../repositories/licenceReports";
 import * as business from "../repositories/business";
 import * as reports from "../repositories/reports";
 import * as com from "../repositories/adminCommerce";
@@ -18,11 +19,14 @@ import { listMySessions, mySecurity } from "../auth/adminAccount";
 import { loadConfig } from "../commerce/config";
 import { JOBS } from "../jobs";
 import { listExceptions } from "../repositories/opsExceptions";
+import { listProviderCases } from "../repositories/providerCases";
 import { outboxCounts } from "../repositories/emailOutbox";
 import { latestRuns, listJobRuns } from "../repositories/jobRuns";
 import { listInvitations } from "../repositories/adminLifecycle";
 import { findAdminById } from "../repositories/auth";
 import { describeConfig, type ConfigReport } from "./config";
+import { launchReadiness, type ReadinessReport } from "./readiness";
+import { legalTextsApproved } from "../../lib/legal";
 import { dateParam, idParam, one, oneOf, pageOf, productFilter, productSort, orderFilter, licenceStatusParam, paymentStatusParam, searchText, sortDir } from "./parse";
 import type { SearchInput } from "./paging";
 import { SUPPLIER_TYPES, MAPPING_STATUSES } from "./parse";
@@ -62,8 +66,10 @@ export interface Dashboard {
   alerts: com.InventoryAlert[] | null;
   recentOrders: com.OrderRow[] | null;
   revenue: { currency: string; totalCents: number }[] | null;
-  support: { open: number; pendingRefunds: number } | null;
+  support: { open: number; pendingRefunds: number; openLicenceReports: number } | null;
   lowStockThreshold: number;
+  /** What is still missing before ordering can be opened. Present only for an administrator who may read the configuration (settings:read). */
+  readiness: ReadinessReport | null;
 }
 
 export async function dashboard(ctx: ReadCtx): Promise<Dashboard> {
@@ -79,7 +85,9 @@ export async function dashboard(ctx: ReadCtx): Promise<Dashboard> {
     requirePermissionQuiet(ctx.session, "support:read") ? supportRepo.countOpenTickets(ctx.db) : null,
     com.defaultLowStockThreshold(ctx.db),
   ]);
-  return { counts, config: describeConfig(ctx.env, reachable), recentAudit, alerts, recentOrders, revenue, support, lowStockThreshold };
+  const config = describeConfig(ctx.env, reachable);
+  const readiness = requirePermissionQuiet(ctx.session, "settings:read") ? launchReadiness({ config, sellerMissing: business.missingSellerDetails(await business.getBusinessSettings(ctx.db)), legalApproved: legalTextsApproved(), schedulerConfigured: Boolean(ctx.env.JOBS_SECRET && ctx.env.JOBS_SECRET.trim().length >= 32) }) : null;
+  return { counts, config, recentAudit, alerts, recentOrders, revenue, support, lowStockThreshold, readiness };
 }
 
 function requirePermissionQuiet(session: AdminSession, permission: Parameters<typeof requirePermission>[1]): boolean {
@@ -354,6 +362,12 @@ export async function exceptions(ctx: ReadCtx, sp: SearchInput) {
   return { list: await listExceptions(ctx.db, { status: oneOf(sp, "status", ["open", "resolved"] as const) }, pageOf(sp)) };
 }
 
+/** Commerce > Exceptions > Provider cases: refunds and disputes at the provider that LicenseHub did not make, open first, with the state of their alert email. */
+export async function providerCases(ctx: ReadCtx, sp: SearchInput) {
+  requirePermission(ctx.session, "payments:read");
+  return { list: await listProviderCases(ctx.db, { status: oneOf(sp, "status", ["open", "resolved"] as const) }, pageOf(sp)) };
+}
+
 /** System > Jobs: each job's schedule and last run, the email queue, and the run history. */
 export async function jobsOverview(ctx: ReadCtx, sp: SearchInput) {
   requirePermission(ctx.session, "settings:read");
@@ -361,9 +375,13 @@ export async function jobsOverview(ctx: ReadCtx, sp: SearchInput) {
   return { jobs: JOBS.map((j) => ({ name: j.name, description: j.description, every: j.every, last: latest.get(j.name) ?? null })), runs, queue, schedulerConfigured: Boolean(ctx.env.JOBS_SECRET && ctx.env.JOBS_SECRET.trim().length >= 32) };
 }
 
-export async function configuration(ctx: ReadCtx): Promise<ConfigReport> {
+export async function configuration(ctx: ReadCtx): Promise<ConfigReport & { readiness: ReadinessReport }> {
   requirePermission(ctx.session, "settings:read");
-  return describeConfig(ctx.env, await com.pingDatabase(ctx.db));
+  const [reachable, settings] = await Promise.all([com.pingDatabase(ctx.db), business.getBusinessSettings(ctx.db)]);
+  const config = describeConfig(ctx.env, reachable);
+  // What is still missing before ordering can be opened (admin/readiness.ts): states only, nothing supplied or invented.
+  const readiness = launchReadiness({ config, sellerMissing: business.missingSellerDetails(settings), legalApproved: legalTextsApproved(), schedulerConfigured: Boolean(ctx.env.JOBS_SECRET && ctx.env.JOBS_SECRET.trim().length >= 32) });
+  return { ...config, readiness };
 }
 
 export async function auditLog(ctx: ReadCtx, sp: SearchInput) {
@@ -430,7 +448,9 @@ export async function supportTicketDetail(ctx: ReadCtx, id: string) {
     refundable = { refundableCents: Math.max(0, left), suggestedCents: Math.max(0, Math.min(left, t.refundRequestDetail.orderItem?.totalCents ?? left)), revealed: revealed > 0 };
   }
   const history = requirePermissionQuiet(ctx.session, "audit:read") ? await audit.recentAuditFor(ctx.db, "SupportTicket", id) : null;
-  return { ...t, refundable, history };
+  // A report that a licence key does not work: which key (row id and where it came from, never the key), and whether a replacement could be issued now.
+  const licenceReport = t.licenceReport ? await getLicenceReportForTicket(ctx.db, id) : null;
+  return { ...t, refundable, history, licenceReportDetail: licenceReport };
 }
 
 // ---------- business settings ----------

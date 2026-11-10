@@ -11,7 +11,7 @@ Authorization: Bearer <JOBS_SECRET>
 | Job | Schedule | What it does |
 |---|---|---|
 | `sendEmails` | every minute | Delivers queued transactional email with retries and backoff. |
-| `releaseExpiredReservations` | every minute | Cancels unpaid orders whose 15-minute hold has run out (reason "reservation expired") and returns any other lapsed holds to stock. |
+| `releaseExpiredReservations` | every minute | Cancels unpaid orders whose hold (30 to 120 minutes, `PAYMENT_HOLD_MINUTES`) has run out (reason "reservation expired") and returns any other lapsed holds to stock. |
 | `settleStalePayments` | every 5 minutes | Asks the payment provider about payments never settled, applies the answer, and gives up on any still open after 24 h (docs/ORDER-LIFECYCLE.md). |
 
 More jobs (reconciliation, inventory report) are added to `src/server/jobs/index.ts` as they are built.
@@ -34,9 +34,12 @@ Examples (replace the host):
 # crontab on any server
 * * * * * curl -fsS -X POST -H "Authorization: Bearer $JOBS_SECRET" https://shop.example.com/api/internal/jobs/sendEmails
 * * * * * curl -fsS -X POST -H "Authorization: Bearer $JOBS_SECRET" https://shop.example.com/api/internal/jobs/releaseExpiredReservations
+*/5 * * * * curl -fsS -X POST -H "Authorization: Bearer $JOBS_SECRET" https://shop.example.com/api/internal/jobs/settleStalePayments
 ```
 
-On a platform cron (Vercel, GitHub Actions `schedule`, a cloud scheduler) configure the same two requests. Which host is used is an
+Job names are case-sensitive and must match the registry in `src/server/jobs/index.ts` (`src/server/jobs/jobNamesDocs.test.ts` checks this
+document against it). POST is the supported method. The route file also exports GET (for Vercel Cron, which can only send GET, with `CRON_SECRET` set to the
+`JOBS_SECRET` value); it applies the same secret check. On a platform cron (Vercel, GitHub Actions `schedule`, a cloud scheduler) configure the same three requests. Which host is used is an
 open decision (D5/D7 in `MASTER_ROADMAP.md`); nothing here depends on it.
 
 ## Overlap protection

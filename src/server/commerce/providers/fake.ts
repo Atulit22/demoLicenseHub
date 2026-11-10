@@ -21,6 +21,8 @@ const sign = (secret: string, rawBody: string) => createHmac("sha256", secret).u
 export const fakeEventId = (providerPaymentId: string, type: ProviderEventType) => `evt_fake_${providerPaymentId}_${type}`;
 
 export interface FakePaymentProvider extends PaymentProvider {
+  /** The fake only ever sends payment and refund events (never activity notifications). */
+  verifyWebhook(input: { rawBody: string; headers: Readonly<Record<string, string | undefined>> }): ProviderEvent;
   /** What the "provider" would send: the raw JSON body and its signature header. Used by tests and by a developer simulating a payment. */
   signEvent(event: Omit<ProviderEvent, "id"> & { id?: string }): { rawBody: string; headers: Record<string, string> };
   /** What retrievePayment will report from now on: the stand-in for "the provider settled it while we were not looking". Tests and development only. */
@@ -57,6 +59,11 @@ export function createFakePaymentProvider(opts: { webhookSecret: string }): Fake
 
     async refundPayment(input) {
       return { providerRefundId: `fake_refund_${createHash("sha256").update(`${input.providerPaymentId}:${input.idempotencyKey}`).digest("hex").slice(0, 24)}`, status: "processing" };
+    },
+
+    // The fake has no refunds or disputes of its own to look up.
+    async resolveActivity() {
+      return { found: false as const, reason: "not_found" as const };
     },
 
     verifyWebhook({ rawBody, headers }) {

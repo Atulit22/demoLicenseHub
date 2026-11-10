@@ -154,6 +154,8 @@ const E: Endpoint[] = [
   { handler: "orderCancelPost", method: "POST", path: "/api/admin/orders/x1/cancel", permission: "orders:cancel", id: "x1", body: { confirm: true, reason: "Customer asked by phone" } },
   { handler: "exceptions", method: "GET", path: "/api/admin/exceptions", permission: "orders:read" },
   { handler: "exceptionResolvePost", method: "POST", path: "/api/admin/exceptions/x1/resolve", permission: "orders:manage", id: "x1", body: { confirm: true, reason: "Refund confirmed with the provider" } },
+  { handler: "providerCases", method: "GET", path: "/api/admin/provider-cases", permission: "payments:read" },
+  { handler: "providerCaseReleasePost", method: "POST", path: "/api/admin/provider-cases/x1/release", permission: "refunds:process", id: "x1", body: { confirm: true, reason: "Checked with the provider" } },
   { handler: "refundPost", method: "POST", path: "/api/admin/payments/x1/refunds", permission: "refunds:process", id: "x1", body: { amountCents: 100, reason: "Customer request", confirm: true } },
   { handler: "refundRetryPost", method: "POST", path: "/api/admin/refunds/x1/retry", permission: "refunds:process", id: "x1", body: { confirm: true, reason: "Retry after outage" } },
   { handler: "payments", method: "GET", path: "/api/admin/payments", permission: "payments:read" },
@@ -191,6 +193,7 @@ const E: Endpoint[] = [
   { handler: "supportReplyPost", method: "POST", path: "/api/admin/support/x1/messages", permission: "support:manage", id: "x1", body: { body: "Hello" } },
   { handler: "supportTicketPatch", method: "PATCH", path: "/api/admin/support/x1", permission: "support:manage", id: "x1", body: { status: "closed" } },
   { handler: "supportRefundDecisionPost", method: "POST", path: "/api/admin/support/x1/refund-decision", permission: "support:manage", id: "x1", body: { decision: "decline", note: "Not eligible" } },
+  { handler: "licenceReportDecisionPost", method: "POST", path: "/api/admin/support/x1/licence-decision", permission: "licences:manage", id: "x1", body: { confirm: true, decision: "decline", note: "The key works for us" } },
 ];
 
 test("the endpoint table covers every handler of the admin API", () => {
@@ -702,6 +705,27 @@ test("configuration reports states only and cannot change anything; commerce is 
   const dash = await json(await r.c.send(r.c.handlers.dashboard as Handler, "GET", "/api/admin/dashboard"));
   assert.equal(dash.data.config.commerce.enabled, false);
   assert.equal(JSON.stringify(dash).includes("SUPERSECRET"), false);
+});
+
+test("configuration lists what is missing before ordering opens: seller details come from the database, legal text from the placeholder state, and no secret or invented value appears", async () => {
+  const secretEnv: Env = { ...OFF_ENV, PAYMENT_SECRET_KEY: "sk_live_SUPERSECRET_VALUE", PAYMENT_WEBHOOK_SECRET: "whsec_SUPERSECRET_VALUE", DATABASE_URL: "postgresql://admin:pa55word@db.internal/prod" };
+  const r = await signIn("ready-root@example.test", "super_admin", api(secretEnv));
+  const read = async () => (await json(await r.c.send(r.c.handlers.configuration as Handler, "GET", "/api/admin/configuration"))).data.readiness as { requiredReady: boolean; requiredOpen: number; items: { id: string; state: string; detail: string }[] };
+  const before = await read();
+  const item = (rd: typeof before, id: string) => rd.items.find((x) => x.id === id)!;
+  assert.equal(before.requiredReady, false);
+  assert.equal(item(before, "seller_details").state, "missing", "nothing was invented: the settings are empty");
+  assert.match(item(before, "seller_details").detail, /legal name, address, support email/);
+  assert.equal(item(before, "legal_texts").state, "missing", "the legal texts are placeholders");
+  assert.equal(item(before, "database").state, "ready");
+  assert.equal(JSON.stringify(before).includes("SUPERSECRET"), false);
+  // the owner fills the settings in: that line (and only that line) turns ready
+  const patch = await r.c.send(r.c.handlers.settingsPatch as Handler, "PATCH", "/api/admin/settings", { body: { legalName: "Example Trading Ltd", address: "1 Example Road", supportEmail: "help@example.test" } });
+  assert.equal(patch.status, 200);
+  const after = await read();
+  assert.equal(item(after, "seller_details").state, "ready");
+  assert.equal(item(after, "legal_texts").state, "missing", "settings do not approve legal text");
+  assert.equal(after.requiredOpen, before.requiredOpen - 1);
 });
 
 test("the dashboard reports truthful zeros on an empty database, and counts only what exists", async () => {

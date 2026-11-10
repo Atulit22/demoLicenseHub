@@ -103,12 +103,14 @@ test("A reserves, the hold lapses, B buys the same key, A pays late: B keeps the
   const early = await placeOrder(b, [[v.publicId, 1]], "order-key-exp-b0", at(5));
   assert.notEqual(early.status, 201);
 
-  // A starts paying inside the hold. That extends the hold to 30 minutes from then, so at minute 16 B still cannot buy the key.
+  // A starts paying inside the hold. That extends the hold to 30 minutes (+ the 3-minute checkout margin) from then, so at minute 16 B
+  // still cannot buy the key, nor at minute 42.
   const payA = await startPay(a, oa, "pay-key-exp-a", at(10));
   assert.notEqual((await placeOrder(b, [[v.publicId, 1]], "order-key-exp-b1", at(16))).status, 201, "a hold extended for payment is not sellable");
+  assert.notEqual((await placeOrder(b, [[v.publicId, 1]], "order-key-exp-b2", at(42))).status, 201, "the margin is part of the hold");
 
-  // A takes longer than the payment window (minute 40): the hold has now lapsed, and B can buy the very same key
-  const placedB = await placeOrder(b, [[v.publicId, 1]], "order-key-exp-b", at(41));
+  // A takes longer than the payment window (minute 43): the hold has now lapsed, and B can buy the very same key
+  const placedB = await placeOrder(b, [[v.publicId, 1]], "order-key-exp-b", at(44));
   assert.equal(placedB.status, 201, JSON.stringify(await placedB.clone().json()));
   const ob = await orderIdOf(placedB);
   const itemB = await t.db.orderItem.findFirstOrThrow({ where: { orderId: ob } });
@@ -117,14 +119,14 @@ test("A reserves, the hold lapses, B buys the same key, A pays late: B keeps the
   await noViolations("B took the lapsed key");
 
   // A pays late (the payment was started inside the hold, but the confirmation arrives after the payment window)
-  assert.equal((await hook("payment.paid", payA, at(42))).status, 200);
+  assert.equal((await hook("payment.paid", payA, at(45))).status, 200);
   const orderA = await t.db.order.findUniqueOrThrow({ where: { id: oa } });
   assert.deepEqual([orderA.paymentStatus, orderA.fulfilmentStatus], ["paid", "failed"], "A's money is recorded, its fulfilment failed visibly");
   assert.equal(await t.db.licenceAssignment.count(), 0, "A did not steal B's key");
   assert.equal((await t.db.licenceInventory.findFirstOrThrow()).reservedForOrderItemId, itemB.id);
 
   // B pays and receives it
-  assert.equal((await hook("payment.paid", await startPay(b, ob, "pay-key-exp-b", at(43)), at(43))).status, 200);
+  assert.equal((await hook("payment.paid", await startPay(b, ob, "pay-key-exp-b", at(46)), at(46))).status, 200);
   const sold = await t.db.licenceAssignment.findFirstOrThrow({ include: { orderItem: true } });
   assert.equal(sold.orderItem.orderId, ob);
   await noViolations("B fulfilled");

@@ -40,6 +40,7 @@ export type CouponRefusal =
   | "exhausted"
   | "customer_limit"
   | "first_order_only"
+  | "first_order_in_use"
   | "min_subtotal"
   | "not_eligible"
   | "currency";
@@ -52,6 +53,7 @@ export const COUPON_REFUSAL_TEXT: Record<CouponRefusal, string> = {
   exhausted: "That discount code has been used up.",
   customer_limit: "You have already used that discount code.",
   first_order_only: "That discount code is only for a first order.",
+  first_order_in_use: "You already have an order waiting for payment that uses a first-order discount. Pay for it or cancel it first.",
   min_subtotal: "Your basket does not reach the minimum amount for that discount code.",
   not_eligible: "That discount code does not apply to anything in your basket.",
   currency: "That discount code cannot be used in this currency.",
@@ -73,6 +75,8 @@ export interface CouponUsage {
   byCustomer: number;
   /** This customer's orders that were ever paid. */
   customerPaidOrders: number;
+  /** This customer's LIVE orders (not failed or cancelled) that hold a first-order code: any such code, not only the one being tried. */
+  customerLiveFirstOrderOrders: number;
 }
 
 /** Whether the coupon may be used now by this customer, ignoring the basket. */
@@ -83,6 +87,9 @@ export function checkCouponUsable(c: CouponRule, usage: CouponUsage, now: Date):
   if (c.maxRedemptions !== null && usage.total >= c.maxRedemptions) return "exhausted";
   if (c.maxPerCustomer !== null && usage.byCustomer >= c.maxPerCustomer) return "customer_limit";
   if (c.firstOrderOnly && usage.customerPaidOrders > 0) return "first_order_only";
+  // One live order per customer may hold a first-order discount, whichever first-order code it used. It is released when that order is
+  // cancelled, expires or fails (it stops being live); a paid order is caught by the rule above.
+  if (c.firstOrderOnly && usage.customerLiveFirstOrderOrders > 0) return "first_order_in_use";
   return null;
 }
 

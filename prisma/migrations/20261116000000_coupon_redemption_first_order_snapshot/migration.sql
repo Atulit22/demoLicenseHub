@@ -1,0 +1,16 @@
+-- First-order discounts keep their classification (CouponRedemption.firstOrderSnapshot).
+--
+-- Whether a customer's live order "holds the first-order allowance" used to be decided by joining the redemption to the coupon's CURRENT
+-- "firstOrderOnly" flag. An administrator editing the flag later therefore changed the status of orders already placed: turning it off freed
+-- the customer's allowance while the discounted order was still live; turning it on reclassified earlier ordinary uses of the code.
+-- This column records the flag as it was when the discount was granted, in the order's own transaction.
+--
+-- Additive and safe to roll out ahead of the code that writes it:
+--   * one nullable column, no default, no NOT NULL: PostgreSQL adds it without rewriting the table or scanning the rows;
+--   * NO data is changed. Rows that already exist keep NULL = "unknown": the flag at that time was never recorded and cannot be proven from
+--     this table, so it is not guessed here. The application treats NULL as before (the coupon's current flag), which is exactly the
+--     behaviour those rows had until now; only rows written from now on carry a proven value;
+--   * an older application version that does not write the column keeps working (its rows are NULL and behave as before).
+--
+-- Rollback (manual, nothing else depends on it): ALTER TABLE "CouponRedemption" DROP COLUMN "firstOrderSnapshot";
+ALTER TABLE "CouponRedemption" ADD COLUMN "firstOrderSnapshot" BOOLEAN;

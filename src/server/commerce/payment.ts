@@ -13,6 +13,11 @@ import { assertPaymentTransition, TransitionError, type PaymentStatus } from "./
 
 export interface CreateCheckoutInput {
   orderId: string;
+  /**
+   * The local Payment row (one attempt) this checkout belongs to. A provider should echo it back in its webhooks (Stripe: session metadata) so
+   * a payment whose provider reference was never stored can be matched again. The order id alone does not identify an attempt.
+   */
+  paymentId?: string;
   orderNumber: string;
   amountCents: number;
   currency: Currency;
@@ -43,7 +48,54 @@ export interface ProviderEvent {
   /** For refund.succeeded / refund.failed: the provider's id of that refund (amountCents is then the REFUND amount). */
   providerRefundId?: string;
   failureCode?: string;
+  /**
+   * Which local payment attempt the provider says this event is for, read from data LicenseHub itself put on the checkout (never from the
+   * request). Present only on events that passed signature verification. It is a CLAIM to be proven (provider, order, amount, currency)
+   * before any reference is attached; see repositories/payments.ts bindProviderReference.
+   */
+  paymentRef?: { paymentId: string; orderId: string };
 }
+
+/**
+ * A verified provider notification about a refund or a dispute that is NOT part of LicenseHub's refund flow (a refund LicenseHub made carries
+ * its own metadata and arrives as refund.succeeded / refund.failed). It names an object only: nothing in it is trusted as a pointer to a
+ * local payment. The object is read back from the provider (resolveActivity) and matched from the provider's identifiers.
+ */
+export interface ProviderActivityEvent {
+  /** The provider's unique event id. */
+  id: string;
+  type: "refund.activity" | "dispute.activity";
+  /** The provider's id of the refund (re_...) or dispute (du_...) the event is about. */
+  objectId: string;
+  /** What the event itself said about live/test mode; null when it did not say. */
+  livemode: boolean | null;
+  /** The provider's own event type, for logs only. */
+  providerEventType: string;
+}
+
+/** What the provider's API says now about a refund or dispute, with the checkout(s) it can be traced to. */
+export type ResolvedActivity =
+  /** The provider has no such object for this account and mode (a shared account's other application, or another mode). */
+  | { found: false; reason: "not_found" | "mode_mismatch" }
+  | {
+      found: true;
+      kind: "refund" | "dispute";
+      objectId: string;
+      chargeId: string | null;
+      paymentIntentId: string | null;
+      /** The refund's or dispute's own amount (minor units) and currency. */
+      amountCents: number;
+      currency: Currency;
+      /** The provider's status text, exactly as reported. */
+      status: string;
+      reason: string | null;
+      /** Disputes: the evidence deadline. */
+      dueBy: Date | null;
+      /** A refund's own LicenseHub marker (metadata), if any. It is a claim: it is only ever used to RECOGNISE a refund the ledger already holds. */
+      licensehubRefundId: string | null;
+      /** Every checkout the provider links to this payment intent (all pages read). Empty when the payment was not made through a checkout. */
+      checkouts: { providerPaymentId: string; amountCents: number; currency: Currency; paymentIntentId: string | null }[];
+    };
 
 export interface PaymentProvider {
   readonly key: string;
@@ -51,8 +103,23 @@ export interface PaymentProvider {
   retrievePayment(providerPaymentId: string): Promise<ProviderPaymentState>;
   refundPayment(input: { providerPaymentId: string; amountCents: number; idempotencyKey: string }): Promise<{ providerRefundId: string; /** "processing" (the default) = accepted, not yet paid out: only a refund.succeeded event completes it. */ status?: "processing" | "succeeded" }>;
   /** Must verify the signature over the RAW body and throw WebhookVerificationError when it does not match. */
-  verifyWebhook(input: { rawBody: string; headers: Readonly<Record<string, string | undefined>> }): ProviderEvent;
+  verifyWebhook(input: { rawBody: string; headers: Readonly<Record<string, string | undefined>> }): ProviderEvent | ProviderActivityEvent;
+  /**
+   * Reads a refund or dispute back from the provider (its own API, with LicenseHub's credentials) and the checkout(s) behind it. Throws
+   * PaymentProviderError when the provider cannot be reached or answers with anything but "no such object": the caller must then NOT
+   * acknowledge the event, so the provider retries it.
+   */
+  resolveActivity?(input: { kind: "refund" | "dispute"; objectId: string; livemode: boolean | null }): Promise<ResolvedActivity>;
+  /**
+   * Closes an unpaid hosted checkout so it can no longer be paid (the customer left it and got their basket back; without this, the
+   * abandoned page stays payable until it expires and a second order could be paid as well). "expired" = closed now (the provider then
+   * sends its usual expiry event, which fails the order and returns the keys); "not_open" = already completed or expired, nothing to do.
+   * Throws PaymentProviderError when the provider cannot be reached. Optional: a provider without it simply lets the checkout run out.
+   */
+  expireCheckout?(providerPaymentId: string): Promise<"expired" | "not_open">;
 }
+
+export const isActivityEvent = (e: ProviderEvent | ProviderActivityEvent): e is ProviderActivityEvent => e.type === "refund.activity" || e.type === "dispute.activity";
 
 export class PaymentNotConfiguredError extends Error {
   constructor() {
@@ -79,7 +146,9 @@ export class IgnoredWebhookEvent extends Error {
  * A provider call that did not succeed, classified by what is known about its effect:
  *   "not_done"  the provider answered and certainly did nothing (a refusal, invalid request, rate limit).
  *   "unknown"   the request may have been acted on: a timeout, a dropped connection or a provider-side 5xx. Only a retry with the SAME
- *               idempotency key (or a lookup at the provider) settles it; a different request could do the same thing twice.
+ *               idempotency key (or a lookup at the provider) settles it; a different request could do the same thing twice. (Stripe replays
+ *               the saved response of the first request for a key, a 5xx included, for at least 24 hours: a same-key retry is safe but may
+ *               return the same error.)
  * `reason` is a short machine code for logs and the ledger; it never carries secrets.
  */
 export class PaymentProviderError extends Error {
@@ -108,6 +177,7 @@ export const unconfiguredPaymentProvider: PaymentProvider = {
   verifyWebhook: () => {
     throw new PaymentNotConfiguredError();
   },
+  resolveActivity: () => Promise.reject(new PaymentNotConfiguredError()),
 };
 
 const registry = new Map<string, PaymentProvider>();

@@ -60,6 +60,9 @@ exceeded rule answers 429 with `Retry-After`. Override any default with `RATE_LI
 | `payment` | 20 / 10 min | customer | `POST /api/payments` |
 | `reveal` | 30 / 10 min | customer | `POST /api/orders/<id>/licences/<assignmentId>/reveal` |
 | `orderCancel` | 10 / 10 min | customer | `POST /api/orders/<id>/cancel` |
+| `orderCreate` | 10 / 10 min | customer | `POST /api/orders` (counted first; a retried request counts too) |
+| `orderCreateAddress` | 60 / 10 min | client address | `POST /api/orders` (counted after the customer's own rule; looser because many customers can share an address) |
+| `coupon` | 60 / 10 min | customer | `POST /api/cart/quote`, **and** `POST /api/orders` when the request sends a discount code (one budget for both, so trying codes through either spends the same allowance) |
 | `adminLogin` | 20 / 15 min | client address | `POST /api/admin/auth/login` |
 | `adminAccount` | 10 / 15 min | email | `POST /api/admin/auth/login` (with `adminLogin`). Administrator accounts have their own budget: customer traffic cannot lock them out |
 | `adminMfa` | 10 / 15 min | client address (sign-in step only) **and** administrator | `POST /api/admin/auth/mfa` (address, plus the administrator once the challenge is claimed); `POST /api/admin/me/mfa/enable`, `/mfa/disable`, `/mfa/recovery-codes` (administrator) |

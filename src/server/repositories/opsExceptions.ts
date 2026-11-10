@@ -40,7 +40,7 @@ export async function raiseException(db: Db, d: ExceptionDraft): Promise<boolean
   if (await db.opsException.findUnique({ where: { dedupeKey: d.dedupeKey }, select: { id: true } })) return false;
   try {
     await db.opsException.create({
-      data: { type: d.type, severity: d.severity, summary: d.summary.slice(0, 300), orderId: d.orderId ?? null, paymentId: d.paymentId ?? null, detail: safeMetadata(d.detail) as never, dedupeKey: d.dedupeKey },
+      data: { type: d.type, severity: d.severity, summary: d.summary.slice(0, 900), orderId: d.orderId ?? null, paymentId: d.paymentId ?? null, detail: safeMetadata(d.detail) as never, dedupeKey: d.dedupeKey },
       select: { id: true },
     });
     return true;

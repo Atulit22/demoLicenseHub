@@ -1,0 +1,76 @@
+# LicenseHub: launch roadmap (single source of truth)
+
+Verified on 2026-11-10 against the working tree (including the uncommitted changes). Where this file disagrees with an older document, this file
+and the code win. Older planning documents are kept as history and carry a "superseded" banner.
+
+## 1. Verified state
+
+| Check | Result | Notes |
+|---|---|---|
+| `npm run typecheck` | pass | |
+| `npm run lint` | pass | |
+| `npm run catalogue:test` (unit) | 393 / 393 | |
+| `npm run test:integration` | 579 / 579, 0 failed, 0 skipped, exited on its own | 40 files, each on its own throw-away embedded PostgreSQL |
+| Migration drift | none | All 26 migrations applied to an empty database, then `prisma migrate diff` against `prisma/schema.prisma`: empty |
+| `npm run build` | pass | no `DATABASE_URL` needed |
+| `npm run e2e:checkout` | 124 / 124 | Edge, `next dev --webpack`, throw-away database, fake provider |
+| `npm run e2e:features` | 29 / 29 | same environment |
+| `npm audit --omit=dev` | 0 vulnerabilities | |
+
+**What these results do not show:** a real Stripe account, real email delivery, the production build serving the journey (the fake provider is refused
+in production by design), administrator two-step sign-in in a browser, accessibility, desktop browsers other than Edge, or load beyond the small races in
+the integration tests. CI has never been seen running these results (`.github/workflows/ci.yml` exists; there is no browser job).
+
+Corrections to earlier audit documents: the Windows test-teardown hang is already worked around in `src/server/testing/testdb.ts` (`io_method=sync`); SMTP
+delivery (`src/server/mail/smtp.ts`) and a Stripe adapter (`src/server/commerce/providers/stripe.ts`) exist in code; coupons, support tickets, refund
+requests, invoices, sales reports and licence reports exist. All remain unproven against real services.
+
+## 2. Technical work (no business decision needed), in recommended order
+
+| # | Item | Why / tradeoff | Size |
+|---|---|---|---|
+| T1 | **Commit the pending work in reviewed groups, then see CI go green on a remote.** | About 57 modified and 25 new files exist only in the working tree. Nothing protects them. | S |
+| T2 | **Least-privilege database role** (SQL script plus a documented migration role vs runtime role split). | Today the audit log is append-only by trigger only; a superuser or the table owner can still `TRUNCATE` or `ALTER` it. Runtime role gets `SELECT/INSERT/UPDATE/DELETE` on the tables it needs, no `TRUNCATE`/`ALTER`, and no `DELETE` on `AdminAuditLog`. Tradeoff: migrations must run as a different role, so deployment changes. Verified by an integration test that connects as the runtime role. | M |
+| T3 | **Breached-password check** (`src/server/auth/policy.ts` notes it is not done). | k-anonymity lookup against a breach-password service sends a 5-character hash prefix to a third party, which needs your approval (privacy). It must fail open with a log line if the service is down, so sign-up never breaks. Alternative with no third party: a bundled list of the most common passwords (weaker, offline). | S |
+| T4 | **Content-Security-Policy.** | The store uses Cache Components and partial prerendering. A per-request nonce forces dynamic rendering on every page and weakens that static shell. Options: (a) nonce CSP, strongest, costs caching; (b) CSP without `unsafe-eval` and with hash or `strict-dynamic` allowances for Next's inline scripts; (c) report-only first. Recommended: ship (c) report-only on a staging host, read the reports, then enforce. Whether a nonce is compatible with this project's Next 16 setup is an assumption to test, not a finding. | M |
+| T5 | **Concurrent-buyer load test (K2).** | Smaller races already pass (`coupons`, `orders`, `licences`, `carts` integration files). K2 adds the 200 buyers / 50 keys case with independent invariant checks, per `CODEX_EXECUTION_ROADMAP.md`. Cheap to run, finds real problems; no business input. | M |
+| T6 | **Browser job in CI** (move the e2e runner used for this report into `scripts/`), plus accessibility and mobile checks beyond the 390 px overflow check. | Catches regressions the integration tests cannot. Edge or Chrome must be available on the CI image. | M |
+| T7 | **Data export and deletion for customers.** | Needed by most privacy regimes; what to retain (orders, invoices) is a legal decision, see B5. The mechanics can be built now. | M |
+| T8 | **Monitoring and alerting wiring** (error log alert, `/api/health` uptime check, job-heartbeat alert on `Admin > Jobs`). | Needs the host (B6) to wire, but the in-app parts can be prepared. | S |
+| T9 | **Staging environment parity check.** | Run the whole journey on a production build with Stripe test mode and real SMTP. Blocked by B1 and B2 for the real parts. | M |
+
+## 3. Business decisions and external access I need from you
+
+| # | Decision | Needed before |
+|---|---|---|
+| B1 | **Payment provider** and a Stripe (or other) test account, with written acceptance of reselling software licences. | any live payment |
+| B2 | **Email provider and sending domain** (SPF, DKIM, DMARC), SMTP credentials. | any real customer or admin email, including password reset and admin invitations |
+| B3 | **Seller identity:** legal name, address, registration and VAT numbers, support contact. Entered under Admin > Settings. | launch |
+| B4 | **Approved Terms of Sale, privacy notice, withdrawal and refund policy** from counsel. `src/lib/legal.ts` is still placeholder (`placeholder-terms-v0`). | launch |
+| B5 | **Tax advice:** countries, rates, B2C/B2B, invoice and credit-note rules; then `TAX_RULES_JSON` and a tax class on each variant. Data-retention rules for T7. | launch |
+| B6 | **Hosting and operations:** host, scheduler for `/api/internal/jobs/*`, proxy count (`TRUSTED_PROXY_HOPS`), secret storage, backup owner, `ENCRYPTION_KEY` custody. | staging, launch |
+| B7 | **Supplier and publisher authorisations**, supplier SKUs, costs, selling prices, real licence stock, authorised images. All 54 products are reference-only today. | launch |
+| B8 | **Refund policy for keys already revealed** (`REFUND_REVEALED_KEYS`: deny or allow). | launch |
+| B9 | **Fraud limits** (`FRAUD_FIRST_ORDER_CAP_CENTS`, `FRAUD_DAILY_SPEND_CAP_CENTS`) and rate-limit tuning, if wanted. | launch (optional) |
+| B10 | **Launch scope:** the older roadmaps disagree on guest checkout and discounts. Discounts now exist; guest checkout does not. | planning |
+| B11 | **Approval to send a breached-password lookup to a third party** (T3 option) or to use the offline list. | T3 |
+
+## 4. Launch blockers (all must be true before `COMMERCE_ENABLED=true` in production)
+
+1. B1 to B9 settled and entered; Admin > Configuration "Before real orders are taken" shows no missing line.
+2. A Stripe test-mode order with a signed webhook, a refund, and a webhook replay, run on staging (T9).
+3. Real email delivery confirmed for verification, reset, invitation and order emails.
+4. T2 (database role), T1 (committed and CI green) and the backup and restore drill from `docs/OPERATIONS.md`, including revealing a key from a restored backup with the production `ENCRYPTION_KEY`.
+5. T5 passed; T4 at least in report-only mode.
+6. Administrator two-step sign-in checked once against the real production build.
+7. Owner sign-off using `docs/PRODUCTION-COMMERCE-CHECKLIST.md`.
+
+## 5. Document status
+
+| Document | Status |
+|---|---|
+| `docs/LAUNCH-ROADMAP.md` (this file) | current |
+| `docs/PRODUCTION-COMMERCE-CHECKLIST.md`, `docs/LAUNCH-READINESS.md`, `docs/OPERATIONS.md`, `docs/PAYMENTS-STRIPE.md`, `docs/JOBS.md`, `docs/CHECKOUT.md`, `docs/REFUNDS.md`, `e2e/README.md` | current, maintained with the code |
+| `COMPLETION_GAP_ANALYSIS.md`, `CODEX_HANDOFF.md`, `CODEX_EXECUTION_ROADMAP.md`, `REGRESSION_RISK_REGISTER.md`, `BUSINESS_DECISIONS_REQUIRED.md` | 2026-11-07 audit set: superseded by this file; the risk register and the K2 plan remain useful reading |
+| `docs/PRODUCTION-GATE.md`, `docs/PAYMENT-PROVIDER-DECISION.md`, `docs/EMAIL-PROVIDER-REQUIREMENTS.md` | partly stale (say checkout, refunds or SMTP do not exist); the "who must decide" content still applies |
+| `roadmap.md`, `docs/launch-plan/*`, `docs/final-audit/*` | history; do not read their status tables as current |

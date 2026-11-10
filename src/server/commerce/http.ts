@@ -38,6 +38,11 @@ export function jsonError(status: number, code: string, message?: string, detail
   return Response.json({ error: { code, ...(message ? { message } : {}), ...(details ? { details } : {}) } }, { status, headers: { "Cache-Control": "no-store" } });
 }
 
+/** The 429 every limiter answers with, so a handler that spends a budget itself (the coupon budget on order creation) answers the same way. */
+export function rateLimitedResponse(retryAfterSec: number): Response {
+  return Response.json({ error: { code: "rate_limited", message: "Too many attempts. Please wait and try again." } }, { status: 429, headers: { "Cache-Control": "no-store", "Retry-After": String(retryAfterSec) } });
+}
+
 /** A PDF download: private, never cached, never sniffed. */
 export function pdfResponse(bytes: Uint8Array, filename: string): Response {
   return new Response(bytes as unknown as BodyInit, { status: 200, headers: { "Content-Type": "application/pdf", "Content-Disposition": `attachment; filename="${filename.replace(/[^A-Za-z0-9._-]/g, "_")}"`, "Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff" } });
@@ -204,7 +209,7 @@ export function route<T = undefined>(spec: RouteSpec<T>, deps: Partial<ApiDeps> 
         const identity = rule.by === "input" ? `input:${rule.key(input)}` : rule.by === "session" && session ? `${session.kind}:${session.id}` : clientAddress(request, d.env);
         const decision = await consume(await d.db(), rule.name, identity, d.now(), d.env);
         if (!decision.allowed) {
-          return Response.json({ error: { code: "rate_limited", message: "Too many attempts. Please wait and try again." } }, { status: 429, headers: { "Cache-Control": "no-store", "Retry-After": String(decision.retryAfterSec) } });
+          return rateLimitedResponse(decision.retryAfterSec);
         }
       }
       const response = await spec.run({ request, config, email: d.email, session, input, db: await d.db(), now: d.now(), params: ctx?.params ? flattenParams(await ctx.params) : {} });

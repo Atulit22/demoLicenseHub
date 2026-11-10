@@ -17,11 +17,19 @@ const CHECKS: Record<string, string> = {
   "a key held for an order that ended unpaid": `
     SELECT l.id FROM "LicenceInventory" l JOIN "OrderItem" i ON i.id = l."reservedForOrderItemId" JOIN "Order" o ON o.id = i."orderId"
     WHERE l.status = 'reserved' AND o.status IN ('failed','cancelled','refunded')`,
-  // every unit of a fulfilled line is either a live licence or one that was deliberately withdrawn (revokedAt: refund or replacement)
+  // every unit of a fulfilled line is either a live licence or one that was deliberately withdrawn (revokedAt: refund or invalidation). A key
+  // that was REPLACED (a LicenceReport with status 'replaced') is history, not a unit: its replacement is the unit, so it is not counted.
   "a fulfilled order line whose live plus withdrawn licences are not its quantity": `
     SELECT i.id FROM "OrderItem" i JOIN "Order" o ON o.id = i."orderId"
     WHERE o."fulfilmentStatus" = 'fulfilled'
-      AND (SELECT COUNT(*) FROM "LicenceAssignment" a WHERE a."orderItemId" = i.id) <> i.quantity`,
+      AND (SELECT COUNT(*) FROM "LicenceAssignment" a WHERE a."orderItemId" = i.id AND NOT EXISTS (SELECT 1 FROM "LicenceReport" r WHERE r."assignmentId" = a.id AND r.status = 'replaced')) <> i.quantity`,
+  // (the replacement may itself be reported and withdrawn later, so only what can never change afterwards is checked)
+  "a replaced report whose old key is not withdrawn and invalid, or whose replacement is missing, on another line, or the same key": `
+    SELECT r.id FROM "LicenceReport" r
+      JOIN "LicenceAssignment" old ON old.id = r."assignmentId" JOIN "LicenceInventory" oi ON oi.id = old."inventoryId"
+      LEFT JOIN "LicenceAssignment" nw ON nw.id = r."replacementAssignmentId"
+    WHERE r.status = 'replaced'
+      AND (old."revokedAt" IS NULL OR oi.status <> 'invalid' OR nw.id IS NULL OR nw."orderItemId" <> old."orderItemId" OR nw."inventoryId" = old."inventoryId")`,
   "a withdrawn assignment whose key is still sold (assigned or delivered)": `
     SELECT a.id FROM "LicenceAssignment" a JOIN "LicenceInventory" l ON l.id = a."inventoryId" WHERE a."revokedAt" IS NOT NULL AND l.status IN ('assigned','delivered')`,
   "a refunded or partially refunded payment whose succeeded refunds do not add up": `

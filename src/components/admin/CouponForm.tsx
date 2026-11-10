@@ -120,7 +120,7 @@ export function CouponForm({ mode, initial, used, publishers, categories, readOn
         <TextInput label="Uses per customer" name="maxPerCustomer" type="number" min={1} defaultValue={initial?.maxPerCustomer ?? ""} hint="Optional." disabled={dis} />
       </div>
       <div className="flex flex-wrap gap-6">
-        <Check label="First order only" name="firstOrderOnly" defaultChecked={initial?.firstOrderOnly ?? false} hint="Only customers who have never paid for an order." disabled={dis} />
+        <Check label="First order only" name="firstOrderOnly" defaultChecked={initial?.firstOrderOnly ?? false} hint="Only customers who have never paid for an order, and only one open order at a time may hold a first-order code (any of them)." disabled={dis} />
         <Check label="Active" name="active" defaultChecked={initial?.active ?? true} hint="Inactive codes are refused at checkout." disabled={dis} />
       </div>
       {!readOnly && (

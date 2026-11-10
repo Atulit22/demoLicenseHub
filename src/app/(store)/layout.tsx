@@ -9,6 +9,12 @@ import { SiteHeader, SiteHeaderFallback } from "@/components/layout/SiteHeader";
 import { CompareNotice } from "@/components/compare/CompareCount";
 import { CompareProvider } from "@/components/compare/CompareProvider";
 import { WishlistProvider } from "@/components/wishlist/WishlistProvider";
+import { getSellerDetails } from "@/lib/seller";
+
+/** The footer with the seller's details from Admin > Settings (streamed; the shell renders without them). */
+async function StoreFooter() {
+  return <SiteFooter seller={await getSellerDetails()} />;
+}
 
 // The storefront: customer providers and the public header and footer. Every customer-facing page lives in this
 // route group (the group name is not part of any URL).
@@ -30,7 +36,9 @@ export default function StoreLayout({ children }: { children: ReactNode }) {
               <SiteHeader />
             </Suspense>
             <main id="main" className="flex-1">{children}</main>
-            <SiteFooter />
+            <Suspense fallback={<SiteFooter />}>
+              <StoreFooter />
+            </Suspense>
             <BasketDrawer />
             <CompareNotice />
             </div>

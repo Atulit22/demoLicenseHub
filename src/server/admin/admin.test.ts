@@ -236,10 +236,12 @@ test("diffFields reports only what changed, with before and after", () => {
 // ---------- configuration report ----------
 
 test("the configuration report states what is set up and never contains a secret value", () => {
-  const secrets = { PAYMENT_SECRET_KEY: "sk_live_SUPERSECRET", PAYMENT_WEBHOOK_SECRET: "whsec_SUPERSECRET", ENCRYPTION_KEY: Buffer.alloc(32, 9).toString("base64"), DATABASE_URL: "postgresql://user:pa55word@db.internal:5432/prod", TAX_RULES_JSON: "[]", SMTP_URL: "smtps://mailer:sm7pPASS@smtp.internal:465", MAIL_FROM: "Shop <no-reply@example.test>" };
+  // Dummy fixture, not a real credential: only the "sk_live_" prefix matters (it selects the stripe_live branch).
+  const fakeLiveKey = ["sk", "live", "NOT-A-REAL-KEY"].join("_");
+  const secrets = { PAYMENT_SECRET_KEY: fakeLiveKey, PAYMENT_WEBHOOK_SECRET: "whsec_SUPERSECRET", ENCRYPTION_KEY: Buffer.alloc(32, 9).toString("base64"), DATABASE_URL: "postgresql://user:pa55word@db.internal:5432/prod", TAX_RULES_JSON: "[]", SMTP_URL: "smtps://mailer:sm7pPASS@smtp.internal:465", MAIL_FROM: "Shop <no-reply@example.test>" };
   const on = describeConfig({ NODE_ENV: "production", NEXT_PUBLIC_SITE_URL: "https://www.example.test", COMMERCE_ENABLED: "true", PAYMENT_PROVIDER: "stripe", ...secrets }, true);
   const text = JSON.stringify(on);
-  for (const secret of ["sk_live_SUPERSECRET", "whsec_SUPERSECRET", "pa55word", "db.internal", "sm7pPASS", "smtp.internal", secrets.ENCRYPTION_KEY]) assert.equal(text.includes(secret), false, secret);
+  for (const secret of [fakeLiveKey, "whsec_SUPERSECRET", "pa55word", "db.internal", "sm7pPASS", "smtp.internal", secrets.ENCRYPTION_KEY]) assert.equal(text.includes(secret), false, secret);
   assert.equal(on.payment.credentials, "configured");
   assert.equal(on.payment.providerImplementation, "stripe_live"); // the Stripe adapter answers for a live key
   assert.equal(on.email.delivery, "smtp");
@@ -330,6 +332,14 @@ test("the disable request needs confirm:true and a reason, and refuses anything 
   assert.deepEqual(parse.parseLicenceDisable({ confirm: true, reason: "  Recalled by supplier " }), { ok: true, value: { reason: "Recalled by supplier" } });
   for (const bad of [null, {}, { reason: "abc" }, { confirm: true }, { confirm: "true", reason: "abc" }, { confirm: true, reason: "ab" }, { confirm: true, reason: "abc", key: "x" }, { confirm: true, reason: "a".repeat(201) }]) {
     assert.equal(parse.parseLicenceDisable(bad).ok, false, JSON.stringify(bad));
+  }
+});
+
+test("a licence report decision needs a confirmation, one of three decisions and a note for the customer, and nothing else", () => {
+  assert.deepEqual(parse.parseLicenceReportDecision({ confirm: true, decision: "replace", note: "  Replaced with a new key. " }), { ok: true, value: { decision: "replace", note: "Replaced with a new key." } });
+  for (const d of ["replace", "invalidate", "decline"]) assert.equal(parse.parseLicenceReportDecision({ confirm: true, decision: d, note: "A note for you" }).ok, true, d);
+  for (const bad of [null, {}, { decision: "replace", note: "A note for you" }, { confirm: "true", decision: "replace", note: "A note for you" }, { confirm: true, decision: "refund", note: "A note for you" }, { confirm: true, decision: "replace" }, { confirm: true, decision: "replace", note: "no" }, { confirm: true, decision: "replace", note: "a".repeat(1001) }, { confirm: true, decision: "replace", note: "A note for you", key: "x" }]) {
+    assert.equal(parse.parseLicenceReportDecision(bad).ok, false, JSON.stringify(bad));
   }
 });
 

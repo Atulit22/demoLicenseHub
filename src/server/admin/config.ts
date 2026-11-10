@@ -27,6 +27,12 @@ export interface ConfigReport {
   email: { delivery: "smtp" | "not_connected" | "development_outbox" };
   encryption: { licenceKeyEncryption: SettingState };
   sessions: { secureCookies: boolean };
+  /**
+   * Whether anyone is emailed about provider refunds/disputes LicenseHub cannot reconcile (OPS_ALERT_EMAIL). Without it the case is still
+   * recorded, the payment is still held and the Exceptions page still shows it, but nothing is sent. "Configured" says nothing about delivery:
+   * mail delivery itself is `email.delivery`, and each case shows the state of its own message.
+   */
+  operatorAlerts: { recipients: SettingState; count: number };
 }
 
 type Env = Record<string, string | undefined>;
@@ -60,5 +66,6 @@ export function describeConfig(env: Env, databaseReachable: boolean | null): Con
     email: { delivery: smtpConfig(env) ? "smtp" : env.NODE_ENV === "development" ? "development_outbox" : "not_connected" },
     encryption: { licenceKeyEncryption: rawKey ? (c.encryptionKey ? "configured" : "invalid") : "not_configured" },
     sessions: { secureCookies: c.secureCookies },
+    operatorAlerts: { recipients: c.opsAlertEmailsInvalid ? "invalid" : state(c.opsAlertEmails.length > 0), count: c.opsAlertEmails.length },
   };
 }

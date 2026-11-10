@@ -8,7 +8,8 @@ load-balancer health check and an external uptime monitor at it. It never reveal
 ## Scheduled jobs
 
 See `docs/JOBS.md`. In production schedule, with `Authorization: Bearer $JOBS_SECRET`:
-`send-emails` every minute, `settle-stale-payments` every 5 minutes, and the remaining maintenance jobs as listed there.
+`sendEmails` every minute, `releaseExpiredReservations` every minute and `settleStalePayments` every 5 minutes (names are case-sensitive; the
+list in `docs/JOBS.md` is the registry in `src/server/jobs/index.ts`).
 Admin > Jobs shows the last run of each and the email queue (including dead letters).
 
 ## Backups
@@ -35,7 +36,12 @@ Recommended:
 ## Recovery
 
 - **Application crash / redeploy**: nothing is lost; payments arrive by webhook and are retried by the provider; idempotency makes retries safe.
-- **Missed webhook**: the `settle-stale-payments` job asks the provider about payments left pending and settles them.
+- **Missed webhook**: the `settleStalePayments` job asks the provider about payments left pending and settles them.
+- **Payment with no provider reference** (exceptions `payment_reference_missing`, `payment_reference_unsaved`, `payment_unmatched`, `payment_start_unknown`): not recovered automatically unless a signed provider event arrives. Follow `docs/PAYMENTS-STRIPE.md`, "A payment with no provider reference".
+- **A refund or dispute made outside LicenseHub** (Stripe Dashboard, another integration, a customer's bank): detected and put in front of you as a *provider case*
+  (Admin > Exceptions, exceptions `provider_refund_external`, `provider_refund_unresolved`, `provider_dispute_open`, `provider_dispute_unresolved`), and refunds
+  for that payment are held. Nothing else is changed automatically. Follow `docs/PAYMENTS-STRIPE.md`, "Refunds and disputes made outside LicenseHub". Set
+  `OPS_ALERT_EMAIL`, otherwise nobody is emailed. If Stripe cannot be read, `provider_activity_lookup_failed` is raised and Stripe retries.
 - **Paid but not fulfilled** (stock ran out): the order shows "fulfilment failed" in Admin > Orders and Admin > Exceptions; import keys, then use
   "Retry fulfilment" on the order.
 - **Restore from backup**: stop the app, restore, run `npm run db:migrate`, start the app, then compare recent payments in the provider dashboard

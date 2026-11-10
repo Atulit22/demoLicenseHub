@@ -97,6 +97,8 @@ taken from a valid `x-request-id` header or generated):
 | `GET /api/admin/customers`, `GET …/[id]` | `customers:read` |
 | `PATCH /api/admin/customers/[id]` (suspend / reinstate) | `customers:manage` |
 | `GET /api/admin/orders[/id]` · `/payments` · `/licences` · `/licence-assignments` | `orders:read` · `payments:read` · `licences:read` |
+| `GET /api/admin/provider-cases` (refunds and disputes at the provider that LicenseHub did not make; `docs/PAYMENTS-STRIPE.md`) | `payments:read` |
+| `POST /api/admin/provider-cases/<id>/release` (resolve a case and end its refund hold; confirm + reason, audited) | `refunds:process` |
 | `GET /api/admin/admin-users`, `PATCH …/[id]` | `admins:read` / `admins:manage` |
 | `GET /api/admin/configuration` | `settings:read` |
 | `GET /api/admin/audit` | `audit:read` |

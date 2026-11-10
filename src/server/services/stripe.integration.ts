@@ -19,6 +19,8 @@ const ENV = { ...ENABLED_ENV, PAYMENT_PROVIDER: "stripe", PAYMENT_SECRET_KEY: "s
 let t: TestDatabase;
 const realFetch = globalThis.fetch;
 let stripeCalls: { url: string; body: string | undefined; headers: Record<string, string> }[] = [];
+/** What the stubbed POST /v1/checkout/sessions/{id}/expire answers (per test). */
+let expireAnswer: () => Response = () => Response.json({ status: "expired" });
 before(async () => {
   t = await startTestDatabase();
   setLogSink(() => undefined);
@@ -30,6 +32,7 @@ beforeEach(async () => {
   await t.reset();
   await t.db.adminUser.create({ data: { id: "test-admin", email: "root@example.test", name: "Test Root", role: "super_admin", status: "active", passwordHash: "x" } });
   stripeCalls = [];
+  expireAnswer = () => Response.json({ status: "expired" });
   globalThis.fetch = (async (url: string | URL, init?: RequestInit) => {
     const u = String(url);
     if (!u.startsWith("https://api.stripe.com/")) return realFetch(url, init);
@@ -38,6 +41,7 @@ beforeEach(async () => {
       const key = (init.headers as Record<string, string>)["Idempotency-Key"];
       return Response.json({ id: `cs_test_${key}`, url: `https://checkout.stripe.com/c/pay/cs_test_${key}` });
     }
+    if (u.endsWith("/expire") && init?.method === "POST") return expireAnswer();
     return Response.json({ error: { code: "resource_missing" } }, { status: 404 });
   }) as typeof fetch;
 });
@@ -123,4 +127,37 @@ test("an amount that does not match the payment is rejected and changes nothing"
   const res = await webhook({ id: "evt_bad", type: "checkout.session.completed", data: { object: session(cs, { amount_total: 1 }) } });
   assert.equal(res.status, 422);
   assert.equal((await t.db.order.findUniqueOrThrow({ where: { id: order.id } })).paymentStatus, "pending");
+});
+
+// Leaving the Stripe page (cancel_url -> restore-basket) must not leave that page payable: the customer gets their basket back and may
+// order again, so a still-open session for the first order could otherwise be paid too (two charges, two sets of keys).
+test("leaving the payment page closes the Stripe session; its expiry event then fails the order and returns the key", async () => {
+  const { order } = await checkout();
+  const cs = (await t.db.payment.findFirstOrThrow()).providerPaymentId!;
+  const as = `customer:${(await t.db.customer.findFirstOrThrow()).id}`;
+  const res = await shop().orderRestoreBasket(req("POST", `/api/orders/${order.id}/restore-basket`, { as, body: {} }), { params: Promise.resolve({ id: order.id }) });
+  assert.equal(res.status, 200, JSON.stringify(await json(res)));
+  assert.equal((await json(res)).checkoutClosed, "expired");
+  const expire = stripeCalls.filter((c) => c.url.endsWith(`/checkout/sessions/${encodeURIComponent(cs)}/expire`));
+  assert.equal(expire.length, 1, "Stripe was asked to expire exactly this session");
+  // The order is not cancelled locally (a payment is in flight); Stripe's own expiry event settles it through the webhook path.
+  assert.equal((await t.db.order.findUniqueOrThrow({ where: { id: order.id } })).status, "payment_pending");
+  assert.equal((await webhook({ id: "evt_exp_restore", type: "checkout.session.expired", data: { object: session(cs, { status: "expired", payment_status: "unpaid" }) } })).status, 200);
+  const row = await t.db.order.findUniqueOrThrow({ where: { id: order.id } });
+  assert.deepEqual([row.status, row.paymentStatus], ["failed", "failed"]);
+  assert.equal(await t.db.licenceInventory.count({ where: { status: "available" } }), 1, "the key is back in stock at once, not after the hold");
+  assert.deepEqual(await inventoryViolations(t), []);
+});
+
+test("restore-basket still answers when the session is already closed or Stripe cannot be reached", async () => {
+  const { order } = await checkout();
+  const as = `customer:${(await t.db.customer.findFirstOrThrow()).id}`;
+  const restore = () => shop().orderRestoreBasket(req("POST", `/api/orders/${order.id}/restore-basket`, { as, body: {} }), { params: Promise.resolve({ id: order.id }) });
+  expireAnswer = () => Response.json({ error: { code: "checkout_session_not_open" } }, { status: 400 });
+  assert.equal((await json(await restore())).checkoutClosed, "not_open");
+  expireAnswer = () => Response.json({}, { status: 503 });
+  const res = await restore();
+  assert.equal(res.status, 200, "a provider outage never blocks the customer getting their basket back");
+  assert.equal((await json(res)).checkoutClosed, "failed");
+  assert.equal((await t.db.payment.findFirstOrThrow()).status, "pending", "nothing local changed: the session still runs out on its own");
 });

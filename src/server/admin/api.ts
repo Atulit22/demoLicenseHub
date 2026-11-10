@@ -32,6 +32,8 @@ import * as com from "../repositories/adminCommerce";
 import { resolveByAdmin as resolveExceptionByAdmin } from "../repositories/opsExceptions";
 import { cancelOrder } from "../repositories/orderCancellation";
 import { executeRefund, requestRefund, type RefundFailure, type RefundRow } from "../repositories/refunds";
+import { releaseProviderCase } from "../repositories/providerCases";
+import { decideLicenceReport, type DecideRefusal } from "../repositories/licenceReports";
 import { resolvePaymentProvider } from "../commerce/providers";
 import { AdminRuleError } from "./rules";
 import * as sup from "../repositories/adminSupply";
@@ -144,6 +146,19 @@ export function buildAdminApi(deps: Partial<ApiDeps> = {}) {
     supportReplyPost: mutate("POST", "support:manage", parseStaffReply, (c, actor, id) => support.staffReply(c.db, actor, { ticketId: id!, ...c.input, siteUrl: c.config.siteUrl, now: c.now }), 201),
     supportTicketPatch: mutate("PATCH", "support:manage", parseTicketStatus, (c, actor, id) => support.setTicketStatus(c.db, actor, { ticketId: id!, status: c.input.status, now: c.now })),
     /**
+     * POST /api/admin/support/<ticket id>/licence-decision { confirm, decision: replace | invalidate | decline, note } (licences:manage and
+     * support:manage). Decides a customer's report that a key does not work: see repositories/licenceReports.ts for what each decision does to
+     * the key, the inventory and the order line. One transaction under the order lock; audited; the customer is told on the ticket and by email.
+     */
+    licenceReportDecisionPost: mutate("POST", "licences:manage", parse.parseLicenceReportDecision, async (c, actor, id) => {
+      requirePermission(c.session, "support:manage");
+      const report = await c.db.licenceReport.findUnique({ where: { ticketId: id! }, select: { id: true } });
+      if (!report) throw new AdminRuleError("not_found", "This ticket has no licence report.");
+      const out = await decideLicenceReport(c.db, actor, { reportId: report.id, decision: c.input.decision, note: c.input.note, siteUrl: c.config.siteUrl, now: c.now });
+      if (!out.ok) throw new AdminRuleError(out.code === "not_found" ? "not_found" : "conflict", LICENCE_REPORT_REFUSAL[out.code]);
+      return { id: report.id, status: out.status, replacementAssignmentId: out.replacementAssignmentId };
+    }),
+    /**
      * POST /api/admin/support/<id>/refund-decision { decision, note, amountCents?, revealedAcknowledged? }. Decline: support:manage.
      * Approve: refunds:process as well, and the refund goes through the SAME ledger as a refund from the order page (refundable amount,
      * line total, revealed-key policy), with an idempotency key derived from the request, so a repeated click cannot refund twice.
@@ -176,7 +191,7 @@ export function buildAdminApi(deps: Partial<ApiDeps> = {}) {
           const provider = resolvePaymentProvider(c.config.paymentProvider, { env: env(), webhookSecret: c.config.paymentWebhookSecret });
           // A repeated approval reuses the same refund (same ledger id, same provider idempotency key), so retrying can never pay twice.
           const sent = await executeRefund(c.db, asked.refund.id, provider, actor, c.now);
-          if (!sent.ok) return jsonError(409, "conflict", sent.code === "exceeds_refundable" ? "The payment no longer has room for this refund." : "This refund can no longer be sent: the payment is not in a refundable state.");
+          if (!sent.ok) return jsonError(409, sent.code === "payment_on_hold" ? "payment_on_hold" : "conflict", executeRefusalText(sent.code));
           // Approve ONLY once the provider has accepted the refund. Anything else leaves the request pending, tells the customer nothing,
           // and keeps the failed refund in the ledger with its reason, to be retried by approving again.
           // "processing" without a provider reference is another request's call still in flight (it may yet fail): not accepted yet.
@@ -334,6 +349,8 @@ export function buildAdminApi(deps: Partial<ApiDeps> = {}) {
         if (!asked.ok) return refundRefusal(asked.code, asked.refundableCents);
         const provider = resolvePaymentProvider(c.config.paymentProvider, { env: env(), webhookSecret: c.config.paymentWebhookSecret });
         const sent = await executeRefund(c.db, asked.refund.id, provider, actor, c.now);
+        // A hold that appeared between the request and the send: the refund stays "requested" (nothing reached the provider) and the caller is told.
+        if (!sent.ok && sent.code === "payment_on_hold") return jsonError(409, "payment_on_hold", `${REFUND_REFUSAL.payment_on_hold.text} The refund was recorded as "requested" (${asked.refund.id}) and was not sent; once the hold is released, send it with Retry.`);
         const refund = sent.ok ? sent.refund : asked.refund;
         return body(c, refundView(refund), {}, asked.created ? 201 : 200, rid);
       },
@@ -344,7 +361,15 @@ export function buildAdminApi(deps: Partial<ApiDeps> = {}) {
       const out = await executeRefund(c.db, id!, provider, actor, c.now);
       if (out.ok) return refundView(out.refund);
       if (out.code === "refund_not_found") throw new AdminRuleError("not_found", "Refund was not found.");
-      throw new AdminRuleError("conflict", out.code === "exceeds_refundable" ? "The payment no longer has room for this refund." : "This refund can no longer be sent: the payment is not in a refundable state.");
+      throw new AdminRuleError("conflict", executeRefusalText(out.code));
+    }),
+    // Refunds and disputes at the provider that LicenseHub did not make (docs/PAYMENTS-STRIPE.md, "Refunds and disputes made outside LicenseHub").
+    // Listing needs payments:read. Releasing a hold changes no order, licence or refund record: it needs refunds:process, a confirm and a reason, and is audited.
+    providerCases: list("payments:read", q.providerCases),
+    providerCaseReleasePost: mutate("POST", "refunds:process", parse.parseConfirmedReason, async (c, actor, id) => {
+      const out = await releaseProviderCase(c.db, actor, id!, c.input.reason, c.now);
+      if (!out.ok) throw new AdminRuleError("not_found", "Case was not found.");
+      return { id, status: "resolved", already: out.already, paymentId: out.case.paymentId, holdReleased: out.case.holdsPayment };
     }),
     payments: list("payments:read", q.payments),
     licences: list("licences:read", q.licences),
@@ -393,6 +418,16 @@ export function buildAdminApi(deps: Partial<ApiDeps> = {}) {
 }
 
 const REFUND_KEY_RE = /^[A-Za-z0-9_-]{8,128}$/;
+
+/** Why a decision on a licence report was refused, in words for the administrator. Nothing was changed in any of these cases. */
+const LICENCE_REPORT_REFUSAL: Record<DecideRefusal, string> = {
+  not_found: "This ticket has no licence report.",
+  already_decided: "This report was already decided (or withdrawn by the customer). Reload the ticket.",
+  key_not_live: "The reported key is no longer a live key on this order (it was already withdrawn or replaced). Only a decline can still be recorded.",
+  order_not_active: "The order was refunded, cancelled or failed, so no key is held on it any more. Only a decline can still be recorded.",
+  no_replacement_stock: "There is no available key of this product to replace it with, so nothing was changed and the reported key stays as it was. Restock and decide again, or choose \"invalidate\" to withdraw the key without a replacement (then refund the customer from the refund request if they ask).",
+  payment_on_hold: "This order's payment has an open refund or dispute case at the payment provider, so a replacement key is not issued until that case is released (Exceptions > Provider cases). Decline, or invalidate without replacement, is still possible.",
+};
 
 // ---------- support bodies ----------
 
@@ -444,7 +479,14 @@ const REFUND_REFUSAL: Record<RefundFailure, { status: number; text: string }> = 
   exceeds_line_total: { status: 409, text: "The amount is more than what remains refundable on that item." },
   licence_revealed: { status: 409, text: "The customer has already been shown a licence key covered by this refund. Refunding a revealed key needs the client's policy decision, which has not been enabled." },
   revealed_ack_required: { status: 409, text: "A licence key covered by this refund has already been shown to the customer. Tick the acknowledgement to refund it." },
+  payment_on_hold: { status: 409, text: "Refunds on this payment are on hold: the payment provider reports a refund or dispute that LicenseHub has not reconciled. Review it under Exceptions > Provider cases, check the payment at the provider, and release the hold there once the ledger and the provider agree. Nothing was sent to the provider." },
 };
+
+/** Why an existing refund could not be (re)sent, in words for the administrator. */
+function executeRefusalText(code: "refund_not_found" | "refund_not_executable" | "exceeds_refundable" | "payment_on_hold"): string {
+  if (code === "payment_on_hold") return REFUND_REFUSAL.payment_on_hold.text;
+  return code === "exceeds_refundable" ? "The payment no longer has room for this refund." : "This refund can no longer be sent: the payment is not in a refundable state.";
+}
 
 /** What an administrator sees of a refund: no provider secrets exist here, and the provider reference is theirs to see. */
 function refundView(r: RefundRow) {

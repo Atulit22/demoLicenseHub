@@ -78,7 +78,7 @@ Before taking real orders, also configure (details in [docs/PAYMENTS-STRIPE.md](
 * **Payments**: `PAYMENT_PROVIDER=stripe`, `PAYMENT_SECRET_KEY` (`sk_test_…` first), `PAYMENT_WEBHOOK_SECRET` (`whsec_…` of the
   endpoint `https://<site>/api/payments/webhook/stripe`), `PAYMENT_HOLD_MINUTES` from 30 to 120 (enforced). The `fake` provider is refused in production.
 * **Email**: `SMTP_URL` and `MAIL_FROM`. Without both, nothing is delivered in production: outbox messages stay pending (never marked sent)
-  and Admin > Configuration says so. Schedule the `send-emails` job (`JOBS_SECRET`, [docs/JOBS.md](docs/JOBS.md)).
+  and Admin > Configuration says so. Schedule the `sendEmails` job (and the others listed there) (`JOBS_SECRET`, [docs/JOBS.md](docs/JOBS.md)).
 * **Tax**: `TAX_RULES_JSON` from your tax adviser. There is no built-in rate; an order for a country/tax class without a rule is refused.
 * **Secrets**: `ENCRYPTION_KEY` (back it up apart from the database), `JOBS_SECRET`, `TRUSTED_PROXY_HOPS` matching your proxies.
 * **Business details**: Admin > Business settings (legal name, address, VAT/registration numbers, support email). Invoices copy these

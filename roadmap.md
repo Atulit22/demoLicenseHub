@@ -1,3 +1,5 @@
+> **History, not current status.** Superseded by [docs/LAUNCH-ROADMAP.md](docs/LAUNCH-ROADMAP.md); this file's scope disagrees with the backlog and was not kept in step with the code.
+
 # LicenseHub — Full Product Roadmap
 
 > **Product:** LicenseHub — Software Licence Marketplace & Commerce Platform

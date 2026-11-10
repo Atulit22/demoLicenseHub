@@ -28,9 +28,24 @@ export interface CommerceConfig {
   fraudDailySpendCapCents: number | null;
   /** Refund of a licence key the customer was already shown. REFUND_REVEALED_KEYS=allow enables it (with an explicit acknowledgement); anything else, or unset, is "deny". A business decision: see docs/REFUNDS.md. */
   refundRevealedKeys: RevealedKeyPolicy;
+  /** Who is emailed when the payment provider reports a refund or dispute LicenseHub cannot reconcile. OPS_ALERT_EMAIL: up to 5 addresses, comma separated. Empty = nobody is emailed (the case and the refund hold still exist). */
+  opsAlertEmails: string[];
+  /** OPS_ALERT_EMAIL contained something that is not an email address (that entry is ignored). */
+  opsAlertEmailsInvalid: boolean;
 }
 
 type Env = Record<string, string | undefined>;
+
+const EMAIL_RE = /^[^\s@,;<>"]{1,64}@[^\s@,;<>"]{1,185}\.[^\s@,;<>"]{2,24}$/;
+export const MAX_OPS_ALERT_EMAILS = 5;
+
+/** OPS_ALERT_EMAIL -> the addresses to use (lower case, de-duplicated, at most MAX_OPS_ALERT_EMAILS) and whether any entry was refused. */
+export function parseOpsAlertEmails(raw: string | undefined): { emails: string[]; invalid: boolean } {
+  const parts = (raw ?? "").split(",").map((p) => p.trim().toLowerCase()).filter(Boolean);
+  const valid = parts.filter((p) => EMAIL_RE.test(p));
+  const good = [...new Set(valid)]; // a repeated address is harmless, not invalid
+  return { emails: good.slice(0, MAX_OPS_ALERT_EMAILS), invalid: valid.length !== parts.length || good.length > MAX_OPS_ALERT_EMAILS };
+}
 
 export const DEFAULT_PAYMENT_HOLD_MINUTES = 30;
 /**
@@ -39,6 +54,18 @@ export const DEFAULT_PAYMENT_HOLD_MINUTES = 30;
  */
 export const MIN_PAYMENT_HOLD_MINUTES = 30;
 export const MAX_PAYMENT_HOLD_MINUTES = 120;
+
+/**
+ * Stripe measures its 30-minute minimum for a Checkout Session's expires_at from the moment IT creates the session. A timestamp of exactly
+ * "now + 30 minutes" computed here a moment before the request (plus any clock skew) can land just under that minimum and be refused, which
+ * would make every checkout fail at the default hold. So the hosted page is asked to stay open this much longer than PAYMENT_HOLD_MINUTES.
+ */
+export const CHECKOUT_EXPIRY_MARGIN_S = 60;
+/**
+ * Starting a payment holds the keys for PAYMENT_HOLD_MINUTES plus this. It is larger than CHECKOUT_EXPIRY_MARGIN_S, so the key hold still
+ * outlives the checkout page (no payment can arrive after the keys went back to stock). Well inside settleStalePayments' grace period.
+ */
+export const PAYMENT_HOLD_MARGIN_MS = 3 * 60_000;
 
 const clean = (v: string | undefined) => (v && v.trim() ? v.trim() : null);
 
@@ -80,6 +107,7 @@ export function loadConfig(env: Env = process.env): CommerceConfig {
 
   const adminMfaRequired = env.ADMIN_MFA_REQUIRED === "true" ? true : env.ADMIN_MFA_REQUIRED === "false" ? false : env.NODE_ENV === "production";
 
+  const alerts = parseOpsAlertEmails(env.OPS_ALERT_EMAIL);
   const requested = env.COMMERCE_ENABLED === "true";
   const problems: string[] = [];
   if (requested) {
@@ -120,5 +148,7 @@ export function loadConfig(env: Env = process.env): CommerceConfig {
     fraudFirstOrderCapCents: firstCap.value,
     fraudDailySpendCapCents: dailyCap.value,
     refundRevealedKeys: parseRevealedKeyPolicy(env.REFUND_REVEALED_KEYS),
+    opsAlertEmails: alerts.emails,
+    opsAlertEmailsInvalid: alerts.invalid,
   };
 }

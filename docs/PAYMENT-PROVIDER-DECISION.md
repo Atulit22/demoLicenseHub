@@ -1,4 +1,11 @@
+> **Partly stale (checked 2026-11-10).** Statements below that checkout, refunds, a payment adapter or SMTP do not exist are out of date; current status is in [LAUNCH-ROADMAP.md](LAUNCH-ROADMAP.md). The "who must decide" content still applies.
+
 # Payment provider: requirements and decision paper
+
+> **Update 2026-11-10.** Since this paper was written a Stripe adapter was built (`providers/stripe.ts`, `docs/PAYMENTS-STRIPE.md`), so the
+> "PaymentProvider implementation: None" row in section 4 is out of date. The business gate is **unchanged**: no written acceptance from
+> Stripe of licence-key resale is on file, no test-mode run has been done, and no live keys may be used until both are. The rest of this
+> paper (candidates, questions to ask) still applies, including if Stripe declines.
 
 **Status: NO PROVIDER SELECTED. Nothing in this document is an instruction to integrate one.** The application has a
 provider-neutral boundary (`PaymentProvider`, `src/server/commerce/payment.ts`) and a development-only fake

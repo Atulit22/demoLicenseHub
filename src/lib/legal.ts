@@ -15,7 +15,15 @@ export const LEGAL = {
   // TODO(legal): replace with the approved withdrawal / digital-content wording for the markets sold into.
   withdrawalNotice: "[Placeholder: the right-of-withdrawal notice for digital licence keys has not been supplied yet.]",
   withdrawalLabel: "I acknowledge the withdrawal notice above.",
+  /**
+   * The full Terms of Sale shown on /terms (one paragraph per entry). Empty until the approved text is supplied: the page then says the
+   * terms have not been published instead of showing invented wording.
+   */
+  termsOfSale: [] as readonly string[],
 } as const;
+
+/** False while the texts above are still the placeholders (their versions say so). */
+export const legalTextsApproved = (): boolean => !LEGAL.termsVersion.startsWith("placeholder") && !LEGAL.withdrawalVersion.startsWith("placeholder") && LEGAL.termsOfSale.length > 0;
 
 export interface CheckoutConsent {
   termsVersion: string;

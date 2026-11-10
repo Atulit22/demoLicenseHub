@@ -30,6 +30,27 @@ async function Content() {
         <Notice tone={c.commerce.enabled ? "warning" : "info"} title={c.commerce.enabled ? "Commerce is on" : "Commerce is off"}>
           The commerce switch is a deployment setting (<code className="font-mono text-xs">COMMERCE_ENABLED</code>) and is read-only here on purpose. Turning ordering on is a release decision that needs a payment provider, tax rules and supplier agreements, so it is made in the environment and restarted, not from a button.
         </Notice>
+        <Panel title="Before real orders are taken" flush>
+          <p className="px-4 pt-3 text-xs text-fg-muted">
+            Every line says what is missing and where to set it. This list shows only whether something is present: it never supplies company details, legal wording, tax rates or credentials, and it does not switch ordering on or off.
+            {c.readiness.requiredReady ? " Every required item is ready." : ` ${c.readiness.requiredOpen} required item${c.readiness.requiredOpen === 1 ? " is" : "s are"} not ready.`}
+          </p>
+          <ul className="divide-y divide-line">
+            {c.readiness.items.map((x) => (
+              <li key={x.id} className="grid gap-1 px-4 py-3 sm:grid-cols-[220px_minmax(0,1fr)] sm:gap-4">
+                <div className="flex flex-wrap items-center gap-2">
+                  <Badge tone={x.state === "ready" ? "success" : x.state === "attention" ? "warning" : "danger"}>{x.state === "ready" ? "Ready" : x.state === "attention" ? "Check" : "Missing"}</Badge>
+                  <span className="text-[13px] font-medium">{x.label}</span>
+                  {!x.required && <span className="text-[11px] text-fg-muted">advice</span>}
+                </div>
+                <div className="text-[13px]">
+                  <p>{x.detail}</p>
+                  <p className="text-xs text-fg-muted">Set in: {x.where}</p>
+                </div>
+              </li>
+            ))}
+          </ul>
+        </Panel>
         <div className="grid gap-4 lg:grid-cols-2">
           <Panel title="Commerce">
             <KV
@@ -51,7 +72,7 @@ async function Content() {
                 { label: "Webhook secret", value: stateBadge(c.payment.webhookSecret) },
               ]}
             />
-            <p className="mt-3 text-xs text-fg-muted">No payment provider integration exists in this build, whatever the variables say.</p>
+            <p className="mt-3 text-xs text-fg-muted">The Stripe adapter is built in and is used when PAYMENT_PROVIDER=stripe with valid keys. It has been tested here only against a stubbed Stripe; a Stripe test-mode run is still required before live keys (docs/PAYMENTS-STRIPE.md).</p>
           </Panel>
           <Panel title="Platform">
             <KV
@@ -71,6 +92,7 @@ async function Content() {
                 { label: "Tax rules", value: stateBadge(c.tax.rules) },
                 { label: "Licence key encryption", value: stateBadge(c.encryption.licenceKeyEncryption) },
                 { label: "Email delivery", value: <Badge tone={c.email.delivery === "smtp" ? "success" : "neutral"}>{c.email.delivery === "smtp" ? "SMTP (real delivery)" : c.email.delivery === "development_outbox" ? "Development outbox only" : "Not connected"}</Badge> },
+                { label: "Operator alert emails", value: <>{stateBadge(c.operatorAlerts.recipients)}{c.operatorAlerts.count > 0 && <span className="ml-2 text-xs text-fg-muted">{c.operatorAlerts.count} recipient{c.operatorAlerts.count === 1 ? "" : "s"}</span>}</> },
               ]}
             />
           </Panel>

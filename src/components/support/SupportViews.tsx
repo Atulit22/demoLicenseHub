@@ -19,6 +19,8 @@ interface TicketSummary {
   status: "open" | "answered" | "closed";
   order: { id: string; orderNumber: string } | null;
   refundRequest: { status: string } | null;
+  /** Set when this request is a report that a licence key does not work. */
+  licenceReport?: { status: string } | null;
   lastActivityAt: string;
   createdAt: string;
 }
@@ -51,6 +53,13 @@ const REFUND_REASONS: { value: string; label: string }[] = [
 ];
 const STATUS_TEXT: Record<TicketSummary["status"], string> = { open: "Waiting for support", answered: "Support replied", closed: "Closed" };
 const REFUND_TEXT: Record<string, string> = { pending: "Refund request under review", approved: "Refund approved", declined: "Refund declined", withdrawn: "Refund request withdrawn" };
+const KEY_REPORT_TEXT: Record<string, string> = {
+  open: "Your licence key report is waiting for our team. Nothing about your key has changed yet.",
+  replaced: "Your licence key was replaced. Open the order in your account to show the new key; the old key no longer works.",
+  invalidated: "Your licence key was withdrawn because it does not work.",
+  declined: "We looked at your licence key report and left the key as it was. Our reply is below.",
+  withdrawn: "You withdrew this licence key report.",
+};
 
 const when = (iso: string) => new Date(iso).toLocaleString("en", { dateStyle: "medium", timeStyle: "short" });
 const money = (cents: number, currency: string) => new Intl.NumberFormat("en", { style: "currency", currency }).format(cents / 100);
@@ -279,6 +288,12 @@ export function TicketThread({ id }: { id: string }) {
         </div>
         <p className="text-xs text-fg-muted"><span className="font-mono">{t.number}</span>{t.order && <> · order <span className="font-mono">{t.order.orderNumber}</span></>} · opened {when(t.createdAt)}</p>
       </div>
+      {t.licenceReport && (
+        <div role="status" className="rounded-store border border-line bg-surface-muted px-4 py-3 text-sm">
+          <p className="font-medium">{KEY_REPORT_TEXT[t.licenceReport.status] ?? t.licenceReport.status}</p>
+          {t.order && ["replaced", "invalidated"].includes(t.licenceReport.status) && <p className="mt-1"><Link href="/account/orders" className="underline">Go to your orders</Link></p>}
+        </div>
+      )}
       {rr && (
         <div role="status" className="rounded-store border border-line bg-surface-muted px-4 py-3 text-sm">
           <p className="font-medium">{REFUND_TEXT[rr.status] ?? rr.status}{rr.orderItem ? ` · ${rr.orderItem.productName}` : " · whole order"}</p>
@@ -300,7 +315,7 @@ export function TicketThread({ id }: { id: string }) {
           {error && <Notice kind="error">{error}</Notice>}
           <div className="flex flex-wrap gap-3">
             <Button type="submit" disabled={busy || !reply.trim()}>{busy ? "Sending…" : "Send reply"}</Button>
-            <Button type="button" variant="outline" disabled={busy} onClick={() => void close()}>{rr?.status === "pending" ? "Close and withdraw refund request" : "Close request"}</Button>
+            <Button type="button" variant="outline" disabled={busy} onClick={() => void close()}>{rr?.status === "pending" ? "Close and withdraw refund request" : t.licenceReport?.status === "open" ? "Close and withdraw key report" : "Close request"}</Button>
           </div>
         </form>
       ) : (

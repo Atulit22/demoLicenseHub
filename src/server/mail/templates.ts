@@ -2,13 +2,13 @@
 // HTML body. RULES: never a licence key, a password or a login token in a body (it would sit in the database in clear text); the licence
 // is always "in your account". Money is shown from the order's own stored figures, never recomputed.
 //
-// TODO(J1): the company footer comes from site.company (legal name, address, VAT id, support email). Those are business inputs that have
-// not been supplied, so the footer is empty until they are; nothing here invents them.
+// The seller footer (legal name, address, registration, VAT, support contact) is added when a message is enqueued
+// (repositories/emailOutbox.ts) from Admin > Settings, falling back to site.company; unset fields are omitted, nothing is invented.
 //
 // Full G2 coverage (verify, reset, invitations, order received, refund issued ...) and snapshot tests are the next step; this file holds the
 // templates the order lifecycle needs now.
 
-import { site } from "../../lib/site";
+import { sellerLines, type SellerDetails } from "../../lib/sellerDetails";
 
 export interface RenderedEmail {
   subject: string;
@@ -19,15 +19,15 @@ export interface RenderedEmail {
 const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 const money = (cents: number, currency: string) => `${currency} ${(cents / 100).toFixed(2)}`;
 
-function footer(): { text: string; html: string } {
-  const c = site.company;
-  const lines = [c.legalName, c.address, c.vatId ? `VAT ${c.vatId}` : null, c.supportEmail ? `Support: ${c.supportEmail}` : null].filter((l): l is string => Boolean(l));
-  return lines.length ? { text: `\n--\n${lines.join("\n")}\n`, html: `<hr><p style="color:#666;font-size:12px">${lines.map(esc).join("<br>")}</p>` } : { text: "", html: "" };
+/** The seller footer block for a message, or empty strings when no seller detail is set. */
+export function sellerFooter(seller: SellerDetails): { text: string; html: string } {
+  const lines = sellerLines(seller, { contact: true });
+  if (!lines.length) return { text: "", html: "" };
+  return { text: `\n--\n${lines.join("\n")}\n`, html: `<hr><p style="color:#666;font-size:12px">${lines.map(esc).join("<br>")}</p>` };
 }
 
 function render(subject: string, paragraphs: string[]): RenderedEmail {
-  const f = footer();
-  return { subject, text: `${paragraphs.join("\n\n")}\n${f.text}`, html: `${paragraphs.map((p) => `<p>${esc(p)}</p>`).join("")}${f.html}` };
+  return { subject, text: `${paragraphs.join("\n\n")}\n`, html: paragraphs.map((p) => `<p>${esc(p)}</p>`).join("") };
 }
 
 const accountUrl = (siteUrl: string | null, path: string) => (siteUrl ? `${siteUrl.replace(/\/$/, "")}${path}` : path);
@@ -37,6 +37,35 @@ export interface OrderRef {
   totalCents: number;
   currency: string;
 }
+
+export interface ProviderCaseAlert {
+  kind: "refund" | "dispute";
+  classification: string;
+  providerObjectId: string;
+  providerStatus: string;
+  amountCents: number;
+  currency: string;
+  dueBy: Date | null;
+  orderNumber: string | null;
+  holdsPayment: boolean;
+  /** "new" the first time, "update" when the provider's status changed, "reopened" when a resolved case changed again. */
+  change: "new" | "update" | "reopened";
+}
+
+/**
+ * To the operators (never a customer): the payment provider reports a refund or dispute LicenseHub did not make and cannot reconcile.
+ * Nothing in it is a customer's name, email or address. It does not say anything was fixed: it says what needs a person.
+ */
+export const providerCaseAlertEmail = (a: ProviderCaseAlert, siteUrl: string | null): RenderedEmail => {
+  const what = a.kind === "dispute" ? "dispute" : a.classification === "unresolved_refund" ? "refund (cannot yet be told apart from one LicenseHub made)" : "refund made outside LicenseHub";
+  const lead = a.change === "reopened" ? "A case you had resolved has changed at the provider: " : a.change === "update" ? "Update: " : "";
+  return render(`${lead}Payment provider ${a.kind} needs review${a.orderNumber ? ` (order ${a.orderNumber})` : ""}`, [
+    `${lead}Stripe reports a ${what}: ${a.providerObjectId}, status "${a.providerStatus}", ${money(a.amountCents, a.currency)}${a.orderNumber ? `, for order ${a.orderNumber}` : ", which could not be tied to one LicenseHub payment"}.`,
+    ...(a.dueBy ? [`Evidence is due at the provider by ${a.dueBy.toISOString().slice(0, 10)} (UTC). LicenseHub does not respond to disputes.`] : []),
+    a.holdsPayment ? "LicenseHub will not create or send any refund for this payment until an administrator releases the hold. No licence, order or refund record has been changed." : "No licence, order or refund record has been changed, and no refund hold was placed because the payment could not be proven.",
+    `Review it at ${accountUrl(siteUrl, "/admin/exceptions")}. This message only says the case exists; it is not a sign that anyone has acted.`,
+  ]);
+};
 
 /** Paid and fulfilled: the licence is in the account. The key is NOT in the email. */
 export const licenceReadyEmail = (o: OrderRef, siteUrl: string | null): RenderedEmail =>
@@ -56,9 +85,9 @@ export const fulfilmentDelayedEmail = (o: OrderRef, siteUrl: string | null): Ren
 
 /** A payment arrived for an order that had already failed or been cancelled: the money is being returned. */
 export const latePaymentRefundEmail = (o: OrderRef, siteUrl: string | null): RenderedEmail =>
-  render(`We are refunding a payment for order ${o.orderNumber}`, [
+  render(`About your payment for order ${o.orderNumber}`, [
     `We received a payment of ${money(o.totalCents, o.currency)} for order ${o.orderNumber} after that order had already been cancelled or had failed, so no licence was issued for it.`,
-    "We are returning the full amount to your original payment method. Depending on your bank this can take a few days to show.",
+    "We are arranging a full refund to your original payment method. This is not yet a confirmation: the refund is finished only when our payment provider confirms it, and your bank can then take a few days to show it. If you have not seen it after that, contact support.",
     `If you still want the product, you can order it again: ${accountUrl(siteUrl, "/products")}`,
   ]);
 

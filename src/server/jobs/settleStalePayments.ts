@@ -28,10 +28,24 @@ export async function settleStalePayments(ctx: JobContext): Promise<JobSummary> 
   const config = loadConfig(ctx.env);
   const provider = ctx.payments;
   const stale = await findStalePayments(ctx.db, new Date(now.getTime() - (config.paymentHoldMs + STALE_GRACE_MS)));
-  const out = { checked: stale.length, settledPaid: 0, settledFailed: 0, stillPending: 0, givenUp: 0, providerErrors: 0 };
+  const out = { checked: stale.length, settledPaid: 0, settledFailed: 0, stillPending: 0, givenUp: 0, providerErrors: 0, missingReference: 0 };
 
   for (const p of stale) {
     const age = now.getTime() - p.createdAt.getTime();
+    if (!p.providerPaymentId) {
+      // LicenseHub cannot ask the provider about a checkout it holds no reference to, so this payment can never be settled by this job. Say so
+      // NOW (not only when it is given up on), once per payment; it closes itself if a verified event later recovers the reference.
+      out.missingReference++;
+      await raiseException(ctx.db, {
+        type: "payment_reference_missing",
+        severity: "critical",
+        summary: "A payment started more than its hold ago has NO provider reference, so LicenseHub cannot ask the provider whether it was paid. Do not assume nothing was charged: find the checkout at the provider and reconcile it (docs/PAYMENTS-STRIPE.md, \"A payment with no provider reference\"). This closes by itself if a verified provider event recovers the reference.",
+        orderId: p.orderId,
+        paymentId: p.id,
+        detail: { provider: p.provider, status: p.status, amountCents: p.amountCents, currency: p.currency, startedAt: p.createdAt.toISOString(), ageMinutes: Math.round(age / 60_000) },
+        dedupeKey: `payment_reference_missing:${p.id}`,
+      }).catch((e: unknown) => log("error", "payment.stale.exception_failed", { error: e instanceof Error ? e.name : "unknown" }));
+    }
     let reported: "paid" | "failed" | "pending" | "authorized" | null = null;
     if (p.providerPaymentId && p.provider === provider.key) {
       try {
@@ -66,7 +80,8 @@ export async function settleStalePayments(ctx: JobContext): Promise<JobSummary> 
 async function giveUp(ctx: JobContext, p: StalePayment, reported: string | null): Promise<boolean> {
   const now = ctx.now();
   const siteUrl = loadConfig(ctx.env).siteUrl;
-  const exceptionDraft = { type: "payment_stale", severity: "warning" as const, summary: `A payment was never settled by the provider and was closed after 24 hours (provider last reported: ${reported ?? "nothing"}).`, orderId: p.orderId, paymentId: p.id, detail: { provider: p.provider, reported, status: p.status }, dedupeKey: `payment_stale:${p.id}` };
+  const noRef = p.providerPaymentId === null;
+  const exceptionDraft = { type: "payment_stale", severity: noRef ? ("critical" as const) : ("warning" as const), summary: noRef ? "A payment with NO provider reference was closed after 24 hours without the provider ever being asked (LicenseHub could not). If the customer paid at the provider, the money is not accounted for here: reconcile it (docs/PAYMENTS-STRIPE.md)." : `A payment was never settled by the provider and was closed after 24 hours (provider last reported: ${reported ?? "nothing"}).`, orderId: p.orderId, paymentId: p.id, detail: { provider: p.provider, reported, status: p.status, providerReferenceStored: p.providerPaymentId !== null }, dedupeKey: `payment_stale:${p.id}` };
   if (p.status === "authorized") {
     // Authorised money is the provider's to capture or release; closing the order under it could strand a charge. A person decides.
     return raiseException(ctx.db, { ...exceptionDraft, summary: "A payment has been authorised but not captured for over 24 hours. Check it with the provider." });

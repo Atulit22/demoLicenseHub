@@ -138,7 +138,12 @@ test("a code limited to 2 uses: 6 buyers check out at the same moment, exactly 2
   const results = await Promise.all(buyers.map((b, i) => order(b, `order-key-race-${i}`, "TWOUSES")));
   const statuses = results.map((r) => r.status).sort();
   assert.deepEqual(statuses, [201, 201, 422, 422, 422, 422]);
-  for (const r of results.filter((x) => x.status === 422)) assert.equal(JSON.parse((await json(r)).error.details[0]).reason, "exhausted");
+  // The order endpoint refuses with one generic message and no reason (it must not tell a code guesser why); the quote explains.
+  for (const r of results.filter((x) => x.status === 422)) {
+    const body = await json(r);
+    assert.equal(body.error.code, "coupon_invalid");
+    assert.equal(body.error.details, undefined);
+  }
   assert.equal(await t.db.couponRedemption.count(), 2);
   assert.equal(await t.db.order.count({ where: { discountCents: 1_000 } }), 2);
   assert.deepEqual(await inventoryViolations(t), []);

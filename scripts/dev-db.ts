@@ -14,15 +14,55 @@
 import EmbeddedPostgres from "embedded-postgres";
 import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { connect } from "node:net";
 import { join } from "node:path";
 
 const PORT = Number(process.env.DEV_DB_PORT ?? 54329);
-const DIR = join(process.cwd(), ".dev-db");
+// DEV_DB_DIR: a second, throw-away data directory (e.g. for a Stripe test-mode run) next to the usual one, so the everyday development
+// database is never touched. Must start with ".dev-db" (git-ignored); delete the directory afterwards to discard it.
+const DIR_NAME = process.env.DEV_DB_DIR ?? ".dev-db";
+if (!/^\.dev-db[A-Za-z0-9_-]*$/.test(DIR_NAME)) {
+  console.error(`DEV_DB_DIR must be a directory name starting with ".dev-db" (letters, digits, - and _ only), e.g. .dev-db-stripe; got "${DIR_NAME}".`);
+  process.exit(1);
+}
+const DIR = join(process.cwd(), DIR_NAME);
 const URL = `postgresql://postgres:postgres@127.0.0.1:${PORT}/licensehub_dev`;
 
-const server = new EmbeddedPostgres({ databaseDir: DIR, user: "postgres", password: "postgres", port: PORT, persistent: true, initdbFlags: ["--encoding=UTF8", "--locale=C"], onLog: () => {}, onError: () => {} });
+const portOpen = (port: number) =>
+  new Promise<boolean>((resolve) => {
+    const socket = connect({ host: "127.0.0.1", port });
+    socket.setTimeout(1000);
+    socket.once("connect", () => (socket.destroy(), resolve(true)));
+    socket.once("timeout", () => (socket.destroy(), resolve(false)));
+    socket.once("error", () => resolve(false));
+  });
+
+// A server already running on this data directory (e.g. `db:dev` left open in another terminal) holds
+// .dev-db/postmaster.pid; a second postmaster would refuse to start. Report it instead of starting another.
+const pidFile = join(DIR, "postmaster.pid");
+if (existsSync(pidFile)) {
+  const [pid, , , pidPort] = readFileSync(pidFile, "utf8").split(/\r?\n/);
+  if (Number(pidPort) === PORT && (await portOpen(PORT))) {
+    console.log(`Development database is already running (postmaster PID ${pid}, port ${PORT}); not starting another.\nDATABASE_URL=${URL.replace(/:[^:@]+@/, ":****@")}\nTo stop it: stop the terminal running \`npm run db:dev\` (Ctrl+C), or run\n  node_modules/@embedded-postgres/windows-x64/native/bin/pg_ctl stop -D ${DIR_NAME} -m fast`);
+    process.exit(0);
+  }
+}
+
+// Keep PostgreSQL's log so a failed start reports its reason (embedded-postgres rejects with no error).
+const pgLog: string[] = [];
+let starting = true;
+const keep = (m: unknown) => void (starting && pgLog.push(String(m)));
+const server = new EmbeddedPostgres({ databaseDir: DIR, user: "postgres", password: "postgres", port: PORT, persistent: true, initdbFlags: ["--encoding=UTF8", "--locale=C"], onLog: keep, onError: keep });
 if (!existsSync(join(DIR, "PG_VERSION"))) await server.initialise();
-await server.start();
+try {
+  await server.start();
+} catch (error) {
+  const reason = pgLog.join("").split(/\r?\n/).filter((l) => /FATAL|ERROR|HINT|PANIC/.test(l)).join("\n");
+  console.error(`PostgreSQL failed to start on port ${PORT} with data directory ${DIR}.\n${reason || (error instanceof Error ? error.message : "No reason was logged.")}`);
+  process.exit(1);
+}
+starting = false; // stop buffering once running
+pgLog.length = 0;
 try {
   await server.createDatabase("licensehub_dev");
 } catch {

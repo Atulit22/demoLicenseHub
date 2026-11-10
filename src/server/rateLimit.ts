@@ -35,6 +35,13 @@ export const DEFAULT_LIMITS = {
   payment: { limit: 20, windowSec: 600 },
   reveal: { limit: 30, windowSec: 600 },
   orderCancel: { limit: 10, windowSec: 600 },
+  // Order creation (POST /api/orders). Every request that passes the other gates counts, a retried one included: 10 per customer per 10
+  // minutes is generous for a person (a few price or tax corrections, a retry after a timeout) and bounds one account's stock holding and code
+  // guessing. The address budget is looser because many customers can share one (an office, a mobile carrier) and it is counted after the
+  // account's own, so one abusive account cannot spend everybody's. A request that sends a discount code also spends the `coupon` budget
+  // that the quote uses, so the quote and the order are one guessing surface, not two.
+  orderCreate: { limit: 10, windowSec: 600 },
+  orderCreateAddress: { limit: 60, windowSec: 600 },
   adminRefund: { limit: 30, windowSec: 600 },
   // Customer email verification and password change have their own buckets, so a burst of password-reset traffic from one address
   // cannot lock people out of verifying their email (or the reverse). verifyEmail is per client address (the token itself has 256 bits

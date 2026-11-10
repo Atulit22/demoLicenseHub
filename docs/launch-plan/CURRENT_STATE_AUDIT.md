@@ -1,3 +1,5 @@
+> **History, not current status.** Superseded by [docs/LAUNCH-ROADMAP.md](LAUNCH-ROADMAP.md); verified state and the prioritized list live there.
+
 # LicenseHub — Current State Audit
 
 Audit date: **2026-11-05**. Method: source review of the whole repository, live runs of every automated check, and a

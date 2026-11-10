@@ -8,7 +8,7 @@ const rule = (o: Partial<CouponRule> = {}): CouponRule => ({
   id: "c1", code: "SAVE10", kind: "percent", percentBps: 1000, amountCents: null, currency: null, minSubtotalCents: null, publisherId: null, categoryId: null,
   startsAt: null, endsAt: null, maxRedemptions: null, maxPerCustomer: null, firstOrderOnly: false, active: true, ...o,
 });
-const usage = (o: Partial<{ total: number; byCustomer: number; customerPaidOrders: number }> = {}) => ({ total: 0, byCustomer: 0, customerPaidOrders: 0, ...o });
+const usage = (o: Partial<{ total: number; byCustomer: number; customerPaidOrders: number; customerLiveFirstOrderOrders: number }> = {}) => ({ total: 0, byCustomer: 0, customerPaidOrders: 0, customerLiveFirstOrderOrders: 0, ...o });
 
 test("codes are normalised to upper case and anything that cannot be a code is refused before any lookup", () => {
   assert.equal(normaliseCode("  save10 "), "SAVE10");
@@ -27,6 +27,14 @@ test("usability: active flag, start and end dates, total and per-customer limits
   assert.equal(checkCouponUsable(rule({ maxPerCustomer: 1 }), usage({ byCustomer: 1 }), NOW), "customer_limit");
   assert.equal(checkCouponUsable(rule({ firstOrderOnly: true }), usage({ customerPaidOrders: 1 }), NOW), "first_order_only");
   assert.equal(checkCouponUsable(rule({ firstOrderOnly: true }), usage(), NOW), null);
+});
+
+test("first-order codes: one live order per customer across all of them; paid beats in-use; ordinary codes are not counted", () => {
+  const live = usage({ customerLiveFirstOrderOrders: 1 });
+  assert.equal(checkCouponUsable(rule({ firstOrderOnly: true }), live, NOW), "first_order_in_use");
+  assert.equal(checkCouponUsable(rule({ firstOrderOnly: true }), usage({ customerLiveFirstOrderOrders: 1, customerPaidOrders: 1 }), NOW), "first_order_only");
+  assert.equal(checkCouponUsable(rule({ firstOrderOnly: false }), live, NOW), null, "an ordinary code is not blocked by a first-order order");
+  assert.equal(checkCouponUsable(rule({ firstOrderOnly: true, maxPerCustomer: 1 }), usage({ byCustomer: 1, customerLiveFirstOrderOrders: 1 }), NOW), "customer_limit", "the per-customer limit is checked first");
 });
 
 test("a percentage is shared across eligible lines in proportion, to the cent, and never exceeds a line", () => {

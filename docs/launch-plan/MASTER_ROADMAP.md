@@ -1,3 +1,5 @@
+> **History, not current status.** Superseded by [docs/LAUNCH-ROADMAP.md](LAUNCH-ROADMAP.md); verified state and the prioritized list live there.
+
 # LicenseHub — Master Roadmap
 
 From the state recorded in [CURRENT_STATE_AUDIT](CURRENT_STATE_AUDIT.md) (2026-11-05) to a production launch that takes

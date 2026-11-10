@@ -7,12 +7,17 @@
 //   checkout.session.completed  payment_status=paid -> payment.paid; unpaid (bank debit still running) -> payment.pending
 //   checkout.session.async_payment_succeeded -> payment.paid ; async_payment_failed -> payment.failed ; expired -> payment.failed
 //   refund.created / refund.updated / refund.failed (the refund carries metadata.checkout_session) -> refund.succeeded / refund.failed
+//   refund.created / updated / failed WITHOUT that metadata (a refund made in the Dashboard or by another integration), and
+//   charge.dispute.created / updated / closed / funds_withdrawn / funds_reinstated -> refund.activity / dispute.activity: only a NOTICE that a
+//     provider object exists. resolveActivity then reads the object back from Stripe and finds the checkout behind it; no state is derived
+//     from the event body (see repositories/providerCases.ts: detection and a refund hold, nothing is refunded, revoked or booked).
 //   anything else -> IgnoredWebhookEvent (answered 200 so Stripe stops retrying; nothing changes)
 // Every write sends an Idempotency-Key, so a retried request can never charge or refund twice.
 
 import { createHmac, timingSafeEqual } from "node:crypto";
+import { CHECKOUT_EXPIRY_MARGIN_S } from "../config";
 import type { Currency } from "../money";
-import { IgnoredWebhookEvent, PaymentProviderError, WebhookVerificationError, type CreateCheckoutInput, type PaymentProvider, type ProviderEvent, type ProviderPaymentState } from "../payment";
+import { IgnoredWebhookEvent, PaymentProviderError, WebhookVerificationError, type CreateCheckoutInput, type PaymentProvider, type ProviderActivityEvent, type ProviderEvent, type ProviderPaymentState, type ResolvedActivity } from "../payment";
 
 const API = "https://api.stripe.com/v1";
 /** Signatures older than this are refused (replay window), as Stripe recommends. */
@@ -62,6 +67,13 @@ export class StripeApiError extends PaymentProviderError {
 /** Default time allowed for one Stripe API call before it is abandoned (outcome then unknown). */
 export const STRIPE_TIMEOUT_MS = 20_000;
 
+/** Checkout Sessions listed per payment intent: at most this many pages of 100 (a payment intent normally has one). More = not resolvable now. */
+export const MAX_SESSION_PAGES = 5;
+
+const OBJECT_ID_RE = /^[A-Za-z0-9_]{3,100}$/;
+/** Provider text that may end up in a record or an email: short, plain characters only. */
+const plain = (v: unknown, n = 60): string | null => (typeof v === "string" && v ? v.replace(/[^A-Za-z0-9_. -]/g, "").slice(0, n) || null : null);
+
 /** Verifies a Stripe-Signature header (t=..., v1=...) over the raw body. Throws WebhookVerificationError. */
 export function verifyStripeSignature(rawBody: string, header: string | undefined, secret: string, nowSeconds: number): void {
   if (!header) throw new WebhookVerificationError("missing Stripe-Signature header");
@@ -85,6 +97,7 @@ interface Session {
   amount_total: number;
   currency: string;
   payment_intent: string | null;
+  metadata?: Record<string, string> | null;
 }
 
 export function createStripeProvider(o: StripeOptions): PaymentProvider {
@@ -122,10 +135,12 @@ export function createStripeProvider(o: StripeOptions): PaymentProvider {
           client_reference_id: input.orderId,
           success_url: input.successUrl,
           cancel_url: input.cancelUrl,
-          expires_at: Math.floor(now().getTime() / 1000) + minutes * 60,
+          // A small margin over the hold length: Stripe counts its 30-minute minimum from session creation (see CHECKOUT_EXPIRY_MARGIN_S).
+          expires_at: Math.floor(now().getTime() / 1000) + minutes * 60 + CHECKOUT_EXPIRY_MARGIN_S,
           line_items: [{ quantity: 1, price_data: { currency: input.currency.toLowerCase(), unit_amount: input.amountCents, product_data: { name: `LicenseHub order ${input.orderNumber}` } } }],
-          metadata: { orderId: input.orderId, orderNumber: input.orderNumber },
-          payment_intent_data: { metadata: { orderId: input.orderId, orderNumber: input.orderNumber } },
+          // paymentId is the local attempt: it comes back on every checkout.session.* webhook, so a session whose id was never stored can be matched.
+          metadata: { orderId: input.orderId, orderNumber: input.orderNumber, ...(input.paymentId ? { paymentId: input.paymentId } : {}) },
+          payment_intent_data: { metadata: { orderId: input.orderId, orderNumber: input.orderNumber, ...(input.paymentId ? { paymentId: input.paymentId } : {}) } },
         },
         input.idempotencyKey,
       );
@@ -136,6 +151,17 @@ export function createStripeProvider(o: StripeOptions): PaymentProvider {
       const s = await call<Session>("GET", `/checkout/sessions/${encodeURIComponent(providerPaymentId)}`);
       const status = s.status === "complete" && s.payment_status === "paid" ? "paid" : s.status === "expired" ? "failed" : "pending";
       return { status, amountCents: s.amount_total, currency: currencyOf(s.currency) };
+    },
+
+    async expireCheckout(providerPaymentId: string) {
+      // POST /v1/checkout/sessions/{id}/expire works only on an OPEN session; Stripe answers 400 for one already complete or expired.
+      try {
+        await call("POST", `/checkout/sessions/${encodeURIComponent(providerPaymentId)}/expire`, {});
+        return "expired" as const;
+      } catch (e) {
+        if (e instanceof StripeApiError && e.status === 400) return "not_open" as const;
+        throw e;
+      }
     },
 
     async refundPayment(input) {
@@ -151,9 +177,69 @@ export function createStripeProvider(o: StripeOptions): PaymentProvider {
       return asResult(r);
     },
 
-    verifyWebhook({ rawBody, headers }): ProviderEvent {
+    async resolveActivity({ kind, objectId, livemode }): Promise<ResolvedActivity> {
+      // The event said which mode it came from; the key says which mode this deployment talks to. They must agree (a Dashboard in the other
+      // mode, or a webhook secret from the wrong endpoint, would otherwise be read with the wrong credentials).
+      if (livemode !== null && livemode !== /^(sk|rk)_live_/.test(o.secretKey)) return { found: false, reason: "mode_mismatch" };
+      if (!OBJECT_ID_RE.test(objectId) || !objectId.startsWith(kind === "refund" ? "re_" : "du_")) return { found: false, reason: "not_found" };
+      type Obj = { id?: unknown; amount?: unknown; currency?: unknown; status?: unknown; charge?: unknown; payment_intent?: unknown; reason?: unknown; metadata?: Record<string, unknown> | null; evidence_details?: { due_by?: unknown } | null };
+      let obj: Obj;
+      try {
+        obj = await call<Obj>("GET", `/${kind === "refund" ? "refunds" : "disputes"}/${encodeURIComponent(objectId)}`);
+      } catch (e) {
+        // "No such object" for THIS account and mode: not ours (for example another application on a shared Stripe account). Anything else
+        // (permissions, rate limit, 5xx, timeout) is thrown, so the event is not acknowledged and Stripe retries it.
+        if (e instanceof StripeApiError && e.status === 404) return { found: false, reason: "not_found" };
+        throw e;
+      }
+      if (obj.id !== objectId || typeof obj.amount !== "number" || !Number.isSafeInteger(obj.amount) || obj.amount < 0 || typeof obj.currency !== "string" || obj.currency.length !== 3 || typeof obj.status !== "string" || !obj.status) {
+        throw new PaymentProviderError("unknown", "malformed_response", "Stripe returned an object of an unexpected shape");
+      }
+      const chargeId = typeof obj.charge === "string" && OBJECT_ID_RE.test(obj.charge) ? obj.charge : null;
+      let intent = typeof obj.payment_intent === "string" && OBJECT_ID_RE.test(obj.payment_intent) ? obj.payment_intent : null;
+      if (!intent && chargeId) {
+        const ch = await call<{ id?: unknown; payment_intent?: unknown }>("GET", `/charges/${encodeURIComponent(chargeId)}`);
+        intent = ch.id === chargeId && typeof ch.payment_intent === "string" && OBJECT_ID_RE.test(ch.payment_intent) ? ch.payment_intent : null;
+      }
+      const checkouts: Extract<ResolvedActivity, { found: true }>["checkouts"] = [];
+      if (intent) {
+        // List Checkout Sessions filters by payment_intent and pages with starting_after / has_more (limit 1..100).
+        let after: string | undefined;
+        for (let page = 0; ; page++) {
+          if (page >= MAX_SESSION_PAGES) throw new PaymentProviderError("unknown", "too_many_results", "Stripe lists more checkouts for this payment than can be read");
+          const path: string = `/checkout/sessions?payment_intent=${encodeURIComponent(intent)}&limit=100${after ? `&starting_after=${encodeURIComponent(after)}` : ""}`;
+          const list: { data?: Session[]; has_more?: boolean } = await call<{ data?: Session[]; has_more?: boolean }>("GET", path);
+          const data: Session[] = Array.isArray(list.data) ? list.data : [];
+          if (list.has_more && data.length === 0) throw new PaymentProviderError("unknown", "malformed_response", "Stripe reported more results but sent none");
+          for (const s of data) {
+            // Re-checked here: only a session that itself names this payment intent counts, whatever the list returned.
+            if (typeof s.id === "string" && s.payment_intent === intent && Number.isSafeInteger(s.amount_total) && typeof s.currency === "string") checkouts.push({ providerPaymentId: s.id, amountCents: s.amount_total, currency: currencyOf(s.currency), paymentIntentId: intent });
+          }
+          if (!list.has_more) break;
+          after = data[data.length - 1].id;
+        }
+      }
+      const due = obj.evidence_details?.due_by;
+      const marker = obj.metadata?.licensehub_refund_id;
+      return {
+        found: true,
+        kind,
+        objectId,
+        chargeId,
+        paymentIntentId: intent,
+        amountCents: obj.amount,
+        currency: currencyOf(obj.currency),
+        status: plain(obj.status, 40) ?? "unknown",
+        reason: plain(obj.reason),
+        dueBy: typeof due === "number" && Number.isFinite(due) ? new Date(due * 1000) : null,
+        licensehubRefundId: typeof marker === "string" && marker.length <= 100 ? marker : null,
+        checkouts,
+      };
+    },
+
+    verifyWebhook({ rawBody, headers }): ProviderEvent | ProviderActivityEvent {
       verifyStripeSignature(rawBody, headers["stripe-signature"], o.webhookSecret, Math.floor(now().getTime() / 1000));
-      let evt: { id?: string; type?: string; data?: { object?: Record<string, unknown> } };
+      let evt: { id?: string; type?: string; livemode?: unknown; account?: unknown; data?: { object?: Record<string, unknown> } };
       try {
         evt = JSON.parse(rawBody);
       } catch {
@@ -162,7 +248,16 @@ export function createStripeProvider(o: StripeOptions): PaymentProvider {
       const obj = evt.data?.object ?? {};
       if (typeof evt.id !== "string" || typeof evt.type !== "string") throw new WebhookVerificationError("not a Stripe event");
       const session = obj as unknown as Session;
-      const base = () => ({ id: evt.id!, providerPaymentId: session.id, amountCents: session.amount_total, currency: currencyOf(session.currency) });
+      // LicenseHub wrote this metadata when it created the session (authenticated API call); it is read only after the signature verified.
+      const md = session.metadata;
+      const paymentRef = typeof md?.paymentId === "string" && typeof md.orderId === "string" && md.paymentId && md.orderId ? { paymentId: md.paymentId, orderId: md.orderId } : undefined;
+      // A notice that a refund or dispute exists. Its body is not used for anything but the object's id.
+      const activity = (type: ProviderActivityEvent["type"], objectId: unknown): ProviderActivityEvent => {
+        if (typeof evt.account === "string") throw new IgnoredWebhookEvent("event belongs to a connected account");
+        if (typeof objectId !== "string" || !OBJECT_ID_RE.test(objectId)) throw new IgnoredWebhookEvent(`${evt.type} without a usable object id`);
+        return { id: evt.id!, type, objectId, livemode: typeof evt.livemode === "boolean" ? evt.livemode : null, providerEventType: evt.type!.slice(0, 60) };
+      };
+      const base = () => ({ id: evt.id!, providerPaymentId: session.id, amountCents: session.amount_total, currency: currencyOf(session.currency), ...(paymentRef ? { paymentRef } : {}) });
       switch (evt.type) {
         case "checkout.session.completed":
           return { ...base(), type: session.payment_status === "paid" ? "payment.paid" : "payment.pending" };
@@ -177,11 +272,17 @@ export function createStripeProvider(o: StripeOptions): PaymentProvider {
         case "refund.failed": {
           const r = obj as { id: string; amount: number; currency: string; status: string; metadata?: Record<string, string>; failure_reason?: string };
           const session = r.metadata?.checkout_session;
-          if (!session) throw new IgnoredWebhookEvent("refund not made by LicenseHub");
+          if (!session) return activity("refund.activity", r.id);
           if (r.status === "succeeded") return { id: evt.id, type: "refund.succeeded", providerPaymentId: session, providerRefundId: r.id, amountCents: r.amount, currency: currencyOf(r.currency) };
           if (r.status === "failed" || r.status === "canceled") return { id: evt.id, type: "refund.failed", providerPaymentId: session, providerRefundId: r.id, amountCents: r.amount, currency: currencyOf(r.currency), failureCode: r.failure_reason ?? r.status };
           throw new IgnoredWebhookEvent(`refund is ${r.status}`);
         }
+        case "charge.dispute.created":
+        case "charge.dispute.updated":
+        case "charge.dispute.closed":
+        case "charge.dispute.funds_withdrawn":
+        case "charge.dispute.funds_reinstated":
+          return activity("dispute.activity", (obj as { id?: unknown }).id);
         default:
           throw new IgnoredWebhookEvent(evt.type);
       }

@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
-import { api } from "@/lib/auth/client";
+import { api, errorText } from "@/lib/auth/client";
 import { noLicenceText } from "@/lib/auth/orderText";
 import { Notice } from "./fields";
 
@@ -21,6 +21,8 @@ interface LicenceRow {
   id: string;
   status: "assigned" | "delivered";
   deliveredAt: string | null;
+  /** A problem already reported on this key and still open. */
+  report?: { ticketNumber: string } | null;
 }
 interface LicenceItem {
   orderItemId: string;
@@ -260,6 +262,60 @@ function LicenceLine({ orderId, licence, index, total }: { orderId: string; lice
           {problem}
         </p>
       )}
+      {delivered && <ReportKey orderId={orderId} licenceId={licence.id} existing={licence.report?.ticketNumber ?? null} />}
     </li>
+  );
+}
+
+/**
+ * "This key does not work": only offered for a key the customer has been shown (the server refuses otherwise). It opens a support request that
+ * an administrator decides: the key may be replaced, or withdrawn, or left as it is. The report changes nothing by itself.
+ */
+function ReportKey({ orderId, licenceId, existing }: { orderId: string; licenceId: string; existing: string | null }) {
+  const [open, setOpen] = useState(false);
+  const [text, setText] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [ticket, setTicket] = useState<string | null>(existing);
+  const tooShort = text.trim().length < 10;
+
+  async function submit() {
+    if (tooShort) return setError("Please describe the problem in at least 10 characters (for example the error the software shows).");
+    setBusy(true);
+    setError(null);
+    const res = await api<{ ticket: { number: string } }>(`/api/orders/${orderId}/licences/${licenceId}/report`, { method: "POST", body: { description: text.trim() } });
+    setBusy(false);
+    if (res.ok) {
+      setTicket(res.data.ticket.number);
+      setOpen(false);
+    } else setError(res.status === 429 ? "Too many requests. Wait a while and try again." : errorText(res.error, res.status).join(" ") || "The report could not be sent. Try again in a moment.");
+  }
+
+  if (ticket) {
+    return (
+      <p className="mt-2 text-xs text-fg-muted">
+        Problem reported ({ticket}). We will answer in <Link href="/account/support" className="font-medium text-primary hover:underline">your support requests</Link>.
+      </p>
+    );
+  }
+  if (!open) {
+    return (
+      <button type="button" onClick={() => setOpen(true)} className="mt-2 text-xs font-medium text-primary hover:underline">
+        This key does not work
+      </button>
+    );
+  }
+  return (
+    <div className="mt-2 space-y-2">
+      <label className="block text-xs text-fg-muted">
+        What happens when you try the key? Please do not type the key itself here.
+        <textarea value={text} onChange={(e) => setText(e.target.value)} rows={3} maxLength={2000} className="mt-1 w-full rounded-store-sm border border-line bg-surface px-2 py-1 text-sm text-fg" />
+      </label>
+      {error && <p role="alert" className="text-xs font-medium text-danger">{error}</p>}
+      <div className="flex gap-3 text-xs">
+        <button type="button" disabled={busy} onClick={() => void submit()} className="font-medium text-primary hover:underline disabled:opacity-60">{busy ? "Sending…" : "Send report"}</button>
+        <button type="button" onClick={() => setOpen(false)} className="font-medium text-fg-muted hover:underline">Cancel</button>
+      </div>
+    </div>
   );
 }

@@ -3,7 +3,7 @@
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { DEFAULT_PAYMENT_HOLD_MINUTES, loadConfig, parsePaymentHoldMinutes } from "./config";
+import { CHECKOUT_EXPIRY_MARGIN_S, DEFAULT_PAYMENT_HOLD_MINUTES, loadConfig, parsePaymentHoldMinutes } from "./config";
 import { resolvePaymentProvider } from "./providers";
 import { setLogSink } from "../logger";
 import { orderTotalsConsistent, type Order, type OrderLine } from "./order";
@@ -108,7 +108,7 @@ test("the Stripe checkout page lasts exactly as long as the validated key hold",
       const before = Math.floor(Date.now() / 1000);
       await p.createCheckout({ orderId: "o", orderNumber: "LH-1", amountCents: 100, currency: "EUR", idempotencyKey: `k-${raw}`, successUrl: "https://x/s", cancelUrl: "https://x/c" });
       const expires = Number(new URLSearchParams(bodies.at(-1)).get("expires_at"));
-      assert.ok(Math.abs(expires - before - minutes * 60) <= 5, `PAYMENT_HOLD_MINUTES=${raw} -> ${minutes} minutes`);
+      assert.ok(Math.abs(expires - before - minutes * 60 - CHECKOUT_EXPIRY_MARGIN_S) <= 5,`PAYMENT_HOLD_MINUTES=${raw} -> ${minutes} minutes`);
     }
   } finally {
     globalThis.fetch = realFetch;

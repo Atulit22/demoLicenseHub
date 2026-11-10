@@ -1,25 +1,28 @@
 import Link from "next/link";
 import { footerGroups, site } from "@/lib/site";
+import { sellerLines, type SellerDetails } from "@/lib/sellerDetails";
 
-/** Company details appear only for the fields that have been configured in lib/site.ts. */
-function companyLines() {
-  const c = site.company;
-  return [c.legalName, c.address, c.vatId ? `VAT ID ${c.vatId}` : null].filter((x): x is string => Boolean(x));
-}
-
-export function SiteFooter() {
-  const company = companyLines();
+/** `seller`: the public details from Admin > Settings (see lib/sellerDetails.ts); null while they stream in. Unset fields are omitted. */
+export function SiteFooter({ seller = null }: { seller?: SellerDetails | null }) {
+  const company = seller ? sellerLines(seller, { contact: false }) : [];
   return (
     <footer className="bg-dark-footer text-white">
       <div className="header-gradient-bg h-[3px]" aria-hidden />
       <div className="store-container grid gap-10 py-10 sm:grid-cols-2 lg:grid-cols-[1.4fr_1fr_1fr_1fr]">
         <div className="space-y-2 sm:col-span-2 lg:col-span-1">
-          <p className="text-lg font-bold tracking-tight">{site.name}</p>
+          <p className="text-lg font-bold tracking-tight">{seller?.tradingName || site.name}</p>
           <p className="max-w-xs text-sm text-on-dark-muted">{site.tagline}</p>
-          {site.company.supportEmail && (
+          {seller?.supportEmail && (
             <p className="text-sm">
-              <a href={`mailto:${site.company.supportEmail}`} className="text-on-dark-muted hover:text-tb-orange hover:underline">
-                {site.company.supportEmail}
+              <a href={`mailto:${seller.supportEmail}`} className="text-on-dark-muted hover:text-tb-orange hover:underline">
+                {seller.supportEmail}
+              </a>
+            </p>
+          )}
+          {seller?.supportPhone && (
+            <p className="text-sm">
+              <a href={`tel:${seller.supportPhone.replace(/[^\d+]/g, "")}`} className="text-on-dark-muted hover:text-tb-orange hover:underline">
+                {seller.supportPhone}
               </a>
             </p>
           )}

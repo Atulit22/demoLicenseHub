@@ -20,13 +20,14 @@
 import { inTransaction, type Prisma, type PrismaClient } from "../db/prisma";
 import { setPaymentStatus, transitionOrder, type Order } from "../commerce/order";
 import { PaymentMismatchError, PaymentNotConfiguredError, PaymentProviderError, type PaymentProvider, type ProviderEvent } from "../commerce/payment";
-import { checkRefundAmount, committedCents, refundableCents, succeededCents, type RefundAmountError, type RevealedKeyPolicy } from "../commerce/refund";
+import { checkRefundAmount, committedCents, LATE_CAPTURE_REFUND_REASON, lateCaptureRefundAlert, refundableCents, succeededCents, type RefundAmountError, type RevealedKeyPolicy } from "../commerce/refund";
 import { assertLicenceTransition, assertPaymentTransition, type PaymentStatus } from "../commerce/status";
 import { log } from "../logger";
 import { appendAudit, type AuditActor } from "./adminAudit";
 import { recordFulfilmentEvents, recordReleases } from "./fulfilmentEvents";
-import { resolveBySystem } from "./opsExceptions";
+import { raiseException, resolveBySystem } from "./opsExceptions";
 import { lockOrder, orderSelect, persistOrderChange, toDomainOrder } from "./orders";
+import { activeHold } from "./providerCases";
 
 const refundSelect = { id: true, paymentId: true, orderId: true, orderItemId: true, amountCents: true, currency: true, reason: true, status: true, actor: true, actorEmail: true, providerRefundId: true, providerStatus: true, failureCode: true, attempts: true, createdAt: true, completedAt: true } as const;
 export type RefundRow = Prisma.RefundGetPayload<{ select: typeof refundSelect }>;
@@ -42,6 +43,8 @@ export type RefundFailure =
   | "payment_not_found" | "payment_not_refundable" | "invalid_item" | "exceeds_line_total" | "licence_revealed" | "revealed_ack_required"
   /** An earlier refund on this payment failed with an unknown outcome at the provider: retry THAT refund before asking for another. */
   | "refund_outcome_unknown"
+  /** The provider reported a refund or dispute for this payment that LicenseHub cannot reconcile (a ProviderCase): no refund is created or sent until an administrator releases the hold. */
+  | "payment_on_hold"
   | RefundAmountError;
 
 // ---------- ledger reads ----------
@@ -103,6 +106,9 @@ export async function requestRefundInTx(tx: Prisma.TransactionClient, req: Refun
     if (repeat) return { ok: true, refund: repeat, created: false }; // the same request again: nothing is created or re-checked
 
     if (!SETTLED.includes(payment.status)) return { ok: false, code: "payment_not_refundable" };
+    // After the idempotent repeat above (nothing new is created) and under the order lock the hold is written under: a hold and a new refund
+    // cannot both be granted. The unknown-outcome rule below still applies once the hold is released.
+    if (await activeHold(tx, payment.id)) return { ok: false, code: "payment_on_hold" };
     // The provider may have paid out an earlier refund whose call timed out. A new refund (new id, new provider idempotency key) could
     // then pay the same money twice, so it waits until that refund is retried and its outcome is known.
     if (await tx.refund.findFirst({ where: { paymentId: payment.id, status: "failed", providerStatus: "unknown" }, select: { id: true } })) return { ok: false, code: "refund_outcome_unknown" };
@@ -137,10 +143,10 @@ export async function requestRefundInTx(tx: Prisma.TransactionClient, req: Refun
 
 // ---------- execute (hand to the provider) ----------
 
-export type ExecuteOutcome = { ok: true; refund: RefundRow; alreadyInProgress: boolean } | { ok: false; code: "refund_not_found" | "refund_not_executable" | "exceeds_refundable" };
+export type ExecuteOutcome = { ok: true; refund: RefundRow; alreadyInProgress: boolean } | { ok: false; code: "refund_not_found" | "refund_not_executable" | "exceeds_refundable" | "payment_on_hold" };
 
 type Claim =
-  | { kind: "refused"; code: "refund_not_executable" | "exceeds_refundable" }
+  | { kind: "refused"; code: "refund_not_executable" | "exceeds_refundable" | "payment_on_hold" }
   | { kind: "done"; refund: RefundRow }
   | { kind: "claimed"; refund: RefundRow; providerPaymentId: string | null; paymentProvider: string };
 
@@ -159,6 +165,9 @@ export async function executeRefund(client: PrismaClient, refundId: string, prov
     if (refund.status === "processing" || refund.status === "succeeded") return { kind: "done", refund };
     const payment = await tx.payment.findUniqueOrThrow({ where: { id: refund.paymentId }, select: paymentSelect });
     if (!SETTLED.includes(payment.status)) return { kind: "refused", code: "refund_not_executable" };
+    // Neither a first send nor a retry (including the retry of an unknown outcome) goes to the provider while a case holds this payment. A
+    // refund already processing or succeeded returned above and is untouched: the hold never rewrites what the ledger already says.
+    if (await activeHold(tx, payment.id)) return { kind: "refused", code: "payment_on_hold" };
     const retry = refund.status === "failed";
     if (retry) {
       // A failed refund gave its amount back; taking it again must still fit.
@@ -243,7 +252,9 @@ async function completeRefund(tx: Prisma.TransactionClient, refundId: string, au
     if (line && lineRefunded >= line.totalCents) itemIds.add(line.id);
   }
   const revoked = itemIds.size ? await withdrawLicences(tx, refund.orderId, [...itemIds], `refund ${refund.id}`, refund.actor, now) : 0;
-  if (before.status === "failed" || before.status === "cancelled") await resolveBySystem(tx, `late_capture:${refund.paymentId}`, `refund ${refund.id} completed: the money was returned`, now);
+  if (before.status === "failed" || before.status === "cancelled") await resolveBySystem(tx, `late_capture:${refund.paymentId}`, `refund ${refund.id} completed: the provider confirmed the refund`, now);
+  // A refund that earlier failed or had an unknown outcome has now been confirmed by the provider.
+  await resolveBySystem(tx, `late_capture_refund_failed:${refund.id}`, `refund ${refund.id} completed: the provider confirmed the refund`, now);
   await appendAudit(tx, audit, { action: "refund.complete", entityType: "Refund", entityId: refund.id, metadata: { orderId: refund.orderId, paymentId: refund.paymentId, amountCents: refund.amountCents, currency: refund.currency, paymentStatus: paymentTo, orderStatus: orderTo, licencesRevoked: revoked, providerRefundId: refund.providerRefundId } });
   return done;
 }
@@ -312,5 +323,18 @@ export async function applyRefundEvent(tx: Prisma.TransactionClient, provider: s
   if (refund.status !== "processing") return "ignored"; // already finished (a failure cannot undo a success)
   await tx.refund.update({ where: { id: refund.id }, data: { status: "failed", failureCode: (event.failureCode ?? "provider_declined").slice(0, 60), providerStatus: "failed", completedAt: now } });
   await appendAudit(tx, audit, { action: "refund.fail", entityType: "Refund", entityId: refund.id, metadata: { orderId: refund.orderId, amountCents: refund.amountCents, currency: refund.currency, failureCode: event.failureCode ?? "provider_declined" } });
+  // A late capture's refund that the provider accepted and then failed leaves the customer unrefunded and `late_capture` open: say so in the
+  // same transaction (an administrator's own refund failing is already visible on the order's refund panel).
+  if (refund.reason.startsWith(LATE_CAPTURE_REFUND_REASON)) {
+    await raiseException(tx, {
+      type: "late_capture_refund_failed",
+      severity: "critical",
+      summary: lateCaptureRefundAlert("failed_after_acceptance", event.failureCode ?? "provider_declined"),
+      orderId: refund.orderId,
+      paymentId: refund.paymentId,
+      detail: { refundId: refund.id, problem: "failed_after_acceptance", code: (event.failureCode ?? "provider_declined").slice(0, 60) },
+      dedupeKey: `late_capture_refund_failed:${refund.id}`,
+    });
+  }
   return "applied";
 }

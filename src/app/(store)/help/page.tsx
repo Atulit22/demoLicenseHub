@@ -1,3 +1,4 @@
+import Link from "next/link";
 import type { ReactNode } from "react";
 import { PageHeader } from "@/components/layout/PageHeader";
 import { AVAILABILITY_TEXT, LICENCE_TYPE_LABEL, REGION_NAME } from "@/lib/format";
@@ -62,7 +63,11 @@ export default function HelpPage() {
         <p>Some products are listed for reference before {site.name} has confirmed supply or a price. They show no price and cannot be added to the basket. A publisher’s own list price, where one is shown, is labelled as such and is not a {site.name} offer.</p>
       </Block>
       <Block id="lists" title="Basket, saved products and compare">
-        <p>Your basket, saved products and comparison are kept in this browser on this device. There are no customer accounts yet, so they are not shared between devices.</p>
+        <p>Your basket, saved products and comparison are kept in this browser on this device, so they are not shared between devices. Orders, licence keys, invoices and support requests belong to your account and are available wherever you sign in.</p>
+      </Block>
+      <Block id="after-purchase" title="After you buy">
+        <p>When your payment is confirmed, your licence key is ready in your account under <Link href="/account/orders" className="font-medium text-primary hover:underline">Orders</Link>: open the order and choose &ldquo;Show licence key&rdquo;. A key is shown only to you, when you ask for it, and is never sent by email. Paid orders also have an invoice to download there.</p>
+        <p>If a key does not work, open the order, show the key and choose &ldquo;This key does not work&rdquo;. That sends a report to our team, which reviews it and answers you under <Link href="/account/support" className="font-medium text-primary hover:underline">Support requests</Link>. For anything else, including a refund request, use &ldquo;Get help&rdquo; on the order or <Link href="/account/support/new" className="font-medium text-primary hover:underline">open a support request</Link>.</p>
       </Block>
     </div>
   );

@@ -1,3 +1,5 @@
+> **Partly stale (checked 2026-11-10).** Statements below that checkout, refunds, a payment adapter or SMTP do not exist are out of date; current status is in [LAUNCH-ROADMAP.md](LAUNCH-ROADMAP.md). The "who must decide" content still applies.
+
 # Transactional email: requirements
 
 **Status: NO PROVIDER SELECTED.** Resend, Postmark, Amazon SES, SendGrid, Mailgun and Brevo are all realistic candidates; none is

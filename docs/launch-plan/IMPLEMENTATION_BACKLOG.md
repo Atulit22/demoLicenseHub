@@ -1,3 +1,5 @@
+> **History, not current status.** Superseded by [docs/LAUNCH-ROADMAP.md](LAUNCH-ROADMAP.md); verified state and the prioritized list live there.
+
 # LicenseHub — Implementation Backlog
 
 Prioritised, actionable tasks grouped by milestone (see [MASTER_ROADMAP](MASTER_ROADMAP.md)). IDs match the roadmap

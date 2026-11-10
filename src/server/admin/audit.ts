@@ -24,13 +24,14 @@ export const AUDIT_ACTIONS = [
   "customer.status",
   "order.cancel", "exception.resolve",
   "refund.request", "refund.process", "refund.retry", "refund.complete", "refund.fail",
+  "provider_case.open", "provider_case.update", "provider_case.reopen", "provider_case.release",
   "admin.role", "admin.status",
   "admin.password.change", "admin.password.reset",
   "admin.mfa.enable", "admin.mfa.disable", "admin.mfa.reset", "admin.mfa.recovery_used", "admin.mfa.recovery_regenerate",
   "admin.invite", "admin.invite.revoke", "admin.invite.accept",
   "admin.session.revoke",
   "coupon.create", "coupon.update", "coupon.delete",
-  "support.reply", "support.status", "refund_request.decide",
+  "support.reply", "support.status", "refund_request.decide", "licence_report.decide",
   "settings.update",
 ] as const;
 export type AuditAction = (typeof AUDIT_ACTIONS)[number];

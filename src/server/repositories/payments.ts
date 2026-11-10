@@ -14,10 +14,11 @@
 //   - webhooks: (provider, event id) is unique. The first delivery is processed; any repeat is ignored. A
 //     delivery rejected for a mismatch is remembered as rejected, so a replay of it is rejected again.
 
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { inTransaction, isUniqueViolation, type Db, type Prisma, type PrismaClient } from "../db/prisma";
 import { applyProviderEvent, beginPayment, PaymentMismatchError, type PaymentProvider, type PaymentRecord, type ProviderEvent } from "../commerce/payment";
 import { orderTotalsConsistent, setPaymentStatus, transitionOrder, type Order } from "../commerce/order";
+import { LATE_CAPTURE_REFUND_REASON, lateCaptureRefundAlert, type LateCaptureRefundProblem } from "../commerce/refund";
 import { orderability } from "../commerce/variant";
 import { log } from "../logger";
 import { fulfilOrder } from "./licences";
@@ -25,7 +26,7 @@ import { getOrderById, lockOrder, orderSelect, persistOrderChange, toDomainOrder
 import { getVariantsByIds, lookupFrom } from "./products";
 import { latePaymentRefundEmail } from "../mail/templates";
 import { enqueueEmail } from "./emailOutbox";
-import { raiseException } from "./opsExceptions";
+import { raiseException, resolveBySystem } from "./opsExceptions";
 import { applyRefundEvent, executeRefund, findRefundByProviderRef, isRefundEvent, requestRefundInTx, SYSTEM_ACTOR } from "./refunds";
 import { extendHold, lockAndCheckHold, PAYMENT_HOLD_MS } from "./reservations";
 import { issueInvoiceInTx } from "./business";
@@ -44,6 +45,12 @@ export async function getPaymentForCustomer(db: Db, customerId: string, paymentI
 export async function getPaymentByProviderRef(db: Db, provider: string, providerPaymentId: string): Promise<PaymentRecord | null> {
   const row = await db.payment.findUnique({ where: { provider_providerPaymentId: { provider, providerPaymentId } }, select: paymentSelect });
   return row ? toRecord(row) : null;
+}
+
+/** The customer's own order's payment that is still open at the provider (pending or authorized, with a stored provider reference), if any. */
+export async function findOpenProviderPayment(db: Db, customerId: string, orderId: string): Promise<{ id: string; provider: string; providerPaymentId: string } | null> {
+  const row = await db.payment.findFirst({ where: { orderId, order: { customerId }, status: { in: ["pending", "authorized"] }, providerPaymentId: { not: null } }, orderBy: { createdAt: "desc" }, select: { id: true, provider: true, providerPaymentId: true } });
+  return row?.providerPaymentId ? { id: row.id, provider: row.provider, providerPaymentId: row.providerPaymentId } : null;
 }
 
 export type StartPaymentFailure = "order_not_found" | "payment_conflict" | "order_not_payable" | "item_unavailable" | "order_totals_mismatch" | "reservation_unavailable";
@@ -127,6 +134,63 @@ export async function attachProviderReference(db: Db, paymentId: string, provide
   }
 }
 
+export type ReferenceOutcome = "attached" | "already" | "conflict";
+
+/**
+ * Stores the provider's id for a payment, atomically and without ever overwriting: "attached" (it was empty), "already" (the same id was
+ * stored before: a retry or a concurrent webhook binding got there first) or "conflict" (a DIFFERENT id is stored, or the id belongs to
+ * another payment). Unlike attachProviderReference the caller learns which, so a failure is never silently treated as success.
+ */
+export async function ensureProviderReference(db: Db, paymentId: string, provider: string, providerPaymentId: string): Promise<ReferenceOutcome> {
+  try {
+    if ((await db.payment.updateMany({ where: { id: paymentId, provider, providerPaymentId: null }, data: { providerPaymentId } })).count === 1) return "attached";
+  } catch (e) {
+    if (isUniqueViolation(e)) return "conflict"; // this session id is already stored on another payment
+    throw e;
+  }
+  const row = await db.payment.findUnique({ where: { id: paymentId }, select: { providerPaymentId: true } });
+  return row?.providerPaymentId === providerPaymentId ? "already" : "conflict";
+}
+
+/** On failure, `verified` is the payment attempt as the DATABASE knows it (present whenever the claimed id exists): the only ids safe to copy into an exception. */
+export type BindOutcome = { ok: true; payment: PaymentRecord } | { ok: false; reason: "not_found" | "mismatch" | "conflict"; detail: string; verified?: { paymentId: string; orderId: string } };
+
+/**
+ * A VERIFIED event named a local payment attempt (event.paymentRef) but no payment holds the event's provider reference: the reference was
+ * never stored (a crash or database error after the provider created the checkout). Attach it, but only after proving the association:
+ *   - the payment exists, belongs to this provider and to the order the event names (the order id alone never identifies an attempt),
+ *   - the event's amount and currency equal the payment's,
+ *   - the payment has no reference yet (a stored one is never replaced) and no other payment holds this one (unique index).
+ * Runs under the order lock, so a concurrent duplicate event or the job that settles stale payments cannot interleave; the second caller
+ * sees "already" and succeeds with the same payment. Nothing is attached on a mismatch.
+ */
+export async function bindProviderReference(client: PrismaClient, provider: string, event: ProviderEvent): Promise<BindOutcome> {
+  const ref = event.paymentRef;
+  if (!ref) return { ok: false, reason: "not_found", detail: "event carries no payment attempt" };
+  const probe = await client.payment.findUnique({ where: { id: ref.paymentId }, select: { orderId: true } });
+  if (!probe) return { ok: false, reason: "not_found", detail: "no such payment attempt" };
+  const verified = { paymentId: ref.paymentId, orderId: probe.orderId };
+  try {
+    return await inTransaction(client, async (tx): Promise<BindOutcome> => {
+      await lockOrder(tx, probe.orderId);
+      const p = await tx.payment.findUnique({ where: { id: ref.paymentId }, select: paymentSelect });
+      if (!p) return { ok: false, reason: "not_found", detail: "no such payment attempt" };
+      if (p.provider !== provider) return { ok: false, reason: "mismatch", detail: "payment belongs to another provider", verified };
+      if (p.orderId !== ref.orderId) return { ok: false, reason: "mismatch", detail: "payment is for a different order", verified };
+      if (p.amountCents !== event.amountCents || p.currency !== event.currency) return { ok: false, reason: "mismatch", detail: "amount or currency differs from the payment", verified };
+      if (p.providerPaymentId === event.providerPaymentId) return { ok: true, payment: toRecord(p) }; // bound meanwhile by an identical event
+      if (p.providerPaymentId !== null) return { ok: false, reason: "conflict", detail: "payment already holds a different provider reference", verified };
+      const done = await tx.payment.updateMany({ where: { id: p.id, providerPaymentId: null }, data: { providerPaymentId: event.providerPaymentId } });
+      if (done.count !== 1) return { ok: false, reason: "conflict", detail: "reference changed concurrently", verified };
+      log("warn", "payment.reference_recovered", { provider, paymentId: p.id, eventId: event.id });
+      return { ok: true, payment: toRecord({ ...p, providerPaymentId: event.providerPaymentId }) };
+    });
+  } catch (e) {
+    if (isUniqueViolation(e)) return { ok: false, reason: "conflict", detail: "this provider reference is held by another payment", verified };
+    throw e;
+  }
+}
+
 /** The provider refused to create the payment: fail the payment and the order together. */
 export function failStartedPayment(client: PrismaClient, paymentId: string, code: string, now: Date, followUp?: (tx: Prisma.TransactionClient, orderId: string) => Promise<void>): Promise<boolean> {
   return inTransaction(client, async (tx) => {
@@ -173,12 +237,24 @@ export type EventOutcome =
 
 /** Applies one VERIFIED provider event. Safe to call any number of times with the same event. */
 export async function processProviderEvent(client: PrismaClient, provider: string, event: ProviderEvent, now: Date, opts: Pick<SettleOptions, "siteUrl"> = {}): Promise<EventOutcome> {
-  const payment = await getPaymentByProviderRef(client, provider, event.providerPaymentId);
-  if (!payment) {
-    // Not recorded as processed, so the provider's retry can succeed once the payment reference is attached.
-    log("warn", "payment.event.unknown_payment", { provider, eventId: event.id, type: event.type });
-    return { outcome: "unknown_payment" };
+  let payment = await getPaymentByProviderRef(client, provider, event.providerPaymentId);
+  if (payment && event.paymentRef && payment.id !== event.paymentRef.paymentId) {
+    // The reference is stored on one payment but the signed event says it belongs to another attempt: never guess which is right.
+    return reject(client, provider, event, "mismatch", "event names a different payment attempt than the one holding this reference", { paymentId: payment.id, orderId: payment.orderId });
   }
+  if (!payment && event.paymentRef) {
+    // The provider created the checkout but its id was never stored (crash or database error in between): prove the association, attach.
+    const bound = await bindProviderReference(client, provider, event);
+    if (bound.ok) {
+      payment = bound.payment;
+      // The stale-payment job may already have raised "no provider reference" for this attempt: the reference is back, so it closes itself.
+      await resolveBySystem(client, `payment_reference_missing:${payment.id}`, "the provider reference was recovered from a verified event", now).catch(() => undefined);
+    } else if (bound.reason !== "not_found") return reject(client, provider, event, bound.reason, bound.detail, bound.verified);
+  }
+  // Not recorded as processed (the answer is 404), so the provider's retry can succeed once the payment reference is attached.
+  if (!payment) return unmatched(client, provider, event);
+  // NOTE: a `payment_unmatched` exception is NOT closed here. Holding the reference is not settlement: the event can still be rejected
+  // (amount, currency) or fail. It is closed below, only once this paid event has actually been applied.
   // A refund event for a refund we have no record of (yet) is not recorded as processed, so the provider's retry can succeed once the
   // refund carries the provider's reference.
   if ((event.type === "refund.succeeded" || event.type === "refund.failed") && !(event.providerRefundId && (await findRefundByProviderRef(client, payment.id, event.providerRefundId)))) {
@@ -186,7 +262,7 @@ export async function processProviderEvent(client: PrismaClient, provider: strin
     return { outcome: "unknown_refund" };
   }
   try {
-    return await inTransaction(client, async (tx): Promise<EventOutcome> => {
+    const settled = await inTransaction(client, async (tx): Promise<EventOutcome> => {
       await lockOrder(tx, payment.orderId);
       const inserted = await tx.paymentWebhookEvent.createMany({ data: [{ provider, eventId: event.id }], skipDuplicates: true });
       if (inserted.count === 0) {
@@ -225,15 +301,80 @@ export async function processProviderEvent(client: PrismaClient, provider: strin
       await tx.paymentWebhookEvent.update({ where: { provider_eventId: { provider, eventId: event.id } }, data: { processedAt: now } });
       return { outcome: result.outcome === "duplicate" ? "duplicate" : result.outcome };
     });
+    // The money this paid event reported is now recorded (applied, a redelivery of an event that was, or a late capture that is being
+    // refunded under its own exception): only now does "a paid session nobody held" stop being an open question. A rejected, ignored or
+    // failed settlement leaves it open.
+    if (event.type === "payment.paid" && (settled.outcome === "applied" || settled.outcome === "duplicate" || settled.outcome === "late_capture")) {
+      await resolveBySystem(client, unmatchedKey(provider, event.providerPaymentId), "the paid event was matched to a payment and settled", now).catch(() => undefined);
+    }
+    return settled;
   } catch (e) {
     if (e instanceof PaymentMismatchError) {
       // The transaction rolled back: nothing mutated. Remember the delivery as rejected (processedAt stays null).
       await client.paymentWebhookEvent.createMany({ data: [{ provider, eventId: event.id }], skipDuplicates: true });
       log("warn", "payment.event.rejected", { provider, eventId: event.id, type: event.type, reason: e.message });
+      if (event.type === "payment.paid") {
+        // A signed "paid" that disagrees with the payment it belongs to is possible money with no settlement: put it in front of a person.
+        await raiseException(client, {
+          type: "payment_event_rejected",
+          severity: "critical",
+          summary: `A signed provider event reports this payment as PAID but was rejected (${e.message}). Nothing was changed, so the order is not paid here. Check the payment at the provider: if the customer was charged, reconcile it by hand (docs/PAYMENTS-STRIPE.md).`,
+          orderId: payment.orderId,
+          paymentId: payment.id,
+          detail: { eventId: clip(event.id), eventAmountCents: event.amountCents, eventCurrency: event.currency, paymentAmountCents: payment.amountCents, paymentCurrency: payment.currency },
+          dedupeKey: `payment_event_rejected:${provider.slice(0, 40)}:${digest(event.id)}`,
+        }).catch((err: unknown) => log("error", "payment.reject_exception_failed", { error: err instanceof Error ? err.name : "unknown" }));
+      }
       return { outcome: "rejected", reason: e.message };
     }
     throw e;
   }
+}
+
+const digest = (v: string) => createHash("sha256").update(v).digest("hex").slice(0, 40);
+/** Provider-supplied text is data, never trusted: bounded before it goes into an exception's detail. */
+const clip = (v: unknown, n = 120): string | null => (typeof v === "string" ? v.slice(0, n) : null);
+const unmatchedKey = (provider: string, providerPaymentId: string) => `payment_unmatched:${provider.slice(0, 40)}:${digest(providerPaymentId)}`;
+
+/**
+ * A verified event for a payment nobody holds: no stored reference, and the event names no known attempt (an attempt id that does not exist,
+ * or none at all, as on checkouts created before the metadata change). The answer stays "unknown_payment" (404) so the provider's retry can
+ * succeed once the reference is stored. A PAID event is money, so it is also put in front of a person: ONE exception per provider session
+ * however often it is redelivered, closed automatically when a payment holds the reference later. Other event kinds (pending, failed) are
+ * only logged. Ids copied from the event go in `detail` only (clipped), never in the exception's order/payment columns: nothing in an
+ * event is trusted as a pointer to our own rows.
+ */
+async function unmatched(db: Db, provider: string, event: ProviderEvent): Promise<EventOutcome> {
+  log("warn", "payment.event.unknown_payment", { provider, eventId: event.id, type: event.type, namesAttempt: event.paymentRef !== undefined });
+  if (event.type === "payment.paid") {
+    await raiseException(db, {
+      type: "payment_unmatched",
+      severity: "critical",
+      summary: "A signed provider event reports a PAID checkout, but no LicenseHub payment holds that provider reference and the event does not name a known payment attempt. Money may have been taken for nothing. The provider keeps retrying; if the reference is stored later this closes by itself, otherwise reconcile it by hand (docs/PAYMENTS-STRIPE.md, \"A payment with no provider reference\").",
+      detail: { provider: clip(provider, 40), providerPaymentId: clip(event.providerPaymentId), eventId: clip(event.id), amountCents: event.amountCents, currency: event.currency, event: event.paymentRef ? "names an attempt that does not exist" : "names no payment attempt", claimedPaymentId: clip(event.paymentRef?.paymentId), claimedOrderId: clip(event.paymentRef?.orderId) },
+      dedupeKey: unmatchedKey(provider, event.providerPaymentId),
+    }).catch((e: unknown) => log("error", "payment.unmatched_exception_failed", { error: e instanceof Error ? e.name : "unknown" }));
+  }
+  return { outcome: "unknown_payment" };
+}
+
+/**
+ * A signed event whose payment attempt contradicts what we hold (wrong order, amount or currency, a different stored reference, or a
+ * reference held by another attempt): change nothing, put it in front of a person (one exception per event), answer "rejected".
+ * `verified` is the attempt as the database knows it; the event's own claims appear only in `detail`.
+ */
+async function reject(db: Db, provider: string, event: ProviderEvent, code: string, detail: string, verified?: { paymentId: string; orderId: string }): Promise<EventOutcome> {
+  log("error", "payment.event.reference_rejected", { eventId: event.id, type: event.type, code });
+  await raiseException(db, {
+    type: "payment_reference_unmatched",
+    severity: "critical",
+    summary: `A signed provider event could not be matched to a payment (${detail}). Nothing was changed. Money may have been taken: check the payment at the provider.`,
+    paymentId: verified?.paymentId ?? null,
+    orderId: verified?.orderId ?? null,
+    detail: { code, eventType: event.type, eventId: clip(event.id), providerPaymentId: clip(event.providerPaymentId), amountCents: event.amountCents, currency: event.currency, claimedPaymentId: clip(event.paymentRef?.paymentId), claimedOrderId: clip(event.paymentRef?.orderId) },
+    dedupeKey: `payment_reference_unmatched:${provider.slice(0, 40)}:${digest(event.id)}`,
+  }).catch((e: unknown) => log("error", "payment.reference_exception_failed", { error: e instanceof Error ? e.name : "unknown" }));
+  return { outcome: "rejected", reason: detail };
 }
 
 /** What the caller can supply beyond the event: the provider (to execute a late-capture refund) and the site address (for email links). */
@@ -245,12 +386,12 @@ export interface SettleOptions {
 /** Inside the event's transaction: ask for the full refund, raise the exception, email the customer. Returns the refund's id (null if it could not be requested). */
 async function recordLateCapture(tx: Prisma.TransactionClient, i: { order: Order; payment: PaymentRecord; siteUrl: string | null; now: Date }): Promise<string | null> {
   const { order, payment, now } = i;
-  const requested = await requestRefundInTx(tx, { paymentId: payment.id, amountCents: payment.amountCents, reason: `late capture: the payment arrived after the order was ${order.status}`, orderItemId: null, clientKey: `late-capture-${payment.id}`, actor: SYSTEM_ACTOR, revealedPolicy: "deny", revealedAcknowledged: false, now });
+  const requested = await requestRefundInTx(tx, { paymentId: payment.id, amountCents: payment.amountCents, reason: `${LATE_CAPTURE_REFUND_REASON}: the payment arrived after the order was ${order.status}`, orderItemId: null, clientKey: `late-capture-${payment.id}`, actor: SYSTEM_ACTOR, revealedPolicy: "deny", revealedAcknowledged: false, now });
   const refundId = requested.ok ? requested.refund.id : null;
   await raiseException(tx, {
     type: "late_capture",
     severity: "critical",
-    summary: `Money was captured for order ${order.orderNumber}, which had already ${order.status === "failed" ? "failed" : "been cancelled"}. ${refundId ? "A full refund was requested automatically." : "An automatic refund was not possible: refund it by hand."}`,
+    summary: `Money was captured for order ${order.orderNumber}, which had already ${order.status === "failed" ? "failed" : "been cancelled"}. ${refundId ? "A full refund has been REQUESTED, not completed: it is done only when the provider confirms it (this exception then closes by itself). If the provider refuses it or its outcome is unknown, a separate critical exception is raised." : "No refund could be requested automatically: refund it by hand at the provider."}`,
     orderId: order.id,
     paymentId: payment.id,
     detail: { orderStatus: order.status, amountCents: payment.amountCents, currency: payment.currency, refundId, refundRefused: requested.ok ? null : requested.code },
@@ -277,7 +418,31 @@ export async function processEventAndFulfil(client: PrismaClient, provider: stri
   const outcome = await processProviderEvent(client, provider, event, now, { siteUrl: opts.siteUrl });
   // A late capture is refunded straight away when we hold the provider; the refund is "processing" until the provider confirms it.
   if (outcome.outcome === "late_capture" && outcome.refundId && opts.provider) {
-    await executeRefund(client, outcome.refundId, opts.provider, SYSTEM_ACTOR, now).catch((e: unknown) => log("error", "refund.late_capture.execute_failed", { refundId: outcome.refundId, error: e instanceof Error ? e.name : "unknown" }));
+    // "processing" = the provider accepted the request; only its confirmation completes it. Anything else leaves the money unreturned: tell a person.
+    let problem: { kind: LateCaptureRefundProblem; code: string } | null = null;
+    try {
+      const done = await executeRefund(client, outcome.refundId, opts.provider, SYSTEM_ACTOR, now);
+      if (!done.ok) problem = { kind: "not_sent", code: done.code };
+      else if (done.refund.status === "failed") {
+        const ps = done.refund.providerStatus;
+        problem = { kind: ps === "unknown" ? "unknown_outcome" : ps === "rejected" ? "rejected" : "not_sent", code: done.refund.failureCode ?? "failed" };
+      }
+    } catch (e) {
+      log("error", "refund.late_capture.execute_failed", { refundId: outcome.refundId, error: e instanceof Error ? e.name : "unknown" });
+      problem = { kind: "unknown_outcome", code: "error" }; // it may have reached the provider before the error: assume the worst
+    }
+    if (problem) {
+      const p = await getPaymentByProviderRef(client, provider, event.providerPaymentId);
+      await raiseException(client, {
+        type: "late_capture_refund_failed",
+        severity: "critical",
+        summary: lateCaptureRefundAlert(problem.kind, problem.code),
+        orderId: p?.orderId ?? null,
+        paymentId: p?.id ?? null,
+        detail: { refundId: outcome.refundId, problem: problem.kind, code: problem.code },
+        dedupeKey: `late_capture_refund_failed:${outcome.refundId}`,
+      }).catch(() => undefined);
+    }
   }
   if (event.type !== "payment.paid" || (outcome.outcome !== "applied" && outcome.outcome !== "duplicate")) return outcome;
   const payment = await getPaymentByProviderRef(client, provider, event.providerPaymentId);

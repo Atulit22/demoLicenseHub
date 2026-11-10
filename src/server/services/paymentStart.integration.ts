@@ -4,6 +4,7 @@
 
 import assert from "node:assert/strict";
 import { after, before, beforeEach, test } from "node:test";
+import { PAYMENT_HOLD_MARGIN_MS } from "../commerce/config";
 import { createFakePaymentProvider } from "../commerce/providers/fake";
 import { parseTaxConfig } from "../commerce/tax";
 import { orderability } from "../commerce/variant";
@@ -118,7 +119,8 @@ test("through the API the window comes from PAYMENT_HOLD_MINUTES", async () => {
   const order = await place(c, [[v, 1]]);
   const res = await post(c, order.id, "pay-key-cfg-01", NOW, {}, { ...ENABLED_ENV, PAYMENT_HOLD_MINUTES: "45" });
   assert.equal(res.status, 201);
-  assert.equal((await keysOf(order.id))[0].reservedUntil!.getTime(), NOW.getTime() + 45 * MIN);
+  // plus the margin that keeps the hold longer than the provider's checkout page (config.ts, PAYMENT_HOLD_MARGIN_MS)
+  assert.equal((await keysOf(order.id))[0].reservedUntil!.getTime(), NOW.getTime() + 45 * MIN + PAYMENT_HOLD_MARGIN_MS);
 });
 
 // ---------- hold gone ----------

@@ -1,7 +1,7 @@
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
 import { AuditHistory } from "../../_lib/AuditHistory";
-import { RefundDecision, SupportReply } from "@/components/admin/SupportControls";
+import { LicenceReportDecision, RefundDecision, SupportReply } from "@/components/admin/SupportControls";
 import { Badge, KV, LinkCell, Notice, PageHead, Panel, StatusBadge, TableSkeleton } from "@/components/admin/ui";
 import { formatDateTime, formatMoney, humanize } from "@/lib/admin/format";
 import { cx } from "@/lib/cx";
@@ -26,6 +26,7 @@ async function Content({ params }: { params: IdParams }) {
     if (!t) notFound();
     const canManage = can(ctx, "support:manage");
     const rr = t.refundRequestDetail;
+    const lr = t.licenceReportDetail;
     return (
       <>
         <PageHead back={{ href: "/admin/support", label: "Support" }} title={t.subject} description={<span className="font-mono">{t.number}</span>} />
@@ -60,6 +61,27 @@ async function Content({ params }: { params: IdParams }) {
                 { label: "Opened", value: formatDateTime(t.createdAt) },
               ]} />
             </Panel>
+            {lr && (
+              <Panel title="Reported licence key">
+                <KV columns={1} items={[
+                  { label: "State", value: <Badge tone={lr.status === "open" ? "warning" : lr.status === "replaced" || lr.status === "invalidated" ? "success" : "neutral"}>{humanize(lr.status)}</Badge> },
+                  { label: "Product", value: lr.productName },
+                  { label: "Key record", value: <span className="font-mono text-xs">{lr.licence.id}</span> },
+                  { label: "Key state", value: humanize(lr.licence.status) },
+                  { label: "Supplier", value: lr.licence.supplier ?? "Not recorded" },
+                  { label: "Import batch", value: lr.licence.batch ? <LinkCell href={`/admin/licences/batches/${lr.licence.batch.id}`}>{lr.licence.batch.purchaseReference ?? lr.licence.batch.sourceName ?? "Batch"}</LinkCell> : "Not recorded" },
+                  ...(lr.decisionNote ? [{ label: "Decision note", value: lr.decisionNote }] : []),
+                ]} />
+                <p className="mt-3 text-xs text-fg-muted">The key itself is never shown here. Use the supplier and batch details above to claim a credit or replacement from the supplier.</p>
+                {lr.status === "open" && (can(ctx, "licences:manage") && canManage ? (
+                  <div className="mt-4 border-t border-line pt-4">
+                    <LicenceReportDecision ticketId={t.id} replacementAvailable={lr.replacementAvailable} />
+                  </div>
+                ) : (
+                  <Notice tone="info">Deciding a licence report needs licences:manage and support:manage.</Notice>
+                ))}
+              </Panel>
+            )}
             {rr && (
               <Panel title="Refund request">
                 <KV columns={1} items={[

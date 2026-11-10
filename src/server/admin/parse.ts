@@ -567,6 +567,24 @@ export function parseConfirmedReason(body: unknown): Result<{ reason: string }> 
   return errors.length ? fail(...errors) : ok({ reason: reason! });
 }
 
+/**
+ * An administrator's decision on a customer's report that a licence key does not work. `note` is shown to the customer on the ticket and
+ * kept in the audit log, so it must not contain a key. It always needs a confirmation.
+ */
+export interface LicenceReportDecisionBody {
+  decision: "replace" | "invalidate" | "decline";
+  note: string;
+}
+export function parseLicenceReportDecision(body: unknown): Result<LicenceReportDecisionBody> {
+  const r = asRecord(body);
+  if (!r.ok) return r;
+  const errors = unknownKeys(r.value, ["confirm", "decision", "note"]);
+  if (r.value.confirm !== true) errors.push("confirm must be true");
+  if (r.value.decision !== "replace" && r.value.decision !== "invalidate" && r.value.decision !== "decline") errors.push("decision must be replace, invalidate or decline");
+  const note = text(r.value, "note", errors, { min: 5, max: 1000, required: true });
+  return errors.length ? fail(...errors) : ok({ decision: r.value.decision as LicenceReportDecisionBody["decision"], note: note! });
+}
+
 // ---------- refunds ----------
 
 export interface RefundBody {

@@ -5,10 +5,12 @@
 //   POST /api/support/tickets                 open one { subject, category, message, orderId?, refund?: { orderItemId?, reason } }
 //   GET  /api/support/tickets/<id>            one ticket and its messages (never staff-internal notes)
 //   POST /api/support/tickets/<id>/messages   reply { body }
-//   POST /api/support/tickets/<id>/close      close it (a pending refund request is withdrawn)
+//   POST /api/support/tickets/<id>/close      close it (a pending refund request or licence report is withdrawn)
+//   POST /api/orders/<id>/licences/<assignmentId>/report { description }   report a licence key that does not work: opens a ticket + report
 
 import { jsonError, jsonOk, route, type ApiDeps } from "../commerce/http";
 import { fail, isId, isRecord, ok, unknownKeys, type Result } from "../commerce/validation";
+import { openLicenceReport, type OpenReportOutcome } from "../repositories/licenceReports";
 import { customerClose, customerReply, getTicketForCustomer, listTicketsForCustomer, openTicket, REFUND_REASONS, TICKET_CATEGORIES, type OpenTicketOutcome, type RefundReason, type TicketCategory } from "../repositories/support";
 
 const NO_CONTROL = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/;
@@ -65,8 +67,40 @@ const OPEN_REFUSAL: Record<Exclude<OpenTicketOutcome, { ok: true }>["code"], [nu
   refund_already_requested: [409, "A refund request for this order is already being reviewed. You can follow it in your support requests."],
 };
 
+const parseLicenceReport = (body: unknown): Result<{ description: string }> => {
+  if (!isRecord(body)) return fail("body must be a JSON object");
+  const errors = unknownKeys(body, ["description"]);
+  const description = text(body.description, "description", errors, 10, 2000);
+  return errors.length ? fail(...errors) : ok({ description });
+};
+
+const REPORT_REFUSAL: Record<Exclude<OpenReportOutcome, { ok: true }>["code"], [number, string]> = {
+  not_found: [404, "That licence was not found in your account."],
+  not_delivered: [409, "Show the licence key first, then try it. If it does not work, report it here."],
+  not_reportable: [409, "This licence can no longer be reported: it was already replaced or withdrawn, or the order was refunded or cancelled."],
+  already_reported: [409, "This licence key has already been reported. You can follow it in your support requests."],
+};
+
 export function buildSupportHandlers(deps: Partial<ApiDeps> = {}) {
   return {
+    /** POST /api/orders/<id>/licences/<assignmentId>/report: the owner of the order reports a key they were shown. Opens a ticket; changes no key. */
+    reportLicence: route<{ description: string }>({
+      method: "POST",
+      auth: "customer",
+      commerce: "open",
+      rateLimit: { name: "support", by: "session" },
+      parse: parseLicenceReport,
+      run: async ({ session, input, db, params, now }) => {
+        if (!isId(params.id) || !isId(params.assignmentId)) return jsonError(404, "not_found");
+        const out = await openLicenceReport(db, { customerId: session!.id, orderId: params.id, assignmentId: params.assignmentId, description: input.description, now });
+        if (!out.ok) {
+          const [status, message] = REPORT_REFUSAL[out.code];
+          return jsonError(status, out.code, message);
+        }
+        return jsonOk({ ticket: out.ticket }, 201);
+      },
+    }, deps),
+
     list: route({
       method: "GET",
       auth: "customer",

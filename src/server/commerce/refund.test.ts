@@ -3,7 +3,25 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import { loadConfig } from "./config";
-import { canTransitionRefund, checkRefundAmount, committedCents, parseRevealedKeyPolicy, refundableCents, succeededCents, REFUND_STATUSES } from "./refund";
+import { canTransitionRefund, checkRefundAmount, committedCents, lateCaptureRefundAlert, parseRevealedKeyPolicy, refundableCents, succeededCents, REFUND_STATUSES, type LateCaptureRefundProblem } from "./refund";
+
+test("late-capture refund alerts: never claim a refund, always send the operator to the provider first, and an unknown outcome forbids a manual refund", () => {
+  const kinds: LateCaptureRefundProblem[] = ["unknown_outcome", "rejected", "failed_after_acceptance", "not_sent"];
+  for (const k of kinds) {
+    const text = lateCaptureRefundAlert(k, "some_code");
+    assert.ok(text.length <= 900, `${k}: must fit the exception summary (${text.length})`);
+    assert.doesNotMatch(text, /has been refunded|have refunded|refund (is|has been) (complete|completed|issued)/i, k);
+    assert.match(text, /Retry/, k);
+  }
+  const unknown = lateCaptureRefundAlert("unknown_outcome");
+  assert.match(unknown, /MAY ALREADY HAVE BEEN REFUNDED/);
+  assert.ok(unknown.indexOf("FIRST open this payment at Stripe") < unknown.indexOf("Retry"), "the provider check comes before the retry");
+  assert.match(unknown, /do NOT refund again by hand/);
+  assert.match(unknown, /24-hour idempotency window/);
+  assert.match(unknown, /not booked here/, "warns that a manual refund is not booked in the local ledger and leaves this refund unresolved");
+  for (const k of ["rejected", "failed_after_acceptance"] as const) assert.match(lateCaptureRefundAlert(k), /Check this payment at Stripe first/);
+  assert.equal(lateCaptureRefundAlert("rejected", "x<script>\n{bad}").includes("<script>"), false, "provider text is sanitised");
+});
 
 test("the revealed-key policy is 'deny' unless it is exactly 'allow'", () => {
   for (const unset of [undefined, "", "deny", "ALLOW", "Allow", "true", "1", "yes", " allow", "allow "]) assert.equal(parseRevealedKeyPolicy(unset), "deny", String(unset));

@@ -701,6 +701,7 @@ model Order {
   couponRedemption     CouponRedemption?
   supportTickets       SupportTicket[]
   refundRequests       RefundRequest[]
+  licenceReports       LicenceReport[]
   invoice              Invoice?
   placedAt             DateTime?
   createdAt            DateTime           @default(now())
@@ -794,29 +795,29 @@ enum RefundStatus {
 /// (a verified webhook or a synchronous confirmation); a database update alone never means the customer has the money.
 /// `orderItemId` is set when the refund is for one order line; (orderItemId, orderId) is a composite foreign key to the line.
 model Refund {
-  id               String       @id @default(cuid())
+  id               String         @id @default(cuid())
   paymentId        String
-  payment          Payment      @relation(fields: [paymentId], references: [id])
+  payment          Payment        @relation(fields: [paymentId], references: [id])
   orderId          String
-  order            Order        @relation(fields: [orderId], references: [id])
+  order            Order          @relation(fields: [orderId], references: [id])
   orderItemId      String?
   /// Composite key (line, order): a line of ANOTHER order cannot be referenced, and a line with refunds cannot be deleted.
-  orderItem        OrderItem?   @relation(fields: [orderItemId, orderId], references: [id, orderId], onDelete: Restrict)
+  orderItem        OrderItem?     @relation(fields: [orderItemId, orderId], references: [id, orderId], onDelete: Restrict)
   amountCents      Int
-  currency         String       @db.Char(3)
+  currency         String         @db.Char(3)
   reason           String
-  status           RefundStatus @default(requested)
+  status           RefundStatus   @default(requested)
   /// "<paymentId>:<client key>" for an administrator request, "evt:<provider>:<event id>" for a refund the provider reported itself.
-  idempotencyKey   String       @unique
+  idempotencyKey   String         @unique
   /// "admin:<id>", "system" or "provider:<key>". Copies, not foreign keys, so the history survives account changes.
   actor            String
   actorEmail       String?
   providerRefundId String?
   providerStatus   String?
   failureCode      String?
-  attempts         Int          @default(0)
-  createdAt        DateTime     @default(now())
-  updatedAt        DateTime     @updatedAt
+  attempts         Int            @default(0)
+  createdAt        DateTime       @default(now())
+  updatedAt        DateTime       @updatedAt
   completedAt      DateTime?
   refundRequest    RefundRequest?
 
@@ -875,16 +876,19 @@ model Coupon {
 
 /// One use of a coupon by one order, written in the order's own transaction. A failed or cancelled order no longer counts as a use.
 model CouponRedemption {
-  id            String   @id @default(cuid())
-  couponId      String
-  coupon        Coupon   @relation(fields: [couponId], references: [id])
-  orderId       String   @unique
-  order         Order    @relation(fields: [orderId], references: [id], onDelete: Cascade)
-  customerId    String
-  code          String
-  discountCents Int
-  currency      String   @db.Char(3)
-  createdAt     DateTime @default(now())
+  id                 String   @id @default(cuid())
+  couponId           String
+  coupon             Coupon   @relation(fields: [couponId], references: [id])
+  orderId            String   @unique
+  order              Order    @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  customerId         String
+  code               String
+  discountCents      Int
+  currency           String   @db.Char(3)
+  /// The coupon's firstOrderOnly flag at the moment this discount was granted (set in the order's transaction). NULL = recorded before the
+  /// column existed: unknown, and classified by the coupon's current flag as it always was. See docs/CHECKOUT.md, "First-order discount codes".
+  firstOrderSnapshot Boolean?
+  createdAt          DateTime @default(now())
 
   @@index([couponId, customerId])
 }
@@ -906,6 +910,7 @@ model SupportTicket {
   status         String           @default("open")
   messages       SupportMessage[]
   refundRequest  RefundRequest?
+  licenceReport  LicenceReport?
   lastActivityAt DateTime         @default(now())
   createdAt      DateTime         @default(now())
   updatedAt      DateTime         @updatedAt
@@ -962,13 +967,13 @@ model RefundRequest {
 /// One invoice per paid order, numbered from a gap-free sequence at the moment the order is first paid. The seller block is a COPY of the
 /// business settings at that moment, so later edits to the settings never change an issued invoice.
 model Invoice {
-  id          String   @id @default(cuid())
+  id       String   @id @default(cuid())
   /// e.g. INV-2026-000123. Unique and sequential (InvoiceCounter).
-  number      String   @unique
-  orderId     String   @unique
-  order       Order    @relation(fields: [orderId], references: [id])
-  seller      Json
-  issuedAt    DateTime @default(now())
+  number   String   @unique
+  orderId  String   @unique
+  order    Order    @relation(fields: [orderId], references: [id])
+  seller   Json
+  issuedAt DateTime @default(now())
 
   @@index([issuedAt])
 }
@@ -1061,16 +1066,47 @@ model LicenceInventory {
 
 /// Order item -> licence. `inventoryId @unique` makes a second assignment of the same key impossible in the database.
 model LicenceAssignment {
-  id          String           @id @default(cuid())
-  orderItemId String
-  orderItem   OrderItem        @relation(fields: [orderItemId], references: [id])
-  inventoryId String           @unique
-  inventory   LicenceInventory @relation(fields: [inventoryId], references: [id])
-  assignedAt  DateTime         @default(now())
-  deliveredAt DateTime?
-  revokedAt   DateTime?
+  id             String           @id @default(cuid())
+  orderItemId    String
+  orderItem      OrderItem        @relation(fields: [orderItemId], references: [id])
+  inventoryId    String           @unique
+  inventory      LicenceInventory @relation(fields: [inventoryId], references: [id])
+  assignedAt     DateTime         @default(now())
+  deliveredAt    DateTime?
+  revokedAt      DateTime?
+  /// Customer reports that this key does not work, and the report (if any) whose replacement this assignment is.
+  reports        LicenceReport[]  @relation("ReportedAssignment")
+  replacementFor LicenceReport?   @relation("ReplacementAssignment")
 
   @@index([orderItemId])
+}
+
+/// A customer's report that a licence key they were shown does not work, raised through a support ticket (one report per ticket). A report
+/// is a request, never an action: an administrator decides it. "replaced" = the key was taken out of circulation (status invalid, never
+/// resold) and a different key of the same product was assigned; "invalidated" = the key was taken out of circulation and nothing replaced
+/// it (the customer can then be refunded through the refund ledger); "declined" = the key was left as it was. At most one OPEN report per
+/// assignment (partial unique index in the migration). Holds no key, ciphertext or fingerprint.
+model LicenceReport {
+  id                      String             @id @default(cuid())
+  ticketId                String             @unique
+  ticket                  SupportTicket      @relation(fields: [ticketId], references: [id], onDelete: Cascade)
+  orderId                 String
+  order                   Order              @relation(fields: [orderId], references: [id])
+  assignmentId            String
+  assignment              LicenceAssignment  @relation("ReportedAssignment", fields: [assignmentId], references: [id])
+  customerId              String
+  /// open, replaced, invalidated, declined, withdrawn
+  status                  String             @default("open")
+  decisionNote            String?
+  decidedByEmail          String?
+  decidedAt               DateTime?
+  replacementAssignmentId String?            @unique
+  replacementAssignment   LicenceAssignment? @relation("ReplacementAssignment", fields: [replacementAssignmentId], references: [id])
+  createdAt               DateTime           @default(now())
+
+  @@index([status, createdAt])
+  @@index([assignmentId])
+  @@index([orderId])
 }
 
 // ---------- administration ----------
@@ -1252,4 +1288,57 @@ model OpsException {
 
   @@index([status, createdAt(sort: Desc)])
   @@index([orderId])
+}
+
+enum ProviderCaseStatus {
+  open
+  resolved
+}
+
+/// A refund or dispute at the payment provider that LicenseHub did not make and cannot yet reconcile: detected from a verified event,
+/// then re-read from the provider's own API. ONE row per provider object (refund re_... / dispute du_...); later events update it, they never
+/// close it. While `status` is open and `holdsPayment` is true, LicenseHub refuses to create or send refunds for `paymentId`; an
+/// administrator ends that explicitly (audited). Nothing here changes an order, a payment, a licence or the refund ledger.
+/// `paymentId` is set only when the provider objects were proven to belong to that payment (see repositories/providerCases.ts).
+model ProviderCase {
+  id                     String             @id @default(cuid())
+  provider               String
+  /// "refund" | "dispute"
+  kind                   String
+  /// The provider's id for the refund or dispute.
+  providerObjectId       String
+  /// "external_refund" | "unresolved_refund" | "dispute" | "unresolved_dispute"
+  classification         String
+  status                 ProviderCaseStatus @default(open)
+  /// Copies, not foreign keys (the record outlives what it points at). Null while the provider object could not be tied to one payment.
+  paymentId              String?
+  orderId                String?
+  providerChargeId       String?
+  providerIntentId       String?
+  /// The provider's amount for THIS refund or dispute (not the payment's), in minor units.
+  amountCents            Int
+  currency               String             @db.Char(3)
+  /// The provider's own status text from the latest read ("succeeded", "needs_response", "lost", ...).
+  providerStatus         String
+  reason                 String?
+  /// Disputes: when evidence is due at the provider.
+  dueBy                  DateTime?
+  holdsPayment           Boolean            @default(false)
+  /// When the provider was last read for this object (an older read never overwrites a newer one).
+  observedAt             DateTime
+  lastEventId            String
+  /// "none" | "not_configured" | "queued": what happened to the operator email at the last alert. The outbox row says whether it was sent.
+  notification           String             @default("none")
+  resolvedAt             DateTime?
+  resolvedBy             String?
+  resolutionNote         String?
+  /// The provider status when an administrator resolved it. A later, different status reopens the case.
+  resolvedProviderStatus String?
+  detail                 Json               @default("{}")
+  createdAt              DateTime           @default(now())
+  updatedAt              DateTime           @updatedAt
+
+  @@unique([provider, kind, providerObjectId])
+  @@index([paymentId, status])
+  @@index([status, createdAt(sort: Desc)])
 }

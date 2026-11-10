@@ -56,7 +56,7 @@ is not `active`, `commercial`, supplier-authorised, priced by LicenseHub and in 
 - [ ] **Licence inventory** loaded through a controlled import (keys encrypted, fingerprinted, duplicates rejected).
 - [ ] **Licence delivery** channel built (secure customer area and/or email), with access logging and revocation.
 - [ ] Fulfilment failure handling: alerting when stock is short after payment, manual intervention path, automatic refund policy.
-- [ ] Reservation expiry job (`releaseExpired`) scheduled.
+- [ ] Reservation expiry job (`releaseExpiredReservations`) scheduled.
 
 ## Platform
 
