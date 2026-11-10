@@ -129,3 +129,21 @@ touch points.
 The database must never be reachable from the internet, and the application must not use the schema owner or a superuser.
 Required setup: a migrator role and an app role, TLS with `sslmode=verify-full`, a private network, and timeouts. It is
 listed with sample SQL in [final-audit/06-api-database-exposure.md](final-audit/06-api-database-exposure.md#database).
+
+### Runtime role script (`prisma/roles.sql`)
+
+The application must connect as a member of `licensehub_app`, never as the table owner. `prisma/roles.sql` creates that group role
+(NOLOGIN, no password in the file) and gives it **row privileges only**: `SELECT/INSERT/UPDATE/DELETE` on the application tables; no
+`TRUNCATE`, `REFERENCES` or `TRIGGER`; no ownership (so no `ALTER`, `DROP` or `DISABLE TRIGGER`); no `UPDATE/DELETE` at all on the
+append-only `AdminAuditLog`, `FulfilmentEvent`, `Invoice` and `LicenceAccessLog`; nothing on `_prisma_migrations`; no `CREATE` in the schema.
+
+1. Migrations keep running as the owner (the "migrator"), e.g. `MIGRATOR_DATABASE_URL`, used only by the deploy pipeline for `npm run db:migrate`.
+2. After **every** migration deploy, the migrator runs `psql "$MIGRATOR_DATABASE_URL" -v ON_ERROR_STOP=1 -f prisma/roles.sql` (idempotent;
+   it also sets default privileges so new tables are usable, and re-applies the revocations).
+3. Once, an administrator creates the login role with a password from the secret store (never committed):
+   `CREATE ROLE licensehub_app_login LOGIN PASSWORD '<secret>' IN ROLE licensehub_app;` and the application's `DATABASE_URL` uses it.
+
+Verified by `src/server/db/roles.integration.ts`: the full purchase path (key import, cart, order, payment, webhook fulfilment, invoice,
+reveal, refund completion, outbox email, all three jobs) runs as a member of the role, and `TRUNCATE`/`DELETE`/`UPDATE` on the audit log,
+`UPDATE` on invoices, `ALTER`, `DROP`, `DISABLE TRIGGER`, reading `_prisma_migrations` and `CREATE TABLE` are all refused (`42501`).
+Not yet done: applying it to a real hosted database (needs the host, B6).
