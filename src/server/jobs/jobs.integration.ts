@@ -172,6 +172,29 @@ test("an administrator sends a dead message again: one attempt, its exception cl
   assert.equal((await retry(id, { confirm: true, reason: "already sent" }, later)).status, 409);
 });
 
+test("a worker whose send outlived its lease cannot mark a message dead (or pending) that another worker took over", async () => {
+  for (const takeover of ["delivered", "still sending"] as const) {
+    await t.reset();
+    await enqueueEmail(t.db, draft(1), NOW);
+    const [row0] = await rows();
+    await t.db.emailOutbox.update({ where: { id: row0.id }, data: { attempts: MAX_ATTEMPTS - 1 } }); // this claim is the LAST attempt
+    // Worker A's send is slow; meanwhile worker B reclaims the message (attempts + 1) and either delivers it or is still sending. Then A fails.
+    const slowA: MailTransport = {
+      delivers: true,
+      send: async () => {
+        await t.db.emailOutbox.update({ where: { id: row0.id }, data: takeover === "delivered" ? { attempts: { increment: 1 }, status: "sent", sentAt: NOW, providerMessageId: "worker-b", lockedUntil: null } : { attempts: { increment: 1 }, lockedUntil: at(10) } });
+        throw new Error("simulated provider failure after the lease lapsed");
+      },
+    };
+    const run = await runJob(sendEmailsJob(), "manual", ctx(slowA));
+    assert.equal(run.status, "succeeded");
+    const [row] = await rows();
+    assert.deepEqual([row.status, row.attempts], takeover === "delivered" ? ["sent", MAX_ATTEMPTS + 1] : ["sending", MAX_ATTEMPTS + 1], `${takeover}: worker B's outcome stands`);
+    assert.equal(await t.db.opsException.count(), 0, `${takeover}: no false dead-letter exception`);
+    assert.equal(run.status === "succeeded" ? run.summary.dead : -1, 0);
+  }
+});
+
 test("a message sent again that fails again is dead at once, with a NEW exception (the first one stays resolved)", async () => {
   const mail = new MemoryMailTransport();
   const { id, minute } = await killMessage(mail);
@@ -296,4 +319,16 @@ test("two simultaneous triggers of one job through the endpoint run it once", as
   const statuses = [(await a.json()) as { status: string }, (await b.json()) as { status: string }].map((x) => x.status).sort();
   assert.deepEqual(statuses, ["skipped", "succeeded"]);
   assert.equal(sent.length, 1);
+});
+
+test("two administrators pressing 'Send again' at once requeue the message ONCE: one 200, one 409, one audit row, one delivery", async () => {
+  const mail = new MemoryMailTransport();
+  const { id, minute } = await killMessage(mail);
+  const later = at(minute);
+  const statuses = (await Promise.all([retry(id, { confirm: true, reason: "first admin" }, later), retry(id, { confirm: true, reason: "second admin" }, later)])).map((r) => r.status).sort();
+  assert.deepEqual(statuses, [200, 409]);
+  assert.equal(await t.db.adminAuditLog.count({ where: { action: "email.retry" } }), 1);
+  await runJob(sendEmailsJob(), "manual", ctx(mail, later));
+  await runJob(sendEmailsJob(), "manual", ctx(mail, at(minute + 60)));
+  assert.equal(mail.sent.length, 1, "delivered once");
 });

@@ -76,13 +76,21 @@ export async function markSent(db: Db, id: string, providerMessageId: string, no
   await db.emailOutbox.updateMany({ where: { id, status: "sending" }, data: { status: "sent", sentAt: now, lockedUntil: null, providerMessageId, lastError: null } });
 }
 
-/** Records a failed attempt: retry later with backoff, or give up (`dead`) after MAX_ATTEMPTS. */
-export async function markFailed(db: Db, id: string, attempts: number, error: string, now: Date): Promise<"retry" | "dead"> {
+/**
+ * Records a failed attempt: retry later with backoff, or give up (`dead`) after MAX_ATTEMPTS.
+ *
+ * Only THIS claim is updated: the row must still be `sending` with the attempt count this worker claimed it at (every claim increments it).
+ * If this worker's send outlived its lease, another worker may have reclaimed the message (a higher count) or already delivered it; then
+ * nothing is changed and the answer is "superseded", so the caller neither counts a failure nor raises a dead-letter exception for a
+ * message that is not dead.
+ */
+export async function markFailed(db: Db, id: string, attempts: number, error: string, now: Date): Promise<"retry" | "dead" | "superseded"> {
   const dead = attempts >= MAX_ATTEMPTS;
-  await db.emailOutbox.updateMany({
-    where: { id, status: "sending" },
+  const done = await db.emailOutbox.updateMany({
+    where: { id, status: "sending", attempts },
     data: dead ? { status: "dead", lockedUntil: null, lastError: error.slice(0, 300) } : { status: "pending", lockedUntil: null, nextAttemptAt: new Date(now.getTime() + backoffMs(attempts)), lastError: error.slice(0, 300) },
   });
+  if (done.count === 0) return "superseded";
   return dead ? "dead" : "retry";
 }
 

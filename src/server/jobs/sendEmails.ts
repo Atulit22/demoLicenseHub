@@ -31,7 +31,8 @@ export async function sendEmails(ctx: JobContext): Promise<JobSummary> {
           dead++;
           log("error", "email.dead", { id: m.id, attempts: m.attempts });
           await raiseDeadLetter(ctx, m);
-        } else retried++;
+        } else if (outcome === "retry") retried++;
+        else log("warn", "email.claim_superseded", { id: m.id, attempts: m.attempts }); // another worker took the message over; its outcome stands
       }
     }
     if (batch.length < BATCH) break;
