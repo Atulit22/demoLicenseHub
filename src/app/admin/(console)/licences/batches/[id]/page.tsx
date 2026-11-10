@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
+import { BatchWithdrawControl } from "@/components/admin/LicenceControls";
 import { EmptyState, KV, NotStated, PageHead, Panel, StatusBadge, Td, TableSkeleton, TableWrap, Th, tableClass, trClass } from "@/components/admin/ui";
 import { formatDateTime, formatMoney } from "@/lib/admin/format";
 import { can } from "@/server/admin/pageAuth";
@@ -56,6 +57,12 @@ async function Content({ params }: { params: IdParams }) {
               ))}
             </dl>
             <p className="mt-3 text-xs text-fg-muted">{total} key{total === 1 ? "" : "s"} in the inventory belong to this batch.</p>
+            {can(ctx, "licences:manage") && b.byStatus.available > 0 && (
+              <div className="mt-4 border-t border-line pt-3">
+                <p className="mb-2 text-xs text-fg-muted">If this batch turns out to be bad (a supplier recall, leaked or wrong keys), take its unsold keys out of circulation in one step.</p>
+                <BatchWithdrawControl id={b.id} available={b.byStatus.available} reserved={b.byStatus.reserved} sold={b.byStatus.assigned + b.byStatus.delivered} />
+              </div>
+            )}
           </Panel>
 
           <Panel title="Products and suppliers" flush>

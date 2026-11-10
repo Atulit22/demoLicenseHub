@@ -198,3 +198,46 @@ export function disableLicence(client: PrismaClient, actor: AuditActor, id: stri
     return { id, status: "invalid" as const };
   });
 }
+
+// =============================== withdraw a whole batch ===============================
+
+export interface BatchWithdrawal {
+  id: string;
+  /** Keys moved from available to invalid by THIS request. */
+  withdrawn: number;
+  /** Held for an order in progress: left alone. Run the withdrawal again once those orders are paid or lapse. */
+  reserved: number;
+  /** Already with a customer (assigned or delivered): left alone. They need the licence report / replacement / refund workflows. */
+  sold: number;
+  /** Already invalid or revoked before this request. */
+  unusable: number;
+}
+
+/**
+ * Takes every UNSOLD key of one import batch out of circulation (available -> invalid), for a batch found to be bad after it was imported
+ * (a supplier recall, leaked or wrong keys). The same rule as disabling one key (checkLicenceDisable): only `available` keys move. Reserved
+ * keys belong to an order in progress and sold keys to a customer; they are counted and reported, never touched.
+ *
+ * One transaction: the batch's available keys are locked (FOR UPDATE, so a checkout cannot reserve one half-way through), moved only if still
+ * available, and one `licence.batch.withdraw` audit row records the counts, per product, and the reason. It never reads or returns a key.
+ * Repeating it is harmless: a second run withdraws 0 (and is audited, so the attempt is visible). Stock figures follow at once, because
+ * availability is computed from the keys (repositories/products.ts).
+ */
+export function withdrawBatch(client: PrismaClient, actor: AuditActor, batchId: string, reason: string): Promise<BatchWithdrawal> {
+  return inTransaction(client, async (tx) => {
+    const batch = await tx.licenceBatch.findUnique({ where: { id: batchId }, select: { id: true } });
+    if (!batch) throw new AdminRuleError("not_found", "The import batch was not found.");
+    const locked = await tx.$queryRaw<{ id: string; variantId: string }[]>`
+      SELECT id, "variantId" FROM "LicenceInventory" WHERE "batchId" = ${batchId} AND status = 'available' ORDER BY id FOR UPDATE`;
+    const ids = locked.map((r) => r.id);
+    const moved = ids.length ? (await tx.licenceInventory.updateMany({ where: { id: { in: ids }, status: "available" }, data: { status: "invalid", reservedUntil: null } })).count : 0;
+    if (moved !== ids.length) throw new AdminRuleError("conflict", "Keys of this batch changed while they were being withdrawn. Reload and try again.");
+    const counts = await tx.licenceInventory.groupBy({ by: ["status"], where: { batchId }, _count: { _all: true } });
+    const n = (...s: string[]) => counts.filter((c) => s.includes(c.status)).reduce((sum, c) => sum + c._count._all, 0);
+    const perVariant: Record<string, number> = {};
+    for (const r of locked) perVariant[r.variantId] = (perVariant[r.variantId] ?? 0) + 1;
+    const result: BatchWithdrawal = { id: batchId, withdrawn: moved, reserved: n("reserved"), sold: n("assigned", "delivered"), unusable: n("invalid", "revoked") - moved };
+    await appendAudit(tx, actor, { action: "licence.batch.withdraw", entityType: "LicenceBatch", entityId: batchId, metadata: { ...result, byVariant: perVariant, reason } });
+    return result;
+  });
+}

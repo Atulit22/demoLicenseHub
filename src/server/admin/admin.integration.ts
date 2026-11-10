@@ -154,6 +154,7 @@ const E: Endpoint[] = [
   { handler: "orderCancelPost", method: "POST", path: "/api/admin/orders/x1/cancel", permission: "orders:cancel", id: "x1", body: { confirm: true, reason: "Customer asked by phone" } },
   { handler: "exceptions", method: "GET", path: "/api/admin/exceptions", permission: "orders:read" },
   { handler: "exceptionResolvePost", method: "POST", path: "/api/admin/exceptions/x1/resolve", permission: "orders:manage", id: "x1", body: { confirm: true, reason: "Refund confirmed with the provider" } },
+  { handler: "licenceBatchWithdrawPost", method: "POST", path: "/api/admin/licence-batches/x1/withdraw", permission: "licences:manage", id: "x1", body: { confirm: true, reason: "Supplier recalled the batch" } },
   { handler: "emailRetryPost", method: "POST", path: "/api/admin/email-outbox/x1/retry", permission: "orders:manage", id: "x1", body: { confirm: true, reason: "Mail provider fixed" } },
   { handler: "providerCases", method: "GET", path: "/api/admin/provider-cases", permission: "payments:read" },
   { handler: "providerCaseReleasePost", method: "POST", path: "/api/admin/provider-cases/x1/release", permission: "refunds:process", id: "x1", body: { confirm: true, reason: "Checked with the provider" } },

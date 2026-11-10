@@ -17,7 +17,7 @@ export const AUDIT_ACTIONS = [
   "supplier.create", "supplier.update", "supplier.agreement",
   "mapping.create", "mapping.update",
   "cost.add",
-  "licence.import", "licence.disable",
+  "licence.import", "licence.disable", "licence.batch.withdraw",
   "product.import", "product.import.rollback",
   "product.create", "product.duplicate", "product.promote", "product.demote",
   "stock.own",

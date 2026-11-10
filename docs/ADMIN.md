@@ -82,6 +82,8 @@ taken from a valid `x-request-id` header or generated):
 | `GET /api/admin/licences/[id]` | `licences:read` |
 | `GET /api/admin/licence-batches`, `GET /api/admin/licence-batches/[id]` | `licences:read` |
 | `POST /api/admin/licences/[id]/disable` (body `{ confirm: true, reason }`) | `licences:manage` |
+| `POST /api/admin/licence-batches/[id]/withdraw` (body `{ confirm: true, reason }`): every **available** key of the batch becomes `invalid`; reserved and sold keys are counted and left alone | `licences:manage` |
+| `POST /api/admin/email-outbox/[id]/retry` (body `{ confirm: true, reason }`): one more attempt for a dead email; closes its `email_dead` exception | `orders:manage` |
 | `PATCH /api/admin/products/[id]` | `catalogue:write` (status `active` also `catalogue:approve`) |
 | `POST /api/admin/products/[id]/price` | `pricing:write` |
 | `POST /api/admin/products/[id]/availability` | `catalogue:write` |
@@ -188,6 +190,11 @@ acting administrator's authority is re-read inside the lock; a role or status ch
   (`/admin/licences?batch=<id>`). A preview records nothing; a refused commit, or one where another import stocked every key first (409), leaves no batch.
   Keys stocked before batches existed have no batch and are shown as such. A batch never holds a key, ciphertext or fingerprint, and cannot be edited. The audit
   record is `licence.import` on entity `LicenceBatch`. Verified with a 1,000-key import (preview, commit, re-import refused, concurrent double import).
+* **Withdrawing a bad batch** (batch page, "Withdraw unsold keys", `licences:manage`): for a supplier recall or leaked/wrong keys. In one transaction the
+  batch's available keys are locked and moved to `invalid` (the same rule as disabling one key); keys reserved for an order in progress and keys already
+  with customers are counted and **not touched** (run it again once those orders settle; sold keys go through licence reports, replacement or refunds).
+  One `licence.batch.withdraw` audit row records the counts per product and the reason, never a key. Stock figures follow at once. Repeating it
+  withdraws nothing more. Tested against a concurrent checkout (`adminLicences.integration.ts`).
 * **Licence key detail and disable** (`/admin/licences/[id]`): shows safe metadata only (id, product, SKU, status, region, supplier and supplier SKU,
   stocked/changed times, how it was entered, reservation, order and assignment dates, and the audit history for anyone with `audit:read`). The
   encrypted key and its fingerprint are not selected by any admin query, and there is no admin way to view a key. **Disable** moves a key

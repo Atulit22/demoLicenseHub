@@ -371,3 +371,81 @@ test("SCALE: 1,000 synthetic keys import through preview and commit, with duplic
   assert.deepEqual([listed.data.length, listed.meta.total], [5, 1000]);
   assert.equal(await t.db.licenceInventory.count({ where: { status: "available" } }), 1000);
 });
+
+// ---------- withdrawing a bad batch ----------
+
+const withdraw = (id: string, body: unknown = { confirm: true, reason: "Supplier recalled the batch" }, session: Sess = adminSession()) =>
+  api(session).licenceBatchWithdrawPost(new Request(`${SITE}/api/admin/licence-batches/${id}/withdraw`, { method: "POST", headers: { "content-type": "application/json", origin: SITE }, body: JSON.stringify(body) }), { params: Promise.resolve({ id }) });
+
+test("withdrawing a batch takes ONLY its available keys out of circulation; reserved, sold and other batches are untouched; audited without keys", async () => {
+  const v = await createVariant(t.db, { key: "wd", sku: "WD-SKU" });
+  // orders first: an order created while keys are available reserves them at creation
+  const soldItem = await paidOrderItem(v.publicId);
+  const heldItem = await paidOrderItem(v.publicId);
+  const bad = (await (await importTxt({ mode: "commit", content: synth(5, "BADBATCH").join("\n"), product: "WD-SKU", purchaseReference: "RECALLED-1" })).json()).data.batchId as string;
+  await inTransaction(t.db, (tx) => reserveInTransaction(tx, [{ orderItemId: soldItem.id, variantId: v.id, quantity: 1 }], NOW, 60_000));
+  await inTransaction(t.db, (tx) => assignInTransaction(tx, soldItem.id, NOW));
+  await inTransaction(t.db, (tx) => reserveInTransaction(tx, [{ orderItemId: heldItem.id, variantId: v.id, quantity: 1 }], NOW, 60_000));
+  const oneAvailable = await t.db.licenceInventory.findFirstOrThrow({ where: { batchId: bad, status: "available" } });
+  assert.equal((await disable(oneAvailable.id)).status, 200);
+  const good = (await (await importTxt({ mode: "commit", content: synth(2, "GOODBATCH").join("\n"), product: "WD-SKU" })).json()).data.batchId as string;
+  const before = await t.db.licenceInventory.findMany({ where: { status: { in: ["reserved", "assigned"] } }, select: { id: true, status: true, reservedUntil: true } });
+
+  // refusals first: nothing changes, nothing is audited
+  assert.equal((await withdraw(bad, { reason: "no confirmation given" })).status, 400);
+  assert.equal((await withdraw(bad, { confirm: true })).status, 400, "a reason is required");
+  assert.equal((await withdraw(bad, undefined, null)).status, 401);
+  assert.equal((await withdraw(bad, undefined, customerSession("c1"))).status, 403);
+  assert.equal((await withdraw("c".repeat(25))).status, 404);
+  assert.equal(await t.db.licenceInventory.count({ where: { batchId: bad, status: "available" } }), 2);
+  assert.equal(await t.db.adminAuditLog.count({ where: { action: "licence.batch.withdraw" } }), 0);
+
+  const res = await withdraw(bad);
+  assert.equal(res.status, 200);
+  const text = await res.text();
+  assert.equal(text.includes("BADBATCH"), false, "no key in the response");
+  assert.deepEqual(JSON.parse(text).data, { id: bad, withdrawn: 2, reserved: 1, sold: 1, unusable: 1 });
+
+  const byStatus = async (batchId: string) => Object.fromEntries((await t.db.licenceInventory.groupBy({ by: ["status"], where: { batchId }, _count: { _all: true } })).map((g) => [g.status, g._count._all]));
+  assert.deepEqual(await byStatus(bad), { invalid: 3, reserved: 1, assigned: 1 });
+  assert.deepEqual(await byStatus(good), { available: 2 }, "another batch of the same product is untouched");
+  assert.deepEqual(await t.db.licenceInventory.findMany({ where: { status: { in: ["reserved", "assigned"] } }, select: { id: true, status: true, reservedUntil: true } }), before, "the order's held and sold keys are exactly as they were");
+
+  const audit = await t.db.adminAuditLog.findMany({ where: { action: "licence.batch.withdraw" } });
+  assert.equal(audit.length, 1);
+  assert.deepEqual([audit[0].entityType, audit[0].entityId], ["LicenceBatch", bad]);
+  const meta = audit[0].metadata as Record<string, unknown>;
+  assert.deepEqual([meta.withdrawn, meta.reserved, meta.sold, meta.reason, meta.byVariant], [2, 1, 1, "Supplier recalled the batch", { [v.id]: 2 }]);
+  assert.equal(JSON.stringify(audit).includes("BADBATCH"), false, "the audit row holds no key");
+
+  // withdrawn keys can never be picked: a new order takes the good batch's keys only
+  const next = await paidOrderItem(v.publicId); // created while keys are available: it reserves one at creation
+  if ((await t.db.licenceInventory.count({ where: { reservedForOrderItemId: next.id } })) === 0) {
+    await inTransaction(t.db, (tx) => reserveInTransaction(tx, [{ orderItemId: next.id, variantId: v.id, quantity: 1 }], NOW, 60_000));
+  }
+  const held = await t.db.licenceInventory.findMany({ where: { reservedForOrderItemId: next.id } });
+  assert.equal(held.length, 1);
+  assert.equal(held[0].batchId, good, "only the good batch's keys can be picked");
+
+  // repeating it is harmless: nothing more is withdrawn, the attempt is audited
+  assert.deepEqual((await (await withdraw(bad, { confirm: true, reason: "pressed twice" })).json()).data, { id: bad, withdrawn: 0, reserved: 1, sold: 1, unusable: 3 });
+  assert.deepEqual(await byStatus(bad), { invalid: 3, reserved: 1, assigned: 1 });
+  assert.equal(await t.db.adminAuditLog.count({ where: { action: "licence.batch.withdraw" } }), 2);
+});
+
+test("a withdrawal racing a checkout never withdraws a key the checkout reserved, and never lets the checkout take a withdrawn key", async () => {
+  const v = await createVariant(t.db, { key: "wdrace", sku: "WDRACE" });
+  const items = [];
+  for (let i = 0; i < 4; i++) items.push(await paidOrderItem(v.publicId));
+  const bad = (await (await importTxt({ mode: "commit", content: synth(6, "RACE").join("\n"), product: "WDRACE" })).json()).data.batchId as string;
+  const reserve = (orderItemId: string) => inTransaction(t.db, (tx) => reserveInTransaction(tx, [{ orderItemId, variantId: v.id, quantity: 1 }], NOW, 60_000)).then(() => "reserved", (e: unknown) => (e instanceof LicenceError ? e.code : Promise.reject(e)));
+  const [w, ...r] = await Promise.all([withdraw(bad), ...items.map((i) => reserve(i.id))]);
+  assert.equal(w.status, 200);
+  const out = (await w.json()).data as { withdrawn: number; reserved: number };
+  const reservedNow = await t.db.licenceInventory.count({ where: { batchId: bad, status: "reserved" } });
+  const invalidNow = await t.db.licenceInventory.count({ where: { batchId: bad, status: "invalid" } });
+  assert.equal(r.filter((x) => x === "reserved").length, reservedNow, "every successful reservation holds a real, non-withdrawn key");
+  assert.ok(r.every((x) => x === "reserved" || x === "insufficient_stock"), `unexpected outcomes: ${r.join(",")}`);
+  assert.equal(invalidNow, out.withdrawn);
+  assert.equal(reservedNow + invalidNow, 6, "every key is either withdrawn or held, none lost or double-counted");
+});

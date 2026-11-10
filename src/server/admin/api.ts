@@ -408,6 +408,9 @@ export function buildAdminApi(deps: Partial<ApiDeps> = {}) {
     licenceGet: detail("licences:read", (c, id) => q.licenceDetail(c, id)),
     // Takes one untouched key out of circulation (available -> invalid). Needs an explicit confirm and a reason; audited.
     licenceDisablePost: mutate("POST", "licences:manage", parse.parseLicenceDisable, (c, actor, id) => lic.disableLicence(c.db, actor, id!, c.input.reason)),
+    // Takes every UNSOLD key of one import batch out of circulation (available -> invalid); reserved and sold keys are counted, not touched.
+    // Needs an explicit confirm and a reason; one audit row with the counts. Repeating it withdraws nothing more.
+    licenceBatchWithdrawPost: mutate("POST", "licences:manage", parse.parseConfirmedReason, (c, actor, id) => lic.withdrawBatch(c.db, actor, id!, c.input.reason)),
     assignments: list("licences:read", q.assignments),
 
     // ---------- system ----------
