@@ -16,6 +16,7 @@ import { releaseExpiredReservations } from "../repositories/licences";
 import { cancelExpiredUnpaidOrders } from "../repositories/orderCancellation";
 import { settleStalePayments } from "./settleStalePayments";
 import { sendEmails } from "./sendEmails";
+import { checkIntegrity } from "./checkIntegrity";
 
 export interface JobContext {
   db: PrismaClient;
@@ -63,6 +64,13 @@ export const JOBS: readonly JobDef[] = [
     every: "every 5 minutes",
     leaseMs: 10 * 60_000,
     run: settleStalePayments,
+  },
+  {
+    name: "checkIntegrity",
+    description: "Read-only: checks that licences, orders and refunds are in no impossible state (no key sold twice, no over-refund ...) and raises any violation on Admin > Exceptions.",
+    every: "every hour",
+    leaseMs: 10 * 60_000,
+    run: checkIntegrity,
   },
 ];
 

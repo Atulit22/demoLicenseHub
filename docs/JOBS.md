@@ -13,6 +13,7 @@ Authorization: Bearer <JOBS_SECRET>
 | `sendEmails` | every minute | Delivers queued transactional email with retries and backoff. |
 | `releaseExpiredReservations` | every minute | Cancels unpaid orders whose hold (30 to 120 minutes, `PAYMENT_HOLD_MINUTES`) has run out (reason "reservation expired") and returns any other lapsed holds to stock. |
 | `settleStalePayments` | every 5 minutes | Asks the payment provider about payments never settled, applies the answer, and gives up on any still open after 24 h (docs/ORDER-LIFECYCLE.md). |
+| `checkIntegrity` | every hour | Read-only: runs the invariants the tests check (no key sold twice, refunds add up, every key encrypted ...) and raises any violation as a critical exception; closes it when the check passes again (docs/OPERATIONS.md, "Integrity check"). |
 
 More jobs (reconciliation, inventory report) are added to `src/server/jobs/index.ts` as they are built.
 
@@ -35,11 +36,12 @@ Examples (replace the host):
 * * * * * curl -fsS -X POST -H "Authorization: Bearer $JOBS_SECRET" https://shop.example.com/api/internal/jobs/sendEmails
 * * * * * curl -fsS -X POST -H "Authorization: Bearer $JOBS_SECRET" https://shop.example.com/api/internal/jobs/releaseExpiredReservations
 */5 * * * * curl -fsS -X POST -H "Authorization: Bearer $JOBS_SECRET" https://shop.example.com/api/internal/jobs/settleStalePayments
+0 * * * *   curl -fsS -X POST -H "Authorization: Bearer $JOBS_SECRET" https://shop.example.com/api/internal/jobs/checkIntegrity
 ```
 
 Job names are case-sensitive and must match the registry in `src/server/jobs/index.ts` (`src/server/jobs/jobNamesDocs.test.ts` checks this
 document against it). POST is the supported method. The route file also exports GET (for Vercel Cron, which can only send GET, with `CRON_SECRET` set to the
-`JOBS_SECRET` value); it applies the same secret check. On a platform cron (Vercel, GitHub Actions `schedule`, a cloud scheduler) configure the same three requests. Which host is used is an
+`JOBS_SECRET` value); it applies the same secret check. On a platform cron (Vercel, GitHub Actions `schedule`, a cloud scheduler) configure the same four requests. Which host is used is an
 open decision (D5/D7 in `MASTER_ROADMAP.md`); nothing here depends on it.
 
 ## Overlap protection

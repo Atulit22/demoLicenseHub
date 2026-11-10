@@ -51,3 +51,16 @@ Recommended:
 
 The server writes one JSON line per event to stdout (`src/server/logger.ts`): ship stdout to the host's log service and alert on `"level":"error"`.
 Licence keys, tokens and passwords are never logged.
+
+## Integrity check
+
+`POST /api/internal/jobs/checkIntegrity` (hourly, see `docs/JOBS.md`) runs the same invariants the test suite checks after every lifecycle
+step (`src/server/repositories/integrity.ts`): no key sold without an assignment or to two lines, no available key still carrying a
+reservation, no key held for an order that ended, every fulfilled line holding exactly its quantity of licences, replacements consistent,
+refunds adding up and never exceeding the payment, and every stored key encrypted. It is **read-only**: it never corrects anything.
+
+A failure is a critical `integrity_violation` on Admin > Exceptions with the check's name, the count and up to 20 row ids (internal ids
+only). The same set of rows seen again stays one exception; a different set raises a new one. When the check passes again its exceptions
+close by themselves. What to do: do **not** edit rows to make it pass. Find how the state arose first (the order's status history, the
+licence's audit trail on Admin > Licences, the job runs, application logs), because it means a code path or a manual change broke a rule
+the application otherwise guarantees. Correct the data only once the cause is understood, and record what was done.

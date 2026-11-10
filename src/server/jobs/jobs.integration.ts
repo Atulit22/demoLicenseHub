@@ -10,7 +10,7 @@ import { buildAdminApi } from "../admin/api";
 import { backoffMs, claimDue, deadEmailExceptionKey, enqueueEmail, MAX_ATTEMPTS, SEND_LEASE_MS } from "../repositories/emailOutbox";
 import { startJobRun } from "../repositories/jobRuns";
 import { buildJobsHandlers } from "../services/jobsHandlers";
-import { ENABLED_ENV, NOW, SITE, testDeps } from "../testing/fixtures";
+import { createVariant, ENABLED_ENV, NOW, SITE, testDeps } from "../testing/fixtures";
 import { startTestDatabase, type TestDatabase } from "../testing/testdb";
 import { jobNamed, runJob, type JobContext, type JobDef } from "./index";
 
@@ -331,4 +331,37 @@ test("two administrators pressing 'Send again' at once requeue the message ONCE:
   await runJob(sendEmailsJob(), "manual", ctx(mail, later));
   await runJob(sendEmailsJob(), "manual", ctx(mail, at(minute + 60)));
   assert.equal(mail.sent.length, 1, "delivered once");
+});
+
+// ---------- integrity check ----------
+
+test("checkIntegrity: clean data raises nothing; a violation raises ONE critical exception per set of rows; fixed data closes it", async () => {
+  const integrity = () => runJob(jobNamed("checkIntegrity")!, "manual", ctx(new MemoryMailTransport()));
+  const summary = async () => {
+    const r = await integrity();
+    assert.equal(r.status, "succeeded");
+    return r.status === "succeeded" ? r.summary : {};
+  };
+  const v = await createVariant(t.db, { key: "integ", sku: "INTEG" });
+  assert.deepEqual(await summary(), { checks: 15, failing: 0, raised: 0, closed: 0 });
+  assert.equal(await t.db.opsException.count(), 0);
+
+  // an impossible state the database itself does not forbid: a key stored without its encrypted value
+  const bad1 = await t.db.licenceInventory.create({ data: { variantId: v.id, keyCiphertext: "", keyFingerprint: "integrity-fp-1", status: "available" }, select: { id: true } });
+  assert.deepEqual(await summary(), { checks: 15, failing: 1, raised: 1, closed: 0 });
+  assert.deepEqual(await summary(), { checks: 15, failing: 1, raised: 0, closed: 0 }, "the same problem seen again is the same exception");
+  const [ex] = await t.db.opsException.findMany();
+  assert.deepEqual([ex.type, ex.severity, ex.status], ["integrity_violation", "critical", "open"]);
+  assert.deepEqual(ex.detail, { check: "key_without_ciphertext", count: 1, ids: [bad1.id] });
+
+  // it gets worse: a different set of rows is a new exception
+  await t.db.licenceInventory.create({ data: { variantId: v.id, keyCiphertext: "", keyFingerprint: "integrity-fp-2", status: "available" } });
+  assert.deepEqual(await summary(), { checks: 15, failing: 1, raised: 1, closed: 0 });
+  assert.equal(await t.db.opsException.count({ where: { status: "open" } }), 2);
+
+  // a person corrects the data: the next run closes both, and nothing in the business data was touched by the job
+  await t.db.licenceInventory.updateMany({ where: { keyCiphertext: "" }, data: { keyCiphertext: "corrected" } });
+  assert.deepEqual(await summary(), { checks: 15, failing: 0, raised: 0, closed: 2 });
+  assert.deepEqual((await t.db.opsException.findMany()).map((e) => [e.status, e.resolvedBy]), [["resolved", "system"], ["resolved", "system"]]);
+  assert.equal(await t.db.licenceInventory.count({ where: { status: "available" } }), 2);
 });
