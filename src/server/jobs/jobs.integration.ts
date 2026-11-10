@@ -6,10 +6,11 @@ import { after, before, beforeEach, test } from "node:test";
 import { unconfiguredPaymentProvider } from "../commerce/payment";
 import { inTransaction } from "../db/prisma";
 import { MemoryMailTransport, unconfiguredTransport, type MailTransport, type OutgoingMail } from "../mail/transport";
-import { backoffMs, claimDue, enqueueEmail, MAX_ATTEMPTS, SEND_LEASE_MS } from "../repositories/emailOutbox";
+import { buildAdminApi } from "../admin/api";
+import { backoffMs, claimDue, deadEmailExceptionKey, enqueueEmail, MAX_ATTEMPTS, SEND_LEASE_MS } from "../repositories/emailOutbox";
 import { startJobRun } from "../repositories/jobRuns";
 import { buildJobsHandlers } from "../services/jobsHandlers";
-import { ENABLED_ENV, NOW, testDeps } from "../testing/fixtures";
+import { ENABLED_ENV, NOW, SITE, testDeps } from "../testing/fixtures";
 import { startTestDatabase, type TestDatabase } from "../testing/testdb";
 import { jobNamed, runJob, type JobContext, type JobDef } from "./index";
 
@@ -107,6 +108,81 @@ test("after the maximum attempts a message is dead, kept and visible, never sile
   assert.equal(row.status, "dead");
   assert.equal(row.attempts, MAX_ATTEMPTS);
   assert.equal(mail.sent.length, 0);
+});
+
+// ---------- dead letters: raised for a person, sent again on request ----------
+
+const adminApi = (now: Date) => buildAdminApi(testDeps(t.db, { session: { kind: "admin", id: "test-admin", role: "super_admin" }, now }) as never);
+const retry = (id: string, body: unknown, now: Date = NOW) =>
+  adminApi(now).emailRetryPost(new Request(`${SITE}/api/admin/email-outbox/${id}/retry`, { method: "POST", headers: { origin: SITE, "content-type": "application/json" }, body: JSON.stringify(body) }), { params: Promise.resolve({ id }) });
+
+async function killMessage(mail: MemoryMailTransport): Promise<{ id: string; minute: number }> {
+  // The audit actor is read from the administrator's row: a session with no live administrator behind it is refused (403).
+  await t.db.adminUser.create({ data: { id: "test-admin", email: "root@example.test", name: "Test Root", role: "super_admin", status: "active", passwordHash: "x" } });
+  await enqueueEmail(t.db, { ...draft(7), template: "licence_ready", orderId: "order-77" }, NOW);
+  mail.failNext = MAX_ATTEMPTS;
+  let minute = 0;
+  for (let i = 0; i < MAX_ATTEMPTS; i++) {
+    await runJob(sendEmailsJob(), "manual", ctx(mail, at(minute)));
+    minute += 24 * 60;
+  }
+  const [row] = await rows();
+  assert.equal(row.status, "dead");
+  return { id: row.id, minute };
+}
+
+test("a dead message raises ONE exception naming the template and order, never the recipient or the provider's error", async () => {
+  const mail = new MemoryMailTransport();
+  const { id, minute } = await killMessage(mail);
+  await runJob(sendEmailsJob(), "manual", ctx(mail, at(minute))); // further runs do not raise it again
+  const ex = await t.db.opsException.findMany();
+  assert.equal(ex.length, 1);
+  assert.deepEqual([ex[0].type, ex[0].severity, ex[0].status, ex[0].orderId, ex[0].dedupeKey], ["email_dead", "warning", "open", "order-77", deadEmailExceptionKey(id, MAX_ATTEMPTS)]);
+  assert.deepEqual(ex[0].detail, { outboxId: id, template: "licence_ready", attempts: MAX_ATTEMPTS });
+  const visible = JSON.stringify(ex[0]).toLowerCase();
+  assert.equal(visible.includes("user7@example.test"), false, "the recipient is not copied into the exception");
+  assert.equal(visible.includes("simulated provider failure"), false, "nor is the provider's error text");
+});
+
+test("an administrator sends a dead message again: one attempt, its exception closed, audited; refusals change nothing", async () => {
+  const mail = new MemoryMailTransport();
+  const { id, minute } = await killMessage(mail);
+  const later = at(minute);
+  assert.equal((await retry(id, { confirm: true }, later)).status, 400, "a reason is required");
+  assert.equal((await retry(id, { reason: "provider fixed" }, later)).status, 400, "and so is the confirmation");
+  assert.equal((await retry("c".repeat(25), { confirm: true, reason: "no such email" }, later)).status, 404);
+  assert.equal((await rows())[0].status, "dead", "a refused request changes nothing");
+
+  assert.equal((await retry(id, { confirm: true, reason: "SMTP credentials renewed" }, later)).status, 200);
+  const row = (await rows())[0];
+  assert.deepEqual([row.status, row.attempts, row.nextAttemptAt.getTime()], ["pending", MAX_ATTEMPTS, later.getTime()]);
+  const ex = await t.db.opsException.findFirstOrThrow({ where: { type: "email_dead" } });
+  assert.deepEqual([ex.status, ex.resolvedBy], ["resolved", "admin:test-admin"]);
+  assert.match(ex.resolutionNote ?? "", /SMTP credentials renewed/);
+  const audit = await t.db.adminAuditLog.findFirstOrThrow({ where: { action: "email.retry" } });
+  assert.deepEqual([audit.entityType, audit.entityId], ["EmailOutbox", id]);
+  assert.equal(JSON.stringify(audit.metadata).toLowerCase().includes("user7@example.test"), false, "the audit row does not copy the recipient");
+
+  assert.equal((await retry(id, { confirm: true, reason: "pressed twice" }, later)).status, 409, "a message that is no longer dead cannot be sent again");
+  assert.equal(await t.db.adminAuditLog.count({ where: { action: "email.retry" } }), 1);
+
+  await runJob(sendEmailsJob(), "manual", ctx(mail, later));
+  assert.equal(mail.sent.length, 1, "the next run delivers it");
+  assert.equal((await rows())[0].status, "sent");
+  assert.equal((await retry(id, { confirm: true, reason: "already sent" }, later)).status, 409);
+});
+
+test("a message sent again that fails again is dead at once, with a NEW exception (the first one stays resolved)", async () => {
+  const mail = new MemoryMailTransport();
+  const { id, minute } = await killMessage(mail);
+  const later = at(minute);
+  assert.equal((await retry(id, { confirm: true, reason: "try once more" }, later)).status, 200);
+  mail.failNext = 1;
+  await runJob(sendEmailsJob(), "manual", ctx(mail, later));
+  const row = (await rows())[0];
+  assert.deepEqual([row.status, row.attempts], ["dead", MAX_ATTEMPTS + 1], "one attempt only, no new cycle of retries");
+  const ex = await t.db.opsException.findMany({ where: { type: "email_dead" }, orderBy: { createdAt: "asc" } });
+  assert.deepEqual(ex.map((e) => [e.status, e.dedupeKey]), [["resolved", deadEmailExceptionKey(id, MAX_ATTEMPTS)], ["open", deadEmailExceptionKey(id, MAX_ATTEMPTS + 1)]]);
 });
 
 test("a worker that dies mid-send does not lose the message: the lease lapses and another run delivers it once", async () => {

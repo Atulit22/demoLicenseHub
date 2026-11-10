@@ -22,7 +22,7 @@ export const AUDIT_ACTIONS = [
   "product.create", "product.duplicate", "product.promote", "product.demote",
   "stock.own",
   "customer.status",
-  "order.cancel", "exception.resolve",
+  "order.cancel", "exception.resolve", "email.retry",
   "refund.request", "refund.process", "refund.retry", "refund.complete", "refund.fail",
   "provider_case.open", "provider_case.update", "provider_case.reopen", "provider_case.release",
   "admin.role", "admin.status",

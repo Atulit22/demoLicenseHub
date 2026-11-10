@@ -30,6 +30,7 @@ import { renderInvoicePdf } from "../invoices/pdf";
 import { fail, isRecord, ok, unknownKeys, type Result } from "../commerce/validation";
 import * as com from "../repositories/adminCommerce";
 import { resolveByAdmin as resolveExceptionByAdmin } from "../repositories/opsExceptions";
+import { retryDeadEmail } from "../repositories/emailOutbox";
 import { cancelOrder } from "../repositories/orderCancellation";
 import { executeRefund, requestRefund, type RefundFailure, type RefundRow } from "../repositories/refunds";
 import { releaseProviderCase } from "../repositories/providerCases";
@@ -316,6 +317,13 @@ export function buildAdminApi(deps: Partial<ApiDeps> = {}) {
       const out = await resolveExceptionByAdmin(c.db, actor, id!, c.input.reason, c.now);
       if (out === "not_found") throw new AdminRuleError("not_found", "Exception was not found.");
       return { id, status: "resolved", already: out === "already" };
+    }),
+    // Sends a dead (permanently failed) email again: one more attempt, due now. Needs confirm + reason; closes its exception; audited.
+    emailRetryPost: mutate("POST", "orders:manage", parse.parseConfirmedReason, async (c, actor, id) => {
+      const out = await retryDeadEmail(c.db, actor, id!, c.input.reason, c.now);
+      if (out === "not_found") throw new AdminRuleError("not_found", "Email was not found.");
+      if (out === "not_dead") throw new AdminRuleError("conflict", "This email is not in the failed state: it was already sent, is waiting, or was sent again.");
+      return { id, status: "pending" };
     }),
     // Cancels an unpaid order (the same service and rules as the customer's own cancel). Needs a confirm and a reason; audited.
     orderCancelPost: mutate("POST", "orders:cancel", parse.parseConfirmedReason, async (c, actor, id) => {

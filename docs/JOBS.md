@@ -56,7 +56,7 @@ causes the mail, so the message exists if and only if that change committed. The
 1. claims due messages with `FOR UPDATE SKIP LOCKED` and a 5-minute lease (two concurrent senders never take the same message),
 2. hands each to the configured `MailTransport` with the outbox id as the provider message key,
 3. marks it `sent` with the provider's message id, or on failure returns it to `pending` with exponential backoff
-   (1, 2, 4 … minutes, capped at 6 h), and after 8 attempts marks it `dead` (kept and shown in the admin console, never dropped).
+   (1, 2, 4 … minutes, capped at 6 h), and after 8 attempts marks it `dead` (kept, never dropped). A dead message is counted on Admin > Jobs and raised as an `email_dead` warning on Admin > Exceptions (template and order only, never the recipient or the provider error). "Send again" there (`POST /api/admin/email-outbox/<id>/retry`, `orders:manage`, confirm + reason, audited as `email.retry`) gives it ONE more attempt and closes the exception; if that attempt fails it is dead again with a new exception.
 
 **Delivery guarantee.** A message is delivered once in normal operation. If a worker dies after the provider accepted a message but before it
 was marked `sent`, the lease lapses and it is sent again; the outbox id is passed as an idempotency/message key so a provider that honours

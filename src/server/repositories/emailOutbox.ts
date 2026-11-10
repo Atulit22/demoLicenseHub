@@ -7,6 +7,7 @@ import { inTransaction, isUniqueViolation, type Db, type PrismaClient } from "..
 import { publicSellerDetails } from "../../lib/sellerDetails";
 import { sellerFooter } from "../mail/templates";
 import { getBusinessSettings } from "./business";
+import { appendAudit, type AuditActor } from "./adminAudit";
 
 export const MAX_ATTEMPTS = 8;
 export const SEND_LEASE_MS = 5 * 60_000;
@@ -45,6 +46,8 @@ export async function enqueueEmail(db: Db, draft: EmailDraft, now: Date): Promis
 
 export interface ClaimedEmail {
   id: string;
+  template: string;
+  orderId: string | null;
   toEmail: string;
   subject: string;
   textBody: string;
@@ -65,7 +68,7 @@ export function claimDue(client: PrismaClient, now: Date, limit: number): Promis
     if (due.length === 0) return [];
     const ids = due.map((r) => r.id);
     await tx.emailOutbox.updateMany({ where: { id: { in: ids } }, data: { status: "sending", lockedUntil: new Date(now.getTime() + SEND_LEASE_MS), attempts: { increment: 1 } } });
-    return tx.emailOutbox.findMany({ where: { id: { in: ids } }, orderBy: [{ nextAttemptAt: "asc" }, { id: "asc" }], select: { id: true, toEmail: true, subject: true, textBody: true, htmlBody: true, attempts: true } });
+    return tx.emailOutbox.findMany({ where: { id: { in: ids } }, orderBy: [{ nextAttemptAt: "asc" }, { id: "asc" }], select: { id: true, template: true, orderId: true, toEmail: true, subject: true, textBody: true, htmlBody: true, attempts: true } });
   });
 }
 
@@ -81,6 +84,36 @@ export async function markFailed(db: Db, id: string, attempts: number, error: st
     data: dead ? { status: "dead", lockedUntil: null, lastError: error.slice(0, 300) } : { status: "pending", lockedUntil: null, nextAttemptAt: new Date(now.getTime() + backoffMs(attempts)), lastError: error.slice(0, 300) },
   });
   return dead ? "dead" : "retry";
+}
+
+/**
+ * The dedupe key of the exception raised when a message dies. It includes the attempt count, because a message an administrator sent again
+ * can die a second time, and raiseException never raises a key it has seen before (open or resolved).
+ */
+export const deadEmailExceptionKey = (id: string, attempts: number): string => `email_dead:${id}:${attempts}`;
+
+export type RetryDeadOutcome = "requeued" | "not_dead" | "not_found";
+
+/**
+ * An administrator sends a dead message again: it goes back to `pending`, due now, for ONE more attempt (the attempt count is kept, so a
+ * further failure makes it dead again at once, with a new exception, rather than starting another eight-attempt cycle with backoff).
+ * In one transaction: the status change (only from `dead`, so a concurrent retry changes nothing twice), the closing of this message's open
+ * dead-letter exceptions, and the audit row. The body is not changed and the recipient is not shown.
+ */
+export function retryDeadEmail(client: PrismaClient, actor: AuditActor, id: string, reason: string, now: Date): Promise<RetryDeadOutcome> {
+  return inTransaction(client, async (tx) => {
+    const row = await tx.emailOutbox.findUnique({ where: { id }, select: { id: true, status: true, template: true, orderId: true, attempts: true } });
+    if (!row) return "not_found";
+    if (row.status !== "dead") return "not_dead";
+    const moved = await tx.emailOutbox.updateMany({ where: { id, status: "dead" }, data: { status: "pending", nextAttemptAt: now, lockedUntil: null } });
+    if (moved.count !== 1) return "not_dead";
+    await tx.opsException.updateMany({
+      where: { dedupeKey: { startsWith: `email_dead:${id}:` }, status: "open" },
+      data: { status: "resolved", resolvedAt: now, resolvedBy: `admin:${actor.adminId}`, resolutionNote: `Sent again: ${reason}`.slice(0, 300) },
+    });
+    await appendAudit(tx, actor, { action: "email.retry", entityType: "EmailOutbox", entityId: id, metadata: { template: row.template, orderId: row.orderId, attempts: row.attempts, reason } });
+    return "requeued";
+  });
 }
 
 export async function outboxCounts(db: Db): Promise<{ pending: number; sending: number; dead: number }> {

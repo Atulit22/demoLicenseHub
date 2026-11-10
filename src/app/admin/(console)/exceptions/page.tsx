@@ -1,5 +1,5 @@
 import { Suspense } from "react";
-import { ExceptionResolveControl } from "@/components/admin/ExceptionResolve";
+import { EmailRetryControl, ExceptionResolveControl } from "@/components/admin/ExceptionResolve";
 import { ProviderCaseReleaseControl } from "@/components/admin/ProviderCaseRelease";
 import { describeConfig } from "@/server/admin/config";
 import { EmptyState, FilterForm, LinkCell, Notice, opts, PageHead, Pager, Panel, SelectField, StatusBadge, Td, TableSkeleton, TableWrap, Th, tableClass, trClass } from "@/components/admin/ui";
@@ -9,6 +9,13 @@ import * as q from "@/server/admin/queries";
 import { guard, type SP } from "../_lib/guard";
 
 export const metadata = { title: "Exceptions" };
+
+/** The outbox id of a dead-letter email exception (raised by jobs/sendEmails.ts), read defensively from its detail. */
+function deadEmailId(e: { type: string; detail: unknown }): string | null {
+  if (e.type !== "email_dead" || !e.detail || typeof e.detail !== "object") return null;
+  const id = (e.detail as Record<string, unknown>).outboxId;
+  return typeof id === "string" && /^[A-Za-z0-9_-]{1,64}$/.test(id) ? id : null;
+}
 
 export default function ExceptionsPage({ searchParams }: { searchParams: SP }) {
   return (
@@ -87,7 +94,18 @@ async function Content({ searchParams }: { searchParams: SP }) {
                       <Td className="min-w-64">{e.summary}<div className="text-xs text-fg-muted">{e.type}</div>{e.resolutionNote && <div className="text-xs text-fg-muted">Resolved by {e.resolvedBy}: {e.resolutionNote}</div>}</Td>
                       <Td>{e.orderId ? <LinkCell href={`/admin/orders/${e.orderId}`}>{e.orderId.slice(0, 8)}</LinkCell> : "—"}</Td>
                       <Td><StatusBadge value={e.status} /></Td>
-                      {canResolve && <Td>{e.status === "open" ? <ExceptionResolveControl id={e.id} summary={e.summary} /> : "—"}</Td>}
+                      {canResolve && (
+                        <Td>
+                          {e.status === "open" ? (
+                            <div className="flex flex-wrap gap-2">
+                              {deadEmailId(e) && <EmailRetryControl outboxId={deadEmailId(e)!} />}
+                              <ExceptionResolveControl id={e.id} summary={e.summary} />
+                            </div>
+                          ) : (
+                            "—"
+                          )}
+                        </Td>
+                      )}
                     </tr>
                   ))}
                 </tbody>

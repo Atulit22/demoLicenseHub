@@ -10,7 +10,7 @@ load-balancer health check and an external uptime monitor at it. It never reveal
 See `docs/JOBS.md`. In production schedule, with `Authorization: Bearer $JOBS_SECRET`:
 `sendEmails` every minute, `releaseExpiredReservations` every minute and `settleStalePayments` every 5 minutes (names are case-sensitive; the
 list in `docs/JOBS.md` is the registry in `src/server/jobs/index.ts`).
-Admin > Jobs shows the last run of each and the email queue (including dead letters).
+Admin > Jobs shows the last run of each and the email queue (including dead letters). Each dead letter is also on Admin > Exceptions with a "Send again" action; fix the mail provider first, because a re-sent message gets one attempt only.
 
 ## Backups
 
