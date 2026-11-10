@@ -29,7 +29,7 @@ requests, invoices, sales reports and licence reports exist. All remain unproven
 
 | # | Item | Why / tradeoff | Size |
 |---|---|---|---|
-| T1 | **Commit the pending work in reviewed groups, then see CI go green on a remote.** | About 57 modified and 25 new files exist only in the working tree. Nothing protects them. | S |
+| T1 | ~~Commit the pending work in reviewed groups, then see CI go green on a remote.~~ **Committed and pushed** (`origin/main` = `58396b3` on 2026-11-10). Still open: confirm the GitHub Actions run on that commit is green (not checked from here). | Unverified CI result. | S |
 | T2 | **Least-privilege database role** (SQL script plus a documented migration role vs runtime role split). | Today the audit log is append-only by trigger only; a superuser or the table owner can still `TRUNCATE` or `ALTER` it. Runtime role gets `SELECT/INSERT/UPDATE/DELETE` on the tables it needs, no `TRUNCATE`/`ALTER`, and no `DELETE` on `AdminAuditLog`. Tradeoff: migrations must run as a different role, so deployment changes. Verified by an integration test that connects as the runtime role. | M |
 | T3 | **Breached-password check** (`src/server/auth/policy.ts` notes it is not done). | k-anonymity lookup against a breach-password service sends a 5-character hash prefix to a third party, which needs your approval (privacy). It must fail open with a log line if the service is down, so sign-up never breaks. Alternative with no third party: a bundled list of the most common passwords (weaker, offline). | S |
 | T4 | **Content-Security-Policy.** | The store uses Cache Components and partial prerendering. A per-request nonce forces dynamic rendering on every page and weakens that static shell. Options: (a) nonce CSP, strongest, costs caching; (b) CSP without `unsafe-eval` and with hash or `strict-dynamic` allowances for Next's inline scripts; (c) report-only first. Recommended: ship (c) report-only on a staging host, read the reports, then enforce. Whether a nonce is compatible with this project's Next 16 setup is an assumption to test, not a finding. | M |
@@ -69,7 +69,9 @@ requests, invoices, sales reports and licence reports exist. All remain unproven
 
 | Document | Status |
 |---|---|
-| `docs/LAUNCH-ROADMAP.md` (this file) | current |
+| `docs/LAUNCH-ROADMAP.md` (this file) | current: the short launch-blocker list |
+| `docs/PROJECT_CURRENT_STATE.md` | current: full feature-by-feature audit with evidence (2026-11-10) |
+| `docs/NEXT_DEVELOPMENT_PHASES.md` | current: prioritised work plan (phases 1–7) and the decision register, including new decisions D-07 to D-12 |
 | `docs/PRODUCTION-COMMERCE-CHECKLIST.md`, `docs/LAUNCH-READINESS.md`, `docs/OPERATIONS.md`, `docs/PAYMENTS-STRIPE.md`, `docs/JOBS.md`, `docs/CHECKOUT.md`, `docs/REFUNDS.md`, `e2e/README.md` | current, maintained with the code |
 | `COMPLETION_GAP_ANALYSIS.md`, `CODEX_HANDOFF.md`, `CODEX_EXECUTION_ROADMAP.md`, `REGRESSION_RISK_REGISTER.md`, `BUSINESS_DECISIONS_REQUIRED.md` | 2026-11-07 audit set: superseded by this file; the risk register and the K2 plan remain useful reading |
 | `docs/PRODUCTION-GATE.md`, `docs/PAYMENT-PROVIDER-DECISION.md`, `docs/EMAIL-PROVIDER-REQUIREMENTS.md` | partly stale (say checkout, refunds or SMTP do not exist); the "who must decide" content still applies |
