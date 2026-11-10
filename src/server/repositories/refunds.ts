@@ -23,7 +23,9 @@ import { PaymentMismatchError, PaymentNotConfiguredError, PaymentProviderError, 
 import { checkRefundAmount, committedCents, LATE_CAPTURE_REFUND_REASON, lateCaptureRefundAlert, refundableCents, succeededCents, type RefundAmountError, type RevealedKeyPolicy } from "../commerce/refund";
 import { assertLicenceTransition, assertPaymentTransition, type PaymentStatus } from "../commerce/status";
 import { log } from "../logger";
+import { refundCompletedEmail } from "../mail/templates";
 import { appendAudit, type AuditActor } from "./adminAudit";
+import { enqueueEmail } from "./emailOutbox";
 import { recordFulfilmentEvents, recordReleases } from "./fulfilmentEvents";
 import { raiseException, resolveBySystem } from "./opsExceptions";
 import { lockOrder, orderSelect, persistOrderChange, toDomainOrder } from "./orders";
@@ -256,6 +258,13 @@ async function completeRefund(tx: Prisma.TransactionClient, refundId: string, au
   // A refund that earlier failed or had an unknown outcome has now been confirmed by the provider.
   await resolveBySystem(tx, `late_capture_refund_failed:${refund.id}`, `refund ${refund.id} completed: the provider confirmed the refund`, now);
   await appendAudit(tx, audit, { action: "refund.complete", entityType: "Refund", entityId: refund.id, metadata: { orderId: refund.orderId, paymentId: refund.paymentId, amountCents: refund.amountCents, currency: refund.currency, paymentStatus: paymentTo, orderStatus: orderTo, licencesRevoked: revoked, providerRefundId: refund.providerRefundId } });
+  // The customer is told once the money is confirmed, in this same transaction (the message exists if and only if the refund is recorded as
+  // succeeded), once per refund however often the provider's confirmation is redelivered.
+  const customer = await tx.customer.findUnique({ where: { id: before.customerId }, select: { email: true } });
+  if (customer) {
+    const mail = refundCompletedEmail({ orderNumber: before.orderNumber, amountCents: refund.amountCents, currency: refund.currency, full, licencesWithdrawn: revoked > 0 });
+    await enqueueEmail(tx, { template: "refund_completed", to: customer.email, subject: mail.subject, text: mail.text, html: mail.html, dedupeKey: `refund-completed:${refund.id}`, orderId: refund.orderId }, now);
+  }
   return done;
 }
 

@@ -5,8 +5,9 @@
 // The seller footer (legal name, address, registration, VAT, support contact) is added when a message is enqueued
 // (repositories/emailOutbox.ts) from Admin > Settings, falling back to site.company; unset fields are omitted, nothing is invented.
 //
-// Full G2 coverage (verify, reset, invitations, order received, refund issued ...) and snapshot tests are the next step; this file holds the
-// templates the order lifecycle needs now.
+// Covered: licence ready, fulfilment delayed, payment failed, late-payment refund, refund completed, support reply, refund request decided,
+// provider-case alert (auth emails live in src/server/auth/email.ts). Not yet: operator alerts for new tickets and low stock; snapshot tests. This
+// file holds the templates the order lifecycle needs now.
 
 import { sellerLines, type SellerDetails } from "../../lib/sellerDetails";
 
@@ -89,6 +90,18 @@ export const latePaymentRefundEmail = (o: OrderRef, siteUrl: string | null): Ren
     `We received a payment of ${money(o.totalCents, o.currency)} for order ${o.orderNumber} after that order had already been cancelled or had failed, so no licence was issued for it.`,
     "We are arranging a full refund to your original payment method. This is not yet a confirmation: the refund is finished only when our payment provider confirms it, and your bank can then take a few days to show it. If you have not seen it after that, contact support.",
     `If you still want the product, you can order it again: ${accountUrl(siteUrl, "/products")}`,
+  ]);
+
+/**
+ * The payment provider CONFIRMED a refund (sent only from the refund ledger's completion, never on request or acceptance). Factual: the
+ * amount, the order, and whether licences were withdrawn by it. No policy is stated. No link: the ledger does not know the site address,
+ * and the account is named instead.
+ */
+export const refundCompletedEmail = (r: { orderNumber: string; amountCents: number; currency: string; full: boolean; licencesWithdrawn: boolean }): RenderedEmail =>
+  render(`Your refund for order ${r.orderNumber} is complete`, [
+    `Our payment provider has confirmed a ${r.full ? "full" : "partial"} refund of ${money(r.amountCents, r.currency)} for order ${r.orderNumber} to your original payment method. Depending on your bank it can take a few days to show.`,
+    ...(r.licencesWithdrawn ? ["The licence keys for the refunded items have been withdrawn and are no longer available in your account."] : []),
+    "You can see the order and its refund in your account under Orders. If anything looks wrong, contact support.",
   ]);
 
 /** The payment did not complete (declined, abandoned and expired). */

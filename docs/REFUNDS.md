@@ -59,7 +59,9 @@ returned a refund reference, or confirmed it). A rejected, timed-out or unsent r
   releases keys that were only reserved. A partial amount not tied to a line leaves licences alone.
 * A key the customer has already seen (`delivered`): refused (`licence_revealed`) unless `REFUND_REVEALED_KEYS=allow` **and** the request
   acknowledges it.
-* No email is sent; there is no email provider (`docs/EMAIL-PROVIDER-REQUIREMENTS.md`).
+* When the provider **confirms** a refund (never on request or acceptance), the customer is emailed once per refund (`refund_completed`,
+  queued in the same transaction as the completion; dedupe key `refund-completed:<refundId>`): the amount, full or partial, and whether keys were
+  withdrawn. It states no policy. Delivery needs SMTP (`docs/JOBS.md`); until then it waits in the outbox.
 
 ## Client decisions still needed (nothing below is assumed in code except where a default is stated)
 

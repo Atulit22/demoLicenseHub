@@ -474,3 +474,40 @@ test("a provider that reports BOTH the refund and its cumulative total never cre
   assert.equal(await t.db.refund.count(), 2);
   assert.deepEqual(await inventoryViolations(t), []);
 });
+
+test("the customer is emailed only when the provider CONFIRMS a refund: once per refund, with the amount, never a key or provider id", async () => {
+  const { alice, payment } = await paidOrder(2, "RM");
+  const refundMails = () => t.db.emailOutbox.findMany({ where: { template: "refund_completed" }, orderBy: { createdAt: "asc" } });
+  const order = await t.db.order.findUniqueOrThrow({ where: { id: payment.orderId } });
+
+  const part = (await json(await refund(payment.id, { amountCents: 3_000 }))).data;
+  assert.equal(part.status, "processing");
+  assert.equal((await refundMails()).length, 0, "accepted is not confirmed: no email yet");
+  await refundEvent("refund.succeeded", payment, part);
+  await refundEvent("refund.succeeded", payment, part); // redelivered under a new event id
+  let mails = await refundMails();
+  assert.equal(mails.length, 1, "one email per refund, however often the confirmation arrives");
+  const customer = await t.db.customer.findUniqueOrThrow({ where: { id: alice.id } });
+  assert.deepEqual([mails[0].toEmail, mails[0].orderId, mails[0].dedupeKey], [customer.email, payment.orderId, `refund-completed:${part.id}`]);
+  assert.match(mails[0].subject, new RegExp(order.orderNumber));
+  assert.match(mails[0].textBody, /partial refund of [A-Z]{3} 30\.00/);
+  assert.equal(/withdrawn/.test(mails[0].textBody), false, "a partial refund that leaves the keys says nothing about withdrawing them");
+
+  const rest = (await json(await refund(payment.id, { amountCents: payment.amountCents - 3_000 }))).data;
+  await refundEvent("refund.succeeded", payment, rest);
+  mails = await refundMails();
+  assert.equal(mails.length, 2);
+  assert.match(mails[1].textBody, /licence keys for the refunded items have been withdrawn/);
+  for (const m of mails) {
+    const body = m.textBody + (m.htmlBody ?? "");
+    assert.equal(/RM-KEY-/.test(body), false, "never a licence key");
+    assert.equal(body.includes(part.providerRefundId) || body.includes(payment.providerPaymentId!), false, "never a provider id");
+  }
+});
+
+test("a refund the provider refuses sends no 'refund complete' email", async () => {
+  const { payment } = await paidOrder(1, "RF");
+  const view = (await json(await refund(payment.id, { amountCents: payment.amountCents }))).data;
+  await refundEvent("refund.failed", payment, view, { failureCode: "declined" });
+  assert.equal(await t.db.emailOutbox.count({ where: { template: "refund_completed" } }), 0);
+});
