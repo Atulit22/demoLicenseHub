@@ -161,3 +161,55 @@ test("restore-basket still answers when the session is already closed or Stripe 
   assert.equal((await json(res)).checkoutClosed, "failed");
   assert.equal((await t.db.payment.findFirstOrThrow()).status, "pending", "nothing local changed: the session still runs out on its own");
 });
+
+/** Pays the order through a signed completed event, then stubs Stripe's refund API: `refundAnswer` decides what POST /v1/refunds returns. */
+async function paidThroughStripe(refundAnswer: () => Response) {
+  const { order } = await checkout();
+  const cs = (await t.db.payment.findFirstOrThrow()).providerPaymentId!;
+  assert.equal((await webhook({ id: "evt_paid", type: "checkout.session.completed", data: { object: session(cs) } })).status, 200);
+  const base = globalThis.fetch;
+  globalThis.fetch = (async (url: string | URL, init?: RequestInit) => {
+    const u = String(url);
+    if (u.startsWith(`https://api.stripe.com/v1/checkout/sessions/${encodeURIComponent(cs)}`) && (init?.method ?? "GET") === "GET") return Response.json(session(cs, { payment_intent: "pi_test_1" }));
+    if (u.startsWith("https://api.stripe.com/v1/refunds?")) return Response.json({ data: [] });
+    if (u === "https://api.stripe.com/v1/refunds" && init?.method === "POST") {
+      stripeCalls.push({ url: u, body: init.body as string, headers: init.headers as Record<string, string> });
+      return refundAnswer();
+    }
+    return base(url, init);
+  }) as typeof fetch;
+  const payment = await t.db.payment.findFirstOrThrow();
+  const refund = () => admin().refundPost(req("POST", `/api/admin/payments/${payment.id}/refunds`, { body: { confirm: true, reason: "Customer request", amountCents: payment.amountCents }, headers: { "idempotency-key": "stripe-refund-key-1" } }), { params: Promise.resolve({ id: payment.id }) });
+  return { order, cs, payment, refund };
+}
+const refundMails = () => t.db.emailOutbox.findMany({ where: { template: "refund_completed" } });
+
+test("Stripe confirms a refund synchronously: the refund completes and the customer is emailed ONCE, also when the webhook follows", async () => {
+  const { cs, payment, refund } = await paidThroughStripe(() => Response.json({ id: "re_test_sync", status: "succeeded" }));
+  const res = await refund();
+  const body = await json(res);
+  assert.equal(res.status, 201, JSON.stringify(body));
+  assert.equal(body.data.status, "succeeded");
+  assert.equal((await refundMails()).length, 1);
+  // Stripe then sends refund.updated (succeeded) for the same refund: nothing is completed or emailed twice
+  const r = await t.db.refund.findFirstOrThrow();
+  const evt = { id: "evt_refund_ok", type: "refund.updated", data: { object: { id: "re_test_sync", object: "refund", amount: payment.amountCents, currency: "eur", status: "succeeded", metadata: { checkout_session: cs, licensehub_refund_id: r.id } } } };
+  assert.equal((await webhook(evt)).status, 200);
+  assert.equal((await refundMails()).length, 1, "one email per refund");
+  assert.equal(await t.db.adminAuditLog.count({ where: { action: "refund.complete" } }), 1);
+});
+
+test("Stripe accepts a refund as pending, or fails/times out: no 'refund complete' email until a confirmation arrives", async () => {
+  const { refund } = await paidThroughStripe(() => Response.json({ id: "re_test_pending", status: "pending" }));
+  const res = await refund();
+  assert.equal(res.status, 201);
+  assert.equal((await json(res)).data.status, "processing");
+  assert.equal((await refundMails()).length, 0, "accepted is not confirmed");
+});
+
+test("a Stripe 5xx (outcome unknown) records a failed refund and sends no 'refund complete' email", async () => {
+  const { refund } = await paidThroughStripe(() => Response.json({ error: { code: "api_error" } }, { status: 500 }));
+  await refund();
+  assert.equal((await t.db.refund.findFirstOrThrow()).status, "failed");
+  assert.equal((await refundMails()).length, 0);
+});
