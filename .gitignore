@@ -127,4 +127,7 @@ Thumbs.db
 .env.local
 .env.development.local
 .env.test.local
-.env.production.locale2e-fail.png
+.env.production.local
+
+# E2E failure screenshot
+e2e-fail.png

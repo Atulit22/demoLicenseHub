@@ -72,7 +72,7 @@ push. If the job fails there, read the uploaded artifact before changing anythin
 
 The runbook is `docs/NETLIFY.md` §10. In order:
 
-- [ ] Review and commit both change sets; push `main` (Netlify builds what is pushed); see the first CI run go green.
+- [x] Both change sets committed and pushed to `main` (0f8becf, 2026-11-11); repository cleanup done (`.gitignore` fixed, stray shell-artifact files removed). Still to do: see the first CI run go green.
 - [ ] Choose the Netlify plan (per-minute scheduled functions, invocation volume) and the function region next to the database.
 - [ ] Managed PostgreSQL with a **pooled** (transaction-mode) endpoint and TLS; `npm run db:migrate` on the **direct** URL; `prisma/roles.sql`;
       create `licensehub_app_login`; seed; create the first administrator.
