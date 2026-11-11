@@ -105,7 +105,7 @@ Every non-GET request must carry an `Origin` equal to `NEXT_PUBLIC_SITE_URL` (mi
 
 ## Security headers
 
-`next.config.ts` sets `X-Content-Type-Options`, `X-Frame-Options: DENY`, `Referrer-Policy`, `Permissions-Policy` and HSTS on all routes, and `no-referrer` + `no-store` on the token pages. **No Content-Security-Policy yet**: Next's inline bootstrap scripts need a per-request nonce, which is separate work.
+`next.config.ts` sets `X-Content-Type-Options`, `X-Frame-Options: DENY`, `Referrer-Policy`, `Permissions-Policy` and HSTS on all routes, and `no-referrer` + `no-store` on the token pages. A **report-only** Content-Security-Policy (`src/server/security/csp.ts`) is sent on every route, with reports to `POST /api/csp-report` (sanitised, logged, no database). It enforces nothing yet; switching to enforcing, and later to a nonce or hash policy that drops `'unsafe-inline'` for scripts, are separate steps (docs/SECURITY-AUDIT.md).
 
 ## Rate limiting
 

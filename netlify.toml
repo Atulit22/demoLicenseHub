@@ -1,0 +1,21 @@
+# Netlify production configuration. Read docs/NETLIFY.md before the first deploy.
+#
+# The app is ONE Next.js site: pages, /api/* route handlers, authentication and the Stripe webhook all run on the same origin
+# through Netlify's Next.js runtime (OpenNext adapter, applied automatically: no plugin entry, no publish directory).
+# Do NOT add a [[plugins]] entry or `publish`: Netlify recommends leaving the adapter unpinned.
+#
+# Variables here are BUILD-time only. Secrets and runtime settings (DATABASE_URL, ENCRYPTION_KEY, PAYMENT_*, JOBS_SECRET,
+# NEXT_PUBLIC_SITE_URL ...) are set in the Netlify dashboard, scope "Builds" + "Functions" + "Runtime" (docs/NETLIFY.md).
+
+[build]
+  command = "npm run build"
+
+[build.environment]
+  NODE_VERSION = "22"
+  NEXT_TELEMETRY_DISABLED = "1"
+
+# Scheduled functions live in netlify/functions/jobs-*.mts; each carries its own cron in `config.schedule` (UTC) and
+# calls POST /api/internal/jobs/<name> with the existing JOBS_SECRET bearer authentication.
+[functions]
+  directory = "netlify/functions"
+  node_bundler = "esbuild"

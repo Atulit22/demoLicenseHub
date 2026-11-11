@@ -69,6 +69,7 @@ test(".env.example lists exactly the variables the code reads, with no values fi
   read.delete("NODE_ENV");
   read.delete("NEXT_RUNTIME"); // set by Next itself (tells the catalogue it runs under Next, where its cache exists)
   read.delete("NEXT_PHASE"); // set by Next itself (commerce/config.ts stays quiet while `next build` prerenders)
+  for (const v of ["NETLIFY", "AWS_LAMBDA_FUNCTION_NAME", "URL"]) read.delete(v); // set by the Netlify platform itself (docs/NETLIFY.md), never by an operator
   assert.deepEqual(names, [...read].sort());
   for (const m of documented) assert.equal(m[2].trim() === "" || m[2].trim() === "false", true, `${m[1]} must not ship a value`);
 });

@@ -213,3 +213,18 @@ test("a Stripe 5xx (outcome unknown) records a failed refund and sends no 'refun
   assert.equal((await t.db.refund.findFirstOrThrow()).status, "failed");
   assert.equal((await refundMails()).length, 0);
 });
+
+test("an oversized webhook body is refused (413) before it is buffered, with or without a declared length; nothing is recorded", async () => {
+  const big = JSON.stringify({ id: "evt_big", type: "checkout.session.completed", data: { object: { pad: "x".repeat(300 * 1024) } } });
+  const post = (init: RequestInit) => shop().webhook(new Request(`${SITE}/api/payments/webhook/stripe`, { method: "POST", ...init }), { params: Promise.resolve({ provider: "stripe" }) });
+  const declared = await post({ headers: { "content-type": "application/json", "stripe-signature": "t=1,v1=x" }, body: big });
+  assert.equal(declared.status, 413);
+  assert.equal((await json(declared)).error.code, "body_too_large");
+  const bytes = new TextEncoder().encode(big);
+  const stream = new ReadableStream<Uint8Array>({ start(c) { for (let i = 0; i < bytes.length; i += 64 * 1024) c.enqueue(bytes.slice(i, i + 64 * 1024)); c.close(); } });
+  const streamed = await post({ headers: { "content-type": "application/json", "stripe-signature": "t=1,v1=x" }, body: stream, duplex: "half" } as RequestInit);
+  assert.equal(streamed.status, 413);
+  assert.equal(await t.db.paymentWebhookEvent.count(), 0);
+  // a normal signed event of ordinary size is still processed
+  assert.equal((await webhook({ id: "evt_small", type: "customer.created", data: { object: {} } })).status, 200);
+});

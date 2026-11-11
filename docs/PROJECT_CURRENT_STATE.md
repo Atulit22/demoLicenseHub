@@ -334,3 +334,21 @@ Verification requested by the owner, with the result:
 Environment notes: the browser suites ran against a separate embedded PostgreSQL in a temporary directory on port 55441 (database
 `licensehub_e2e_throwaway`), with every setting passed in the process environment; `.env.local` was checksummed before and after and is
 unchanged; the development database was not touched; the server, database and data directory were removed afterwards.
+
+## 22. Pre-staging phase (2026-11-10, uncommitted)
+
+Reports: [STAGING-READINESS.md](STAGING-READINESS.md) (reconciliation, CI, Netlify checklist, decisions, blockers),
+[SECURITY-AUDIT.md](SECURITY-AUDIT.md), [LOAD-TEST.md](LOAD-TEST.md). Summary of what changed in the status above:
+
+| Area (section) | Now |
+|---|---|
+| Content-Security-Policy (S7) | Report-only on every route, reports to `/api/csp-report`; 0 reports on 9 public pages of the production build; not enforcing yet |
+| Webhook body (S12) | Capped while reading (413 before buffering), tested with and without a declared length |
+| Trusted proxy (S10) | Admin > Configuration shows whether the rate limiter's address matches Netlify's own client address |
+| Admin MFA on a production build (section 5) | Verified locally on `next build` + `next start`, 21/21; still to do on Netlify over HTTPS |
+| Data export (section 6) | `GET /api/customer/export` + "Download my data"; deletion still blocked on B5 |
+| Concurrency at scale (section 5, K2) | 200 buyers / 50 keys and six more scenarios pass, three runs; in-process only (no HTTP) |
+| CI (section 6) | `browser` and `load` jobs added; replayed locally; never run on GitHub yet |
+| Deployment (section 16) | Netlify configuration exists in the working tree (written outside this audit, reviewed): four scheduled functions, pooled connections, env checker |
+
+Test totals for the working tree: unit 419/419, integration 601/601, e2e 124/124 + 29/29, build 154 pages.

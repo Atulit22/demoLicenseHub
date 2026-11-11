@@ -75,6 +75,15 @@ This is a property of the dev server's hot reloading, not of the application; th
 (`ParamCheck<RouteContext>`). They are not caused by the application or by this suite; delete the folder (`rm -rf .next/dev`) before type-checking.
 CI never runs `next dev`, so it is unaffected.
 
+## In CI
+
+`.github/workflows/ci.yml` job **browser** runs both suites on every push and pull request: a PostgreSQL 18 service container with a database named
+`licensehub_e2e_throwaway`, migrations + seed + fixtures, `next dev --webpack`, Google Chrome, the fake payment provider and a per-run
+`ENCRYPTION_KEY`. No repository secret is used. `E2E_MIN_CHECKS` is 124 for checkout and 29 for features (`e2e:features` honours it too), so a
+scenario that silently stops running fails the job. On failure `e2e-fail.png` and the server log are uploaded as the `browser-failure` artifact.
+`E2E_BROWSER_ARGS` passes extra browser flags (space separated, opt-in); CI sets `--no-sandbox` because GitHub's Ubuntu images block the
+unprivileged user namespaces Chrome's sandbox needs. Nothing outside CI sets it.
+
 ## Proving the suite can fail
 
 On 5 Nov 2026 three faults were injected into the application source one after another in one run (customer sees a lower-cased key; the

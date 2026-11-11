@@ -77,6 +77,15 @@ export function AccountPanel() {
           <Button type="submit">Change password</Button>
         </form>
       </section>
+      <section aria-labelledby="data-h" className="space-y-3">
+        <h2 id="data-h" className="text-lg font-semibold">Your data</h2>
+        <p className="text-sm text-fg-muted">
+          Download what we hold about your account as a file: profile, addresses, orders, payments, invoices, support requests and sign-in sessions. Licence keys are not in the file; show each one from its order.
+        </p>
+        <a href="/api/customer/export" download className="inline-flex h-10 items-center rounded-store-sm border border-line-strong px-4 text-sm font-medium hover:bg-surface-muted focus-visible:outline-2 focus-visible:outline-offset-2">
+          Download my data
+        </a>
+      </section>
     </div>
   );
 }

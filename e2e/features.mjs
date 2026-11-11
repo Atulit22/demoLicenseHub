@@ -183,6 +183,12 @@ async function main() {
   }
   const failed = results.filter((r) => !r.ok).length;
   console.log(`\n${results.length - failed}/${results.length} checks passed, ${failed} failed`);
+  // E2E_MIN_CHECKS (CI sets 29): fewer checks than expected means a scenario silently did not run, which must fail, not pass.
+  const MIN_CHECKS = Number(process.env.E2E_MIN_CHECKS ?? 0);
+  if (results.length < MIN_CHECKS) {
+    console.log(`FAIL  only ${results.length} checks ran; at least ${MIN_CHECKS} are expected`);
+    process.exitCode = 1;
+  }
 }
 
 main().catch((e) => { console.error(e); process.exit(1); });

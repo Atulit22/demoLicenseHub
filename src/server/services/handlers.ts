@@ -33,6 +33,10 @@ import { ensureProviderReference, failStartedPayment, findOpenProviderPayment, g
 import { newSessionToken } from "../commerce/security";
 import { getInvoiceDocument } from "../repositories/business";
 import { renderInvoicePdf } from "../invoices/pdf";
+import { readCappedText } from "../security/body";
+
+/** Largest webhook body accepted. Stripe events are a few KB; this leaves ample room and stops a large body being buffered. */
+export const WEBHOOK_MAX_BYTES = 256 * 1024;
 
 // ---------- helpers ----------
 
@@ -615,8 +619,10 @@ export function buildHandlers(deps: Partial<ApiDeps> = {}) {
       try {
         const key = ctx ? (await ctx.params).provider : "";
         const provider = resolvePaymentProvider(config.enabled && key === config.paymentProvider ? key : null, { env: d.env, webhookSecret: config.paymentWebhookSecret });
-        const rawBody = await request.text();
-        if (rawBody.length > 256 * 1024) return jsonError(413, "body_too_large");
+        // Capped while reading (declared length first, then counted bytes): an oversized body is refused without being buffered.
+        const body = await readCappedText(request, WEBHOOK_MAX_BYTES);
+        if (!body.ok) return jsonError(body.reason === "too_large" ? 413 : 400, body.reason === "too_large" ? "body_too_large" : "unreadable_body");
+        const rawBody = body.text;
         const event = provider.verifyWebhook({ rawBody, headers: Object.fromEntries(request.headers) });
         if (isActivityEvent(event)) {
           // A refund or dispute LicenseHub did not make. It is acknowledged (2xx) only once it is durably recorded or proven not to be ours; if the

@@ -14,8 +14,21 @@ export type Db = PrismaClient | Prisma.TransactionClient;
 
 const globalForDb = globalThis as unknown as { __licensehubDb?: PrismaClient };
 
+/**
+ * Connections one process may hold. A long-running server keeps pg's default (10). On a serverless host (Netlify runs each function
+ * instance in its own Lambda sandbox) every instance has its own pool, so the total is instances x max: a small pool per instance, in front
+ * of the database provider's pooled connection string, keeps that under the database's limit. DATABASE_POOL_MAX overrides either default.
+ */
+export function poolSettings(env: Record<string, string | undefined> = process.env): { max?: number; idleTimeoutMillis?: number } {
+  const serverless = Boolean(env.AWS_LAMBDA_FUNCTION_NAME || env.NETLIFY);
+  const set = Number(env.DATABASE_POOL_MAX);
+  const max = Number.isInteger(set) && set >= 1 && set <= 50 ? set : serverless ? 3 : undefined;
+  // Keys are left out (not set to undefined) so pg's own defaults apply where nothing is configured.
+  return { ...(max !== undefined ? { max } : {}), ...(serverless ? { idleTimeoutMillis: 10_000 } : {}) };
+}
+
 export function createPrismaClient(connectionString: string): PrismaClient {
-  return new PrismaClient({ adapter: new PrismaPg({ connectionString }) });
+  return new PrismaClient({ adapter: new PrismaPg({ connectionString, ...poolSettings() }) });
 }
 
 export function getDb(): PrismaClient {

@@ -1,15 +1,19 @@
 import type { NextConfig } from "next";
+import { cspHeaderValue, REPORTING_ENDPOINTS } from "./src/server/security/csp";
 
 // Pin the workspace root to this project: the parent folder contains another lockfile,
 // which makes Next guess the wrong root and warn on every build.
 const root = process.cwd();
 
 /**
- * Response headers for every route. Content-Security-Policy is deliberately not set yet: Next's inline bootstrap
- * scripts need a per-request nonce, which is a separate piece of work (docs/AUTHENTICATION.md, "Security headers").
- * The pages that receive a one-time token in their URL are never cached and never send a Referer.
+ * Response headers for every route. Content-Security-Policy is sent in REPORT-ONLY mode (src/server/security/csp.ts): browsers
+ * report what it would block to /api/csp-report and enforce nothing yet. Switching it to enforcing is a separate, deliberate step
+ * once staging shows no unexpected reports (docs/SECURITY-AUDIT.md). The development server gets eval/websocket allowances for
+ * hot reload. The pages that receive a one-time token in their URL are never cached and never send a Referer.
  */
 const securityHeaders = [
+  { key: "Content-Security-Policy-Report-Only", value: cspHeaderValue({ dev: process.env.NODE_ENV !== "production" }) },
+  { key: "Reporting-Endpoints", value: REPORTING_ENDPOINTS },
   { key: "X-Content-Type-Options", value: "nosniff" },
   { key: "X-Frame-Options", value: "DENY" },
   { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },

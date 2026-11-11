@@ -19,6 +19,7 @@ import { hashToken } from "../commerce/security";
 import { fail, isId, isRecord, ok, parseAddress, type AddressInput, type Result } from "../commerce/validation";
 import { findAdminById, findCustomerAuthById, updateOwnProfile } from "../repositories/auth";
 import { log } from "../logger";
+import { exportCustomerData } from "../repositories/customerExport";
 import { mergeAnonymousCart, type MergeOutcome } from "../repositories/cartMerge";
 import { addAddress, countAddresses, deleteAddress, getAddress, listAddresses, MAX_ADDRESSES_PER_CUSTOMER, updateAddress, type AddressKind } from "../repositories/customers";
 
@@ -223,6 +224,25 @@ export function buildAuthHandlers(deps: Partial<ApiDeps> = {}) {
       run: async (ctx) => {
         const customer = await profileOf(ctx);
         return customer ? jsonOk({ customer: toProfile(customer) }) : jsonError(404, "not_found");
+      },
+    }),
+
+    /**
+     * GET /api/customer/export: everything held about the signed-in customer as a JSON download (repositories/customerExport.ts says what
+     * is and is not included; licence keys are not). Own data only (the id comes from the session); rate-limited; never cached.
+     */
+    dataExportGet: r({
+      method: "GET",
+      auth: "customer",
+      rateLimit: { name: "dataExport", by: "session" },
+      run: async ({ session, db, now }) => {
+        const data = await exportCustomerData(db, session!.id, now);
+        if (!data) return jsonError(404, "not_found");
+        log("info", "customer.data_export", { customerId: session!.id });
+        return new Response(JSON.stringify(data, null, 2), {
+          status: 200,
+          headers: { "Content-Type": "application/json; charset=utf-8", "Content-Disposition": `attachment; filename="licensehub-data-${now.toISOString().slice(0, 10)}.json"`, "Cache-Control": "no-store" },
+        });
       },
     }),
 

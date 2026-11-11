@@ -9,7 +9,9 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 export async function launch(port = 9333, width = 1280, height = 900) {
   const dir = mkdtempSync(join(tmpdir(), "cdp-edge-"));
-  const proc = spawn(EDGE, ["--headless=new", `--remote-debugging-port=${port}`, `--user-data-dir=${dir}`, `--window-size=${width},${height}`, "--no-first-run", "--disable-gpu", "about:blank"], { stdio: "ignore" });
+  // E2E_BROWSER_ARGS: extra flags, space separated, opt-in (CI on Linux sets --no-sandbox, see .github/workflows/ci.yml). Nothing is added by default.
+  const extra = (process.env.E2E_BROWSER_ARGS ?? "").split(" ").map((s) => s.trim()).filter(Boolean);
+  const proc = spawn(EDGE, ["--headless=new", `--remote-debugging-port=${port}`, `--user-data-dir=${dir}`, `--window-size=${width},${height}`, "--no-first-run", "--disable-gpu", ...extra, "about:blank"], { stdio: "ignore" });
   let target;
   for (let i = 0; i < 60; i++) {
     try {

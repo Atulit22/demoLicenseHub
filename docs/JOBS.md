@@ -41,7 +41,7 @@ Examples (replace the host):
 
 Job names are case-sensitive and must match the registry in `src/server/jobs/index.ts` (`src/server/jobs/jobNamesDocs.test.ts` checks this
 document against it). POST is the supported method. The route file also exports GET (for Vercel Cron, which can only send GET, with `CRON_SECRET` set to the
-`JOBS_SECRET` value); it applies the same secret check. On a platform cron (Vercel, GitHub Actions `schedule`, a cloud scheduler) configure the same four requests. Which host is used is an
+`JOBS_SECRET` value); it applies the same secret check. On a platform cron (Vercel, GitHub Actions `schedule`, a cloud scheduler) configure the same four requests. On Netlify the four schedules are Scheduled Functions that call this endpoint (docs/NETLIFY.md). Which host is used was an
 open decision (D5/D7 in `MASTER_ROADMAP.md`); nothing here depends on it.
 
 ## Overlap protection

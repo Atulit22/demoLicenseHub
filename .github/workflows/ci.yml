@@ -72,3 +72,98 @@ jobs:
       - run: npm ci
       # Deliberately no DATABASE_URL: the build must not need a database.
       - run: npm run build
+
+  # Browser suites (e2e/README.md) against a throw-away PostgreSQL service and the development server with the FAKE payment provider.
+  # No repository secret is used: every key below is generated per run and the database exists only for this job. The suites refuse to run
+  # unless the database name contains "throwaway", "e2e" or "test" and it is empty apart from the fixtures.
+  browser:
+    name: Browser tests (checkout + features)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    services:
+      postgres:
+        image: postgres:18
+        env:
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: licensehub_e2e_throwaway
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      DATABASE_URL: postgresql://postgres:postgres@localhost:5432/licensehub_e2e_throwaway
+      NEXT_PUBLIC_SITE_URL: http://localhost:3217
+      COMMERCE_ENABLED: "true"
+      PAYMENT_PROVIDER: fake
+      PAYMENT_SECRET_KEY: ci-fake-provider-only
+      PAYMENT_WEBHOOK_SECRET: ci-fake-webhook-only
+      TAX_RULES_JSON: '[{"id":"fixture-xx-standard","country":"XX","taxClass":"standard","rateBps":2000},{"id":"fixture-xx-zero","country":"XX","taxClass":"zero","rateBps":0}]'
+      E2E_BASE: http://localhost:3217
+      E2E_DB_URL: postgresql://postgres:postgres@localhost:5432/licensehub_e2e_throwaway
+      E2E_BROWSER: /usr/bin/google-chrome
+      # GitHub's Ubuntu images restrict unprivileged user namespaces (AppArmor), which Chrome's sandbox needs. The runner is a throw-away VM
+      # visiting only the app under test, so the sandbox is disabled HERE ONLY; nothing outside CI sets this.
+      E2E_BROWSER_ARGS: --no-sandbox
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+      - run: npm ci
+      - name: Generate a per-run encryption key
+        run: echo "ENCRYPTION_KEY=$(node -e "console.log(require('crypto').randomBytes(32).toString('base64'))")" >> "$GITHUB_ENV"
+      - name: Migrate, seed and load fixtures into the throw-away database
+        run: |
+          npm run db:migrate
+          npm run db:seed
+          npm run db:fixtures
+      - name: Start the app (development server, webpack, as e2e/README.md requires)
+        run: |
+          nohup npx next dev --webpack -p 3217 > next-dev.log 2>&1 &
+          for i in $(seq 1 120); do curl -sf -o /dev/null http://localhost:3217/ && exit 0; sleep 2; done
+          echo "the app did not start"; tail -50 next-dev.log; exit 1
+      - name: Checkout suite (fails if fewer than 124 checks ran)
+        run: E2E_ENCRYPTION_KEY="$ENCRYPTION_KEY" E2E_MIN_CHECKS=124 npm run e2e:checkout
+      - name: Features suite (fails if fewer than 29 checks ran)
+        run: E2E_ENCRYPTION_KEY="$ENCRYPTION_KEY" E2E_MIN_CHECKS=29 npm run e2e:features
+      - name: Keep the failure evidence
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: browser-failure
+          path: |
+            e2e-fail.png
+            next-dev.log
+          if-no-files-found: ignore
+
+  # K2 concurrency/load test (src/server/load/k2.load.ts): correctness expectations fail the job; timings are printed, not asserted.
+  load:
+    name: Concurrency and load test (K2)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:18
+        env:
+          POSTGRES_PASSWORD: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      TEST_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/postgres
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+      - run: npm ci
+      - run: node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --import ./scripts/register-alias.mjs src/server/load/k2.load.ts

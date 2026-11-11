@@ -96,6 +96,7 @@ Before taking real orders, also configure (details in [docs/PAYMENTS-STRIPE.md](
 | [docs/ADMIN.md](docs/ADMIN.md) | Admin routes, permissions, workflows, audit log |
 | [docs/PERSISTENCE.md](docs/PERSISTENCE.md) · [docs/DATABASE.md](docs/DATABASE.md) | Repositories, transactions, schema |
 | [docs/PAYMENTS-STRIPE.md](docs/PAYMENTS-STRIPE.md) | Going live: Stripe, SMTP email, test-mode checklist |
+| [docs/NETLIFY.md](docs/NETLIFY.md) | Netlify deployment: one origin, scheduled jobs, pooling, webhook, environment, manual steps |
 | [docs/OPERATIONS.md](docs/OPERATIONS.md) · [docs/JOBS.md](docs/JOBS.md) | Health check, scheduled jobs, backups and recovery |
 | [data/catalogue/README.md](data/catalogue/README.md) | Catalogue import pipeline |
 | [roadmap.md](roadmap.md) | Product roadmap |

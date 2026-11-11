@@ -21,6 +21,7 @@
     "db:status": "prisma migrate status",
     "admin:create": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --import ./scripts/register-alias.mjs scripts/create-admin.ts",
     "admin:reset-mfa": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --import ./scripts/register-alias.mjs scripts/reset-admin-mfa.ts",
+    "deploy:check-env": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --import ./scripts/register-alias.mjs scripts/check-deploy-env.ts",
     "db:fixtures": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --import ./scripts/register-alias.mjs scripts/dev-fixtures.ts",
     "e2e:checkout": "node e2e/checkout.mjs",
     "e2e:features": "node e2e/features.mjs",

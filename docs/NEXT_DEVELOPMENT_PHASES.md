@@ -31,8 +31,8 @@ No defect that loses money, leaks a key or bypasses authorisation was found. Wha
 | Id | Pri | Task | Why | Status | Depends on | Files | Acceptance | Tests | Eff |
 |---|---|---|---|---|---|---|---|---|---|
 | T2 | P1 | Least-privilege database roles: `migrator` (DDL) and `app` (DML only, no `TRUNCATE`/`ALTER`, no `UPDATE/DELETE` on `AdminAuditLog`, `FulfilmentEvent`, `Invoice`) | Today the app's own credentials could erase the audit trail; the triggers stop UPDATE/DELETE but not TRUNCATE | **Script + proof done** (`3ecf7c0`); applying it on a hosted DB is Open | B6 to apply | new `prisma/roles.sql`, `docs/DATABASE.md`, `testdb.ts` | Script is idempotent; app runs with `app` role; `TRUNCATE "AdminAuditLog"` as `app` fails | Integration test that connects as `app` and attempts each forbidden statement | M |
-| T4 | P1 | Content-Security-Policy, report-only first | Defence in depth against XSS | Open | a report endpoint or host log | `next.config.ts` or `src/proxy.ts` | Header present; no violations on the e2e journeys; then enforce | e2e asserts header; violation count 0 | M |
-| P1-3 | P2 | Body-size limit in front of the webhook (platform/WAF) | The handler reads the whole body before its 256 KB check | Open | B6 | host config, `docs/OPERATIONS.md` | Oversized request refused before the app | manual on staging | S |
+| T4 | P1 | Content-Security-Policy, report-only first | Defence in depth against XSS | **Report-only done** (uncommitted; 0 reports on 9 public pages); enforcing is Open (D-13) | staging observation | `next.config.ts` or `src/proxy.ts` | Header present; no violations on the e2e journeys; then enforce | e2e asserts header; violation count 0 | M |
+| P1-3 | P2 | Body-size limit in front of the webhook (platform/WAF) | The handler reads the whole body before its 256 KB check | **Done in the app** (capped streaming read, 413 before buffering); platform limit still to confirm on Netlify | B6 | host config, `docs/OPERATIONS.md` | Oversized request refused before the app | manual on staging | S |
 | P1-4 | P2 | Inventory invariant check as a job (read-only), raising an exception on violation | The invariants in `src/server/testing/invariants.ts` only run in tests | **Done** (this session: hourly `checkIntegrity` job) | B6 for the scheduler | `src/server/jobs/`, `testing/invariants.ts` → shared module | Job runs every hour; a seeded violation raises one exception | jobs integration test with an injected violation | M |
 | T3 | P2 | Breached-password check | Common-password reuse | Blocked (B11) | B11 | `src/server/auth/policy.ts` | Breached password refused at register/reset; service outage fails open with a log | unit + integration with a stubbed service | S |
 
@@ -43,7 +43,7 @@ No defect that loses money, leaks a key or bypasses authorisation was found. Wha
 | P2-1 | P0 | Load the real catalogue: products, prices, stock, authorised images for all ten menu groups | 54 reference products, no prices; Antivirus, VPN, Utility empty | Blocked (B7) | B7 | data import only (`npm run catalogue:import`, Admin > Products > Import) | Every menu item resolves to a product (`listed:true`) or is removed from `navigation.config.ts` | `navigation` unit test that no configured slug is missing | L |
 | P2-2 | P1 | Add the Antivirus, VPN, Utility categories (and fix the Antivirus/VPN/Utility "View All" links, which are searches today) | Navigation must lead to real destinations | Blocked (B7: which products) | B7 | `scripts/catalogue/reference/*`, `navigation.config.ts` | "View All" goes to a category page with products | e2e: every nav link returns 200 with ≥1 product | S |
 | P2-3 | P2 | Admin product image management (upload or URL + authorisation flag) | Images only arrive by import today | Open (image host choice) | image storage | `src/server/admin/parse.ts:149`, product page, storage adapter | Admin adds/removes/reorders images; unauthorised images never shown | integration + e2e | M |
-| T7 | P1 | Customer data export and account deletion (mechanics) | Privacy regimes | Open (mechanics) / Blocked (retention: B5) | B5 for retention | new `/api/customer/export`, `/api/customer/delete` | Export JSON of own data; deletion anonymises while keeping legally required records | integration: ownership, rate limit, audit | M |
+| T7 | P1 | Customer data export and account deletion (mechanics) | Privacy regimes | **Export done** (uncommitted; `GET /api/customer/export`); deletion Blocked (retention: B5) | B5 for retention | new `/api/customer/export`, `/api/customer/delete` | Export JSON of own data; deletion anonymises while keeping legally required records | integration: ownership, rate limit, audit | M |
 | P2-5 | P3 | Guest checkout | Conversion | Blocked (B10) | B10 | cart/checkout/auth | — | — | L |
 | P2-6 | P3 | Navigation menus from the database | Merchandising without deploys | Open | P2-1 | new model + admin page | Admin edits menus; storefront updates without deploy | integration + e2e | M |
 
@@ -55,7 +55,7 @@ No defect that loses money, leaks a key or bypasses authorisation was found. Wha
 | P3-2 | P2 | Low-stock email alert to operators (once per product per crossing) | Dashboard-only today | Open | B2 for delivery | `src/server/jobs/`, `templates.ts` | One email when a product crosses its threshold; none repeated until restocked | jobs integration | S |
 | P3-3 | P2 | Bundle and non-key delivery types | A bundle holds one key per unit | Blocked (D-07) | D-07 | schema + fulfilment | Per D-07 | integration + e2e | L |
 | P3-4 | P2 | Subscription expiry handling | `termMonths` exists; nothing acts on it | Blocked (D-10) | D-10 | jobs, account page | Per D-10 | integration | M |
-| T5 | P1 | K2 load test: 200 buyers / 50 keys with independent invariant checks | Concurrency at scale is unproven | Open | none | new `scripts/load/*` or integration file | 50 fulfilled, 150 clean refusals, zero invariant violations, repeated runs | the test itself | M |
+| T5 | P1 | K2 load test: 200 buyers / 50 keys with independent invariant checks | Concurrency at scale is unproven | **Done** (uncommitted; `src/server/load/k2.load.ts`, docs/LOAD-TEST.md; PASS 3 runs) | none | new `scripts/load/*` or integration file | 50 fulfilled, 150 clean refusals, zero invariant violations, repeated runs | the test itself | M |
 | P3-6 | P1 | Staging acceptance with ≥100 products and ≥1,000 keys | Earlier checkpoint requirement | Blocked (B6, B7) | staging | — | Import, browse, buy, reveal at that volume within agreed timings | e2e on staging | M |
 
 ## Phase 4: Admin and operations
@@ -83,7 +83,7 @@ No defect that loses money, leaks a key or bypasses authorisation was found. Wha
 
 | Id | Pri | Task | Status | Depends on | Acceptance | Eff |
 |---|---|---|---|---|---|---|
-| T6 | P1 | Browser suite in CI (move the runner, Chrome on the CI image) + mobile and accessibility checks | Open | none | CI job green on every push; axe has no serious violations on the main journeys | M |
+| T6 | P1 | Browser suite in CI (move the runner, Chrome on the CI image) + mobile and accessibility checks | **Browser job added** (uncommitted; replayed locally 124+29; never run on GitHub); accessibility checks Open | first push | CI job green on every push; axe has no serious violations on the main journeys | M |
 | T9 | P0 | Staging environment parity: production build, Stripe test mode, real SMTP, managed PostgreSQL | Blocked (B1, B2, B6) | Full journey passes on staging | M |
 | P6-3 | P1 | Migration rehearsal: `prisma migrate deploy` on a copy of staging data; restore drill revealing a key with the production `ENCRYPTION_KEY` | Blocked (B6) | Drill recorded in `docs/OPERATIONS.md` | S |
 | P6-4 | P1 | Admin MFA on the production build in a browser | Blocked (staging) | Sign-in with TOTP and a recovery code | S |
@@ -129,3 +129,7 @@ Decisions only the owner (or their advisers) can make. "Blocks" says whether dev
 Done this session: T2 (script and proof; applying it needs B6), P1-4 (integrity job, `aed9541`), P3-1, P4-1, P4-2, and a lease-takeover bug in the email
 sender (`42bfd16`). Next, in order: **T5** (K2 load test), **T6** (browser job in CI), **T4** (CSP report-only), **T7** mechanics (export now;
 deletion behind a retention setting), **P4-5** (outbox browser), then the P3-2/P4-3 alert code paths (delivery waits for B2).
+
+Pre-staging phase (2026-11-10, uncommitted, see docs/STAGING-READINESS.md): T4 report-only CSP, P1-3 webhook body limit, T7 data export, T5 load
+test, T6 CI browser and load jobs, the proxy-hop diagnosis panel, and the production-build MFA check. Next without decisions: accessibility checks
+in CI, the outbox browser (P4-5), the P3-2 / P4-3 alert code paths, and an HTTP load run against staging once it exists.

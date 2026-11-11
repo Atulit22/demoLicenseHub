@@ -1,4 +1,6 @@
+import { headers } from "next/headers";
 import { Suspense } from "react";
+import { diagnoseClientAddress, type ProxyDiagnosis } from "@/server/rateLimit";
 import { Badge, KV, Notice, PageHead, Panel, TableSkeleton, type Tone } from "@/components/admin/ui";
 import { humanize } from "@/lib/admin/format";
 import * as q from "@/server/admin/queries";
@@ -19,6 +21,33 @@ export default function ConfigurationPage() {
         <Content />
       </Suspense>
     </>
+  );
+}
+
+const PROXY_VERDICT: Record<ProxyDiagnosis["verdict"], { tone: "success" | "danger" | "info"; text: string }> = {
+  matches_platform: { tone: "success", text: "The address used for rate limiting equals the host's own client address: TRUSTED_PROXY_HOPS is right for this host." },
+  differs_from_platform: { tone: "danger", text: "The address used for rate limiting is NOT your address as the host sees it. Adjust TRUSTED_PROXY_HOPS (docs/NETLIFY.md, section 8) and redeploy." },
+  no_platform_header: { tone: "info", text: "This host sends no client-address header to compare with. Confirm the address below is yours (for example against a 'what is my IP' page)." },
+  no_forwarded_header: { tone: "info", text: "No X-Forwarded-For header arrived: the app is reached without a proxy (local development), so rate limiting sees the connection itself." },
+};
+
+/** Read-only: how the rate limiter sees THIS administrator's request, for checking TRUSTED_PROXY_HOPS on a deploy. Shows only the viewer's own address. */
+async function ProxyPanel() {
+  const d = diagnoseClientAddress(await headers(), process.env);
+  const v = PROXY_VERDICT[d.verdict];
+  return (
+    <Panel title="Client address seen by rate limiting">
+      <Notice tone={v.tone}>{v.text}</Notice>
+      <KV
+        columns={2}
+        items={[
+          { label: "TRUSTED_PROXY_HOPS in effect", value: d.hops },
+          { label: "X-Forwarded-For entries received", value: d.forwardedEntries },
+          { label: "Address used (yours)", value: <span className="font-mono text-xs">{d.chosen}</span> },
+          { label: "Host's client address header", value: d.platformClientIp ? <span className="font-mono text-xs">{d.platformClientIp}</span> : "Not sent" },
+        ]}
+      />
+    </Panel>
   );
 }
 
@@ -51,6 +80,7 @@ async function Content() {
             ))}
           </ul>
         </Panel>
+        <ProxyPanel />
         <div className="grid gap-4 lg:grid-cols-2">
           <Panel title="Commerce">
             <KV

@@ -55,6 +55,8 @@ export const DEFAULT_LIMITS = {
   coupon: { limit: 60, windowSec: 600 },
   // Support messages and refund requests (per customer).
   support: { limit: 10, windowSec: 3600 },
+  // Personal data export (GET /api/customer/export), per customer: a heavy read of everything about the account; a few per hour is ample.
+  dataExport: { limit: 5, windowSec: 3600 },
   // Administrator lifecycle. adminLogin is per client address and adminAccount per email, so a rotated address cannot brute-force one
   // account; adminMfa limits second-factor guesses (per address and per administrator); adminReset covers reset and invitation links;
   // adminSecurity covers a signed-in administrator's own password, two-step and invitation actions.
@@ -89,6 +91,28 @@ export function limitFor(name: LimiterName, env: Env): Limit {
 export function trustedHops(env: Env): number {
   const n = Number(env.TRUSTED_PROXY_HOPS);
   return Number.isInteger(n) && n >= 1 && n <= 10 ? n : 1;
+}
+
+export interface ProxyDiagnosis {
+  hops: number;
+  forwardedEntries: number;
+  /** What the rate limiter uses for this request. */
+  chosen: string;
+  /** Netlify's own client-address header, when present (shown for comparison only; nothing trusts it). */
+  platformClientIp: string | null;
+  verdict: "matches_platform" | "differs_from_platform" | "no_platform_header" | "no_forwarded_header";
+}
+
+/**
+ * For Admin > Configuration: how the limiter sees THIS request, so an operator can confirm TRUSTED_PROXY_HOPS on a deploy. On Netlify the
+ * platform's `x-nf-client-connection-ip` is the visitor's real address: if the chosen entry equals it, the hop count is right.
+ */
+export function diagnoseClientAddress(headers: Headers, env: Env = {}): ProxyDiagnosis {
+  const entries = (headers.get("x-forwarded-for") ?? "").split(",").map((h) => h.trim()).filter(Boolean);
+  const chosen = clientAddress(new Request("http://diagnose.invalid/", { headers }), env);
+  const platform = headers.get("x-nf-client-connection-ip")?.trim() || null;
+  const verdict = entries.length === 0 ? "no_forwarded_header" : !platform ? "no_platform_header" : platform === chosen ? "matches_platform" : "differs_from_platform";
+  return { hops: trustedHops(env), forwardedEntries: entries.length, chosen, platformClientIp: platform, verdict };
 }
 
 export function clientAddress(request: Request, env: Env = {}): string {
