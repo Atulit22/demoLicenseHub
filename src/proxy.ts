@@ -1,6 +1,8 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { cookieName } from "@/server/auth/cookies";
 import { loadConfig } from "@/server/commerce/config";
+import { getDb } from "@/server/db/prisma";
+import { productSlugExists } from "@/server/repositories/productSlugExists";
 
 // 1. A permanent redirect for one retired storefront listing URL. 2. An optimistic gate for the administration pages: a request for /admin/* without an administrator session cookie is
 // redirected to the sign-in page before any page code runs. It looks at the cookie's PRESENCE only; it is not the
@@ -9,8 +11,33 @@ import { loadConfig } from "@/server/commerce/config";
 /** Administration pages a visitor with no session must reach: sign-in, and the three that are opened from an emailed or handed-over link. Each checks its own credential. */
 const PUBLIC_ADMIN_PAGES = new Set(["/admin/login", "/admin/forgot-password", "/admin/reset-password", "/admin/accept-invite"]);
 
-export function proxy(request: NextRequest) {
+// 3. A real HTTP 404 for a product page that does not exist. The page streams from inside <Suspense>, so its own notFound() can only render the
+// "not found" page with status 200 (a soft 404). Next's documented fix is to check the slug here, before anything streams. The check is one indexed
+// lookup that shares its visibility rule with the catalogue (repositories/productSlugExists.ts). It FAILS OPEN: if the database cannot be reached the
+// request carries on to the page, which still renders its own not-found page, so a database problem never turns a real product into a 404.
+const PRODUCT_PAGE = /^\/products\/([^/]+)$/;
+const NOT_FOUND_PATH = "/__product-not-found"; // matches no route: the site's branded not-found page, with status 404
+
+async function unknownProductSlug(pathname: string): Promise<boolean> {
+  const m = PRODUCT_PAGE.exec(pathname);
+  if (!m) return false;
+  let slug: string;
+  try {
+    slug = decodeURIComponent(m[1]);
+  } catch {
+    return true; // a malformed escape cannot name a product
+  }
+  try {
+    return !(await productSlugExists(getDb(), slug));
+  } catch {
+    return false;
+  }
+}
+
+export async function proxy(request: NextRequest) {
   const { pathname, search } = request.nextUrl;
+  if (await unknownProductSlug(pathname)) return NextResponse.rewrite(new URL(NOT_FOUND_PATH, request.url), { status: 404 });
+  if (PRODUCT_PAGE.test(pathname)) return NextResponse.next();
   // Legacy storefront listing link: the Windows subcategory of Operating Systems became its own "windows" category.
   if (pathname === "/products" && request.nextUrl.searchParams.get("subcategory") === "windows-client") {
     return NextResponse.redirect(new URL("/products?category=windows", request.url), 308);
@@ -23,4 +50,4 @@ export function proxy(request: NextRequest) {
   return NextResponse.redirect(login);
 }
 
-export const config = { matcher: ["/admin", "/admin/:path*", "/products"] };
+export const config = { matcher: ["/admin", "/admin/:path*", "/products", "/products/:slug"] };

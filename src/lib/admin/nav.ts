@@ -73,6 +73,7 @@ export const ADMIN_NAV: NavGroup[] = [
     items: [
       { href: "/admin/admin-users", label: "Admin users", permission: "admins:read" },
       { href: "/admin/settings", label: "Business settings", permission: "settings:read" },
+      { href: "/admin/navigation", label: "Storefront menus", permission: "settings:read" },
       { href: "/admin/configuration", label: "Configuration", permission: "settings:read" },
       { href: "/admin/jobs", label: "Jobs", permission: "settings:read" },
       { href: "/admin/audit", label: "Audit log", permission: "audit:read" },

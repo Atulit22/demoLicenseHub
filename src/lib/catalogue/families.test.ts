@@ -195,6 +195,8 @@ test("no customer-facing source mentions the old demo identity", () => {
   const banned = /tresbizz|demo(soft|forge|shield|cloud|pixel|vault|code|works)|\bdemo\b|demonstration|not for purchase|sample (catalogue|data|product)|placeholder (data|publishers)|illustrative/i;
   const offenders = files(SRC)
     .filter((f) => !/[\\/]HeaderSearch\.tsx$/.test(f)) // "placeholder" there is the HTML input attribute
+    // Server-only demo-environment tooling (seed/reset scripts and their safety checks); never imported by UI code.
+    .filter((f) => !/[\\/]server[\\/]demo[\\/]/.test(f) && !/[\\/]server[\\/]repositories[\\/]demoData\.ts$/.test(f))
     .flatMap((f) => (banned.test(code(f)) ? [relative(SRC, f).replaceAll("\\", "/")] : []));
   assert.deepEqual(offenders, []);
 });

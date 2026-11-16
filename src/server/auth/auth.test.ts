@@ -292,6 +292,13 @@ test("sweep: the legacy admin and customer-scoped commerce routes refuse anonymo
   assert.deepEqual(results.filter((r) => r.status !== 401).map((r) => `${r.method} ${r.route} -> ${r.status}`), []);
 });
 
+test("sweep: customer support tickets and a payment lookup also refuse anonymous callers (they were outside the earlier prefixes)", async () => {
+  const results = await anonymousStatuses("support/");
+  results.push(...(await anonymousStatuses("payments/[id]")));
+  assert.ok(results.length >= 6, "the support and payment-lookup routes were found");
+  assert.deepEqual(results.filter((r) => r.status !== 401).map((r) => `${r.method} ${r.route} -> ${r.status}`), []);
+});
+
 test("a route without dynamic segments still runs when the framework passes a context with no params", async () => {
   const { route } = await import("../commerce/http");
   const { jsonOk } = await import("../commerce/http");

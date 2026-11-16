@@ -6,7 +6,9 @@ import { useEffect, useRef, useState } from "react";
 import { useBasket } from "@/components/basket/BasketProvider";
 import { AVAILABILITY_TEXT, describeTerm, isOrderable, formatPrice, licenceTypeLabel } from "@/lib/format";
 import type { ProductView } from "@/types/catalogue";
-import { ProductBoxArt } from "./ProductBoxArt";
+import { ProductBox3D } from "@/components/catalogue/ProductBox3D";
+import { usesFlatArtwork } from "@/lib/catalogue/boxArt";
+import { ProductArtwork } from "@/components/catalogue/ProductArtwork";
 
 const FEEDBACK_MS = 1600;
 
@@ -15,7 +17,7 @@ const FEEDBACK_MS = 1600;
  * No card container. The whole tile links to the product page (stretched link); the Add button sits above
  * it and uses the shared basket. A reference price is shown only when the catalogue has a real one.
  */
-export function ShowcaseProductCard({ product }: { product: ProductView }) {
+export function ShowcaseProductCard({ product, flat = false }: { product: ProductView; flat?: boolean }) {
   const { addItem, commerceOpen } = useBasket();
   const [added, setAdded] = useState(false);
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
@@ -35,7 +37,11 @@ export function ShowcaseProductCard({ product }: { product: ProductView }) {
 
   return (
     <article className="group/tile relative flex h-full flex-col items-center px-1 pb-1 text-center">
-      <ProductBoxArt category={product.category.slug} publisher={product.publisher.name} className="h-auto w-[78%] max-w-[13.5rem] transition-transform duration-300 group-hover/tile:-translate-y-1 motion-reduce:transition-none" />
+      {flat || usesFlatArtwork(product) ? (
+        <ProductArtwork product={product} className="w-full max-w-[15rem] rounded-store" />
+      ) : (
+        <ProductBox3D product={product} hover="tile" className="w-[86%] max-w-[15rem]" />
+      )}
       <h3 className="mt-3 line-clamp-2 min-h-[2.5rem] text-sm font-semibold leading-snug text-white">
         <Link
           href={`/products/${product.slug}`}

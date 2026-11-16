@@ -58,6 +58,30 @@ async function Content({ searchParams }: { searchParams: SP }) {
             <p className="mt-3 text-xs text-fg-muted">Messages stay queued until a mail provider is configured. A dead message failed every retry and needs a person.</p>
           </Panel>
         </div>
+        <Panel flush title="Recent email messages" description="Unsent messages first. Recipients and text are not shown here; a message that gave up is on Admin > Exceptions, where it can be sent again.">
+          {o.outbox.length === 0 ? (
+            <EmptyState title="No messages yet">Order, refund, support and alert emails appear here once they are queued.</EmptyState>
+          ) : (
+            <TableWrap label="Email messages">
+              <table className={tableClass}>
+                <caption className="sr-only">The most recent queued email messages</caption>
+                <thead><tr><Th>Queued</Th><Th>Template</Th><Th>Status</Th><Th>Attempts</Th><Th>Order</Th><Th>Sent / next try</Th></tr></thead>
+                <tbody>
+                  {o.outbox.map((m) => (
+                    <tr key={m.id} className={trClass}>
+                      <Td className="whitespace-nowrap text-fg-muted">{formatDateTime(m.createdAt)}</Td>
+                      <Td mono>{m.template}</Td>
+                      <Td><StatusBadge value={m.status} /></Td>
+                      <Td>{m.attempts}</Td>
+                      <Td mono>{m.orderId ? m.orderId.slice(0, 10) : "—"}</Td>
+                      <Td className="whitespace-nowrap text-fg-muted">{m.status === "sent" && m.sentAt ? formatDateTime(m.sentAt) : m.status === "dead" ? "gave up" : formatDateTime(m.nextAttemptAt)}</Td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </TableWrap>
+          )}
+        </Panel>
         <Panel flush title="Recent runs">
           {o.runs.items.length === 0 ? (
             <EmptyState title="No runs yet">Runs appear here once the scheduler (or an operator) calls a job.</EmptyState>

@@ -23,6 +23,8 @@ export interface ClassifiedRow {
   productName: string | null;
   maskedKey: string;
   region: string | null;
+  /** The supplier-confirmed expiry the file gave this key (ISO UTC), or null. */
+  expiresAt: string | null;
   outcome: RowOutcome;
   reason: string | null;
 }
@@ -30,7 +32,7 @@ export interface ClassifiedRow {
 export interface ImportPlan {
   rows: ClassifiedRow[];
   /** What will be inserted. Keys are encrypted already; nothing here is readable. */
-  accepted: { line: number; variantId: string; supplierId: string; supplierProductId: string; keyCiphertext: string; keyFingerprint: string; region: string | null }[];
+  accepted: { line: number; variantId: string; supplierId: string; supplierProductId: string; keyCiphertext: string; keyFingerprint: string; region: string | null; expiresAt: Date | null; expiryRef: string | null }[];
   counts: { processed: number; ready: number; duplicateInFile: number; alreadyStocked: number; invalid: number };
 }
 
@@ -59,7 +61,13 @@ function resolve(ref: string, variants: VariantRef[]): { variant: VariantRef } |
 
 const chunks = <T>(items: T[], size: number): T[][] => Array.from({ length: Math.ceil(items.length / size) }, (_, i) => items.slice(i * size, (i + 1) * size));
 
-export async function planImport(db: PrismaClient, parsed: { rows: ParsedRow[]; issues: RowIssue[] }, encryptionKey: Buffer): Promise<ImportPlan> {
+/**
+ * `defaultExpiryRef` is the batch's purchase reference: a row that gives an expiry but no reference of its own is confirmed by it. A row with an
+ * expiry and no reference at all is refused (an expiry is only recorded when the supplier's confirmation can be named), and so is an expiry
+ * that has already passed (such a key could never be sold).
+ */
+export async function planImport(db: PrismaClient, parsed: { rows: ParsedRow[]; issues: RowIssue[] }, encryptionKey: Buffer, opts: { defaultExpiryRef?: string; now?: Date } = {}): Promise<ImportPlan> {
+  const now = opts.now ?? new Date();
   const refs = [...new Set(parsed.rows.map((r) => r.product.trim()))];
   const lower = refs.map((r) => r.toLowerCase());
   const variants = refs.length
@@ -91,11 +99,14 @@ export async function planImport(db: PrismaClient, parsed: { rows: ParsedRow[]; 
   }
 
   const seen = new Set<string>();
-  const rows: ClassifiedRow[] = parsed.issues.map((i) => ({ line: i.line, product: "", productName: null, maskedKey: "", region: null, outcome: "invalid", reason: i.reason }));
+  const rows: ClassifiedRow[] = parsed.issues.map((i) => ({ line: i.line, product: "", productName: null, maskedKey: "", region: null, outcome: "invalid", reason: i.reason, expiresAt: null }));
   const accepted: ImportPlan["accepted"] = [];
 
   parsed.rows.forEach((row, i) => {
-    const base = { line: row.line, product: row.product, maskedKey: maskKey(row.key), region: row.region };
+    const base = { line: row.line, product: row.product, maskedKey: maskKey(row.key), region: row.region, expiresAt: row.expiresAt?.toISOString() ?? null };
+    const expiryRef = row.expiresAt ? (row.expiryRef ?? opts.defaultExpiryRef?.trim() ?? "") : "";
+    if (row.expiresAt && row.expiresAt <= now) return void rows.push({ ...base, productName: null, outcome: "invalid", reason: "the expiry has already passed: a key that has expired cannot be stocked" });
+    if (row.expiresAt && expiryRef === "") return void rows.push({ ...base, productName: null, outcome: "invalid", reason: "an expiry needs the supplier's confirmation reference: add an expiry_ref column or fill in the purchase reference" });
     const found = resolve(row.product, variants);
     if ("error" in found) return void rows.push({ ...base, productName: null, outcome: "invalid", reason: found.error });
     const v = found.variant;
@@ -109,7 +120,7 @@ export async function planImport(db: PrismaClient, parsed: { rows: ParsedRow[]; 
     seen.add(fp);
     if (stocked.has(fp)) return void rows.push({ ...named, outcome: "already_stocked", reason: "this key is already in the inventory" });
     rows.push({ ...named, outcome: "ready", reason: null });
-    accepted.push({ line: row.line, variantId: v.id, supplierId: source.supplierId, supplierProductId: source.id, keyCiphertext: encryptSecret(row.key, encryptionKey), keyFingerprint: fp, region: row.region });
+    accepted.push({ line: row.line, variantId: v.id, supplierId: source.supplierId, supplierProductId: source.id, keyCiphertext: encryptSecret(row.key, encryptionKey), keyFingerprint: fp, region: row.region, expiresAt: row.expiresAt, expiryRef: row.expiresAt ? expiryRef : null });
   });
 
   rows.sort((a, b) => a.line - b.line);
@@ -155,7 +166,7 @@ export async function commitImport(client: PrismaClient, actor: AuditActor, plan
       select: { id: true },
     });
     const created = await tx.licenceInventory.createMany({
-      data: plan.accepted.map((a) => ({ variantId: a.variantId, supplierId: a.supplierId, supplierProductId: a.supplierProductId, keyCiphertext: a.keyCiphertext, keyFingerprint: a.keyFingerprint, batchId: created_.id, ...cost, metadata: { source: "admin-import", ...(a.region ? { region: a.region } : {}) } })),
+      data: plan.accepted.map((a) => ({ variantId: a.variantId, supplierId: a.supplierId, supplierProductId: a.supplierProductId, keyCiphertext: a.keyCiphertext, keyFingerprint: a.keyFingerprint, batchId: created_.id, ...cost, expiresAt: a.expiresAt, expiryRef: a.expiryRef, metadata: { source: "admin-import", ...(a.region ? { region: a.region } : {}) } })),
       skipDuplicates: true,
     });
     // Another import stocked every one of these keys between planning and now: nothing to record, so nothing is kept.
@@ -196,6 +207,28 @@ export function disableLicence(client: PrismaClient, actor: AuditActor, id: stri
     if (done.count !== 1) throw new AdminRuleError("conflict", "The key changed while you were disabling it. Reload and check its state.");
     await appendAudit(tx, actor, { action: "licence.disable", entityType: "LicenceInventory", entityId: id, metadata: { from: cur.status, to: "invalid", reason, variantId: cur.variantId } });
     return { id, status: "invalid" as const };
+  });
+}
+
+// =============================== supplier-confirmed expiry ===============================
+
+/**
+ * Records, corrects or clears the supplier-confirmed expiry of one key (rule D-10). Allowed in every key state, because the supplier may confirm or
+ * correct a date for a key already sold; it changes only the date and its reference, never the key, its status or its owner. Nothing ever extends an
+ * expiry by itself: only this call (an administrator, with the supplier's reference and a reason) does. The audit row holds the before and after
+ * values, never the key, ciphertext or fingerprint.
+ */
+export function setLicenceExpiry(client: PrismaClient, actor: AuditActor, id: string, input: { expiresAt: Date | null; ref: string | null; reason: string }) {
+  return inTransaction(client, async (tx) => {
+    const cur = await tx.licenceInventory.findUnique({ where: { id }, select: { id: true, variantId: true, expiresAt: true, expiryRef: true } });
+    if (!cur) throw new AdminRuleError("not_found", "The licence key was not found.");
+    const done = await tx.licenceInventory.updateMany({ where: { id, expiresAt: cur.expiresAt, expiryRef: cur.expiryRef }, data: { expiresAt: input.expiresAt, expiryRef: input.expiresAt ? input.ref : null } });
+    if (done.count !== 1) throw new AdminRuleError("conflict", "The expiry of this key changed while you were editing it. Reload and check it.");
+    await appendAudit(tx, actor, {
+      action: input.expiresAt ? "licence.expiry.set" : "licence.expiry.clear", entityType: "LicenceInventory", entityId: id,
+      metadata: { variantId: cur.variantId, from: { expiresAt: cur.expiresAt?.toISOString() ?? null, ref: cur.expiryRef }, to: { expiresAt: input.expiresAt?.toISOString() ?? null, ref: input.expiresAt ? input.ref : null }, reason: input.reason },
+    });
+    return { id, expiresAt: input.expiresAt?.toISOString() ?? null, expiryRef: input.expiresAt ? input.ref : null };
   });
 }
 

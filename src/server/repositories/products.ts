@@ -96,7 +96,7 @@ export async function keyStockFor(db: Db, ids: string[], now: Date = new Date())
   // One grouped query for every product (the page-level query budget is fixed, not per product).
   const groups = await db.$queryRaw<{ variantId: string; total: number; available: number }[]>(Prisma.sql`
     SELECT "variantId", COUNT(*)::int AS total,
-      COUNT(*) FILTER (WHERE status = 'available' OR (status = 'reserved' AND "reservedUntil" <= ${now}))::int AS available
+      COUNT(*) FILTER (WHERE (status = 'available' OR (status = 'reserved' AND "reservedUntil" <= ${now})) AND ("expiresAt" IS NULL OR "expiresAt" > ${now}))::int AS available
     FROM "LicenceInventory" WHERE "variantId" IN (${Prisma.join(ids)}) GROUP BY "variantId"`);
   for (const g of groups) out.set(g.variantId, { total: g.total, available: g.available });
   return out;

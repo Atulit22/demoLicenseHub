@@ -21,6 +21,8 @@ interface LicenceRow {
   id: string;
   status: "assigned" | "delivered";
   deliveredAt: string | null;
+  /** End of the licence term as the supplier confirmed it (ISO, UTC), or null when none is recorded. */
+  expiresAt: string | null;
   /** A problem already reported on this key and still open. */
   report?: { ticketNumber: string } | null;
 }
@@ -36,6 +38,8 @@ interface OrderLicences {
 }
 
 const money = (cents: number, currency: string) => new Intl.NumberFormat("en", { style: "currency", currency }).format(cents / 100);
+/** "1 Mar 2027, 00:00 UTC": the supplier's instant, shown in UTC so it never depends on the visitor's clock zone. */
+const utcStamp = (iso: string) => `${new Intl.DateTimeFormat("en-GB", { timeZone: "UTC", day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit", hour12: false }).format(new Date(iso))} UTC`;
 const label = (v: string) => v.replace(/_/g, " ").replace(/^./, (c) => c.toUpperCase());
 
 /**
@@ -209,6 +213,8 @@ function LicenceLine({ orderId, licence, index, total }: { orderId: string; lice
   const [copied, setCopied] = useState(false);
   // showing the key delivers it; reflect that now instead of waiting for a reload
   const [delivered, setDelivered] = useState(licence.status === "delivered");
+  // the moment this list was shown, compared with the supplier's expiry instant (both UTC); read once so rendering stays pure
+  const [shownAt] = useState(() => Date.now());
 
   async function reveal() {
     setBusy(true);
@@ -238,6 +244,12 @@ function LicenceLine({ orderId, licence, index, total }: { orderId: string; lice
       <div className="flex flex-wrap items-center justify-between gap-2">
         <span className="text-fg-muted">
           {total > 1 ? `Licence ${index} of ${total}` : "Licence"} · {delivered ? "Delivered" : "Ready"}
+          {licence.expiresAt && (
+            <>
+              {" · "}
+              {new Date(licence.expiresAt).getTime() <= shownAt ? <strong className="font-semibold text-danger">Expired {utcStamp(licence.expiresAt)}</strong> : <span>Valid until {utcStamp(licence.expiresAt)}</span>}
+            </>
+          )}
         </span>
         <span className="flex gap-3">
           {key === null ? (

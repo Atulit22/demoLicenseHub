@@ -128,3 +128,25 @@ export async function outboxCounts(db: Db): Promise<{ pending: number; sending: 
   const [pending, sending, dead] = await Promise.all([db.emailOutbox.count({ where: { status: "pending" } }), db.emailOutbox.count({ where: { status: "sending" } }), db.emailOutbox.count({ where: { status: "dead" } })]);
   return { pending, sending, dead };
 }
+
+export interface OutboxRow {
+  id: string;
+  template: string;
+  status: "pending" | "sending" | "sent" | "dead";
+  attempts: number;
+  orderId: string | null;
+  createdAt: Date;
+  sentAt: Date | null;
+  nextAttemptAt: Date;
+}
+
+/**
+ * The most recent outbox messages for Admin > Jobs, unsent ones first. Deliberately no recipient, subject, body or error text (a provider's
+ * error can contain an address): the browser answers "what is stuck and why would it be", the row itself stays in the database.
+ */
+export async function recentOutbox(db: Db, limit = 25): Promise<OutboxRow[]> {
+  const select = { id: true, template: true, status: true, attempts: true, orderId: true, createdAt: true, sentAt: true, nextAttemptAt: true } as const;
+  const unsent = await db.emailOutbox.findMany({ where: { status: { not: "sent" } }, orderBy: { createdAt: "desc" }, take: limit, select });
+  const sent = unsent.length >= limit ? [] : await db.emailOutbox.findMany({ where: { status: "sent" }, orderBy: { createdAt: "desc" }, take: limit - unsent.length, select });
+  return [...unsent, ...sent] as OutboxRow[];
+}

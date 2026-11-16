@@ -69,6 +69,14 @@ With Turbopack, a freshly started dev server made the automated browser's pages 
 `performance.now()` kept resetting, "Add to basket" never became usable) for minutes after a fresh start. Webpack's dev server is stable.
 This is a property of the dev server's hot reloading, not of the application; the same journey is checked either way.
 
+### Run `npm run e2e:warmup` first
+
+`next dev --webpack` compiles a route on first request and then hot-reloads connected pages. A reload that lands inside a test step (an in-flight `fetch`, a form just submitted) fails that step although the application is fine: seen on 16 Nov 2026 as `Inspected target navigated or closed` (checkout S9) and a timeout on the ticket page (features F4); both passed once the routes were compiled. `e2e:warmup` signs in as the fixture accounts, visits every route the suites use and creates no data. CI runs it before the suites. A browser tab left parked on a page is also reloaded each time another route compiles, which shows in the server log as repeated requests for that page.
+
+### Memory: the dev server restarts itself after about 200 compiled routes
+
+`next dev` restarts when its heap passes 80% of Node's limit (log line "Server is approaching the used memory threshold, restarting..."). Running all four browser suites against one dev server can reach that: pages reload mid-step and a step times out (`timeout waiting for: document.readyState === 'complete'`). CI starts the server with `NODE_OPTIONS=--max-old-space-size=6144`. On a small machine, restart the dev server (and run `npm run e2e:warmup`) between suites instead; the database state the earlier suites leave is what the later ones expect, so do not reset the database. Observed on 16–17 Nov 2026 on a 15 GB laptop with the default 4.3 GB limit.
+
 ### After running it, clear the dev build output before `npm run typecheck`
 
 `next dev` writes generated route types under `.next/dev/types` (git-ignored). `tsc` picks them up and reports 26 errors in files nobody wrote
@@ -90,3 +98,17 @@ On 5 Nov 2026 three faults were injected into the application source one after a
 admin order page labels fulfilment with the payment status; the checkout Total shows the subtotal) and the suite failed 12 checks, each
 attributable to exactly one fault (S2/S6 totals; S8 key equality, format, Copy, clipboard and reveal-again; S9 fulfilment status and four
 per-order comparisons). The faults were then reverted and the suite passed 124/124 again. Repeat that kind of check when changing the suite.
+
+## Administration suite: `npm run e2e:admin` (45 checks)
+
+Run it LAST (after `e2e:warmup`, checkout, features and a11y), on the same throw-away database and dev server: it creates a product, an image, three licence keys and an ordinary administrator (via the operator script `scripts/create-admin.ts`), which the checkout suite's empty-database preflight would reject. It drives the console in a real browser: A1 sign-out revokes the session on the server (the old cookie is refused) and the cookie is HttpOnly/SameSite=Strict; A2 an ordinary administrator is refused the audit log and administrator management (page and API) and cannot refund; A3 creating a draft product (not visible on the storefront); A4 image upload (an SVG renamed .png is refused; the PNG is stored unverified and is not public; an ordinary administrator cannot approve; a super administrator approves with a rights record; the authorized image is served with `nosniff` and a sandbox CSP); A5 licence-key import by file (preview stores nothing, commit adds exactly the new keys, keys are stored as ciphertext, repeats are flagged); A6 navigation editor (invalid JSON refused, edit saved, off-site link refused, built-in menus restored); A7 monitoring pages and the sales CSV render. Not covered here (covered by integration tests only): MFA enrolment in a browser, refund approval, bulk product import in a browser.
+
+## Accessibility suite: `npm run e2e:a11y` (39 page scans)
+
+Runs axe-core (WCAG 2.0/2.1 A and AA rules, the only added dev dependency) in the same real browser over 14 public pages, 4 customer pages and
+14 administration pages at desktop width, plus phone width (390px) for the key ones. Run it after `e2e:checkout` and `e2e:features` on the same
+throw-away database and server. A *serious* or *critical* violation fails the run unless `e2e/a11y-baseline.json` lists it (`<path>|<rule id>`):
+the baseline records problems already known so they go to the bug-fixing phase, while CI still blocks every new one. Entries that stop
+occurring are reported so they can be deleted. `A11Y_WRITE_BASELINE=1` rewrites the baseline from the current run (do that only to record
+findings you have also reported). Minor and moderate findings print as `WARN`. Automated rules catch only part of what a keyboard and screen
+reader user meets: this is a regression floor, not an accessibility certification.

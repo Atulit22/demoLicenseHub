@@ -31,6 +31,8 @@ const tokenPageHeaders = [
 ];
 
 const nextConfig: NextConfig = {
+  // Do not advertise the framework in every response (no functional use; it only helps someone choosing exploits).
+  poweredByHeader: false,
   async headers() {
     return [
       { source: "/:path*", headers: securityHeaders },

@@ -195,6 +195,21 @@ acting administrator's authority is re-read inside the lock; a role or status ch
   with customers are counted and **not touched** (run it again once those orders settle; sold keys go through licence reports, replacement or refunds).
   One `licence.batch.withdraw` audit row records the counts per product and the reason, never a key. Stock figures follow at once. Repeating it
   withdraws nothing more. Tested against a concurrent checkout (`adminLicences.integration.ts`).
+* **Supplier-confirmed expiry (rule D-10)**: a key can carry the moment its licence term ends, **as the supplier confirmed it**. Nothing is estimated or
+  extended automatically: the date comes only from a person, with the supplier's confirmation reference. Two ways to record it:
+  (1) in the key import, two optional CSV/XLSX columns `expires` (aliases `expiry`, `expires_at`, `expiry_date`) and `expiry_ref` (alias `expiry_reference`):
+  `expires` must be a full ISO 8601 timestamp **with a zone**, e.g. `2027-03-01T00:00:00Z` or `2027-03-01T02:00:00+02:00`, read as that exact UTC instant; a bare
+  date is refused (it does not say when the licence ends, and guessing would show the customer a wrong date). A row that gives an expiry needs a reference: its
+  own `expiry_ref`, or else the batch's *Purchase reference*; an expiry already in the past is refused (such a key could never be sold). A bad row is skipped
+  with its reason, like any other bad row. (2) On the key's page (`/admin/licences/[id]`, "Record expiry" / "Correct expiry", `licences:manage`, any key status):
+  the timestamp, the supplier's reference and a reason; leaving the timestamp empty removes the recorded expiry. Every change is audited
+  (`licence.expiry.set` / `licence.expiry.clear`, with before and after, never a key). **Effects:** a key whose expiry has passed (the expiry instant itself
+  counts as expired) is never counted as available stock, never reserved or sold, and is never assigned if its term ended while it was held for an order
+  (that order's fulfilment fails visibly for a person to act on); the key page shows "expired". A customer sees "Valid until <date> UTC" or "Expired <date> UTC"
+  next to a licence **only when a date was recorded**; no date is ever invented. Keys stocked without one behave exactly as before. A key a customer already
+  holds is never revoked or hidden because its date passed. Database: `LicenceInventory.expiresAt` / `expiryRef` (both set or both empty, enforced by a check
+  constraint); migration `20261202000000_licence_expiry` is additive. **Open decision:** whether a customer may still *reveal* a key after its expiry
+  (today they may: they paid for it and it is theirs to read) and whether expiring-soon unsold stock should raise an alert.
 * **Licence key detail and disable** (`/admin/licences/[id]`): shows safe metadata only (id, product, SKU, status, region, supplier and supplier SKU,
   stocked/changed times, how it was entered, reservation, order and assignment dates, and the audit history for anyone with `audit:read`). The
   encrypted key and its fingerprint are not selected by any admin query, and there is no admin way to view a key. **Disable** moves a key
@@ -218,7 +233,7 @@ passed through the logger's secret redaction (password, token, key, secret, auth
 capped at 8 KB. Actions are listed in `server/admin/audit.ts`. **Deployment note**: the trigger does not stop `TRUNCATE`,
 `DROP` or a superuser; the application's database role must not be granted `DELETE`, `TRUNCATE` or `ALTER` on that table.
 
-Audited: publisher / category / subcategory create, update, delete · family update · product create, duplicate, promote, demote, update, status, availability · own stock setup · licence import · licence disable · bulk product import and its rollback ·
+Audited: publisher / category / subcategory create, update, delete · family update · product create, duplicate, promote, demote, update, status, availability · own stock setup · licence import · licence disable · licence expiry set and clear · bulk product import and its rollback ·
 price set / clear · supplier create, update, agreement · mapping create, update · cost add · customer status ·
 admin role, status. Reads are not audited.
 

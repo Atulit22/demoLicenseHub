@@ -14,6 +14,7 @@ Authorization: Bearer <JOBS_SECRET>
 | `releaseExpiredReservations` | every minute | Cancels unpaid orders whose hold (30 to 120 minutes, `PAYMENT_HOLD_MINUTES`) has run out (reason "reservation expired") and returns any other lapsed holds to stock. |
 | `settleStalePayments` | every 5 minutes | Asks the payment provider about payments never settled, applies the answer, and gives up on any still open after 24 h (docs/ORDER-LIFECYCLE.md). |
 | `checkIntegrity` | every hour | Read-only: runs the invariants the tests check (no key sold twice, refunds add up, every key encrypted ...) and raises any violation as a critical exception; closes it when the check passes again (docs/OPERATIONS.md, "Integrity check"). |
+| `alertOperators` | every 15 minutes | Emails `OPS_ALERT_EMAIL` once when a product falls to its low-stock level (also raised on Admin > Exceptions, closed automatically on restock) and emails `SUPPORT_ALERT_EMAIL` (else `OPS_ALERT_EMAIL`) once per new support ticket. No customer details or keys in these emails. It also watches the other four jobs: one that last started more than 5 times its interval ago (and has run before) is raised as a critical `job_stale` exception and emailed once; `checkIntegrity` watches `alertOperators` the same way, so no job is unwatched. |
 
 More jobs (reconciliation, inventory report) are added to `src/server/jobs/index.ts` as they are built.
 
@@ -37,6 +38,7 @@ Examples (replace the host):
 * * * * * curl -fsS -X POST -H "Authorization: Bearer $JOBS_SECRET" https://shop.example.com/api/internal/jobs/releaseExpiredReservations
 */5 * * * * curl -fsS -X POST -H "Authorization: Bearer $JOBS_SECRET" https://shop.example.com/api/internal/jobs/settleStalePayments
 0 * * * *   curl -fsS -X POST -H "Authorization: Bearer $JOBS_SECRET" https://shop.example.com/api/internal/jobs/checkIntegrity
+*/15 * * * * curl -fsS -X POST -H "Authorization: Bearer $JOBS_SECRET" https://shop.example.com/api/internal/jobs/alertOperators
 ```
 
 Job names are case-sensitive and must match the registry in `src/server/jobs/index.ts` (`src/server/jobs/jobNamesDocs.test.ts` checks this

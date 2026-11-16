@@ -142,14 +142,11 @@ export function CatalogueShelf({ tabs }: { tabs: ShelfTab[] }) {
               {/* --cols is how many cards fit: 1.15 on phones (the next card peeks, so it reads as swipeable), 3.6 from xl. */}
               <ul key={tab.id} className="shelf-in flex snap-x snap-mandatory gap-5 [--cols:1.15] sm:[--cols:2.2] lg:[--cols:3.2] xl:[--cols:3.6]">
                 {tab.products.map((p, i) => (
-                  <li
-                    key={p.id}
-                    role="group"
-                    aria-roledescription="slide"
-                    aria-label={`${i + 1} of ${tab.products.length}`}
-                    className="w-[calc((100%-(var(--cols)-1)*1.25rem)/var(--cols))] shrink-0 snap-start"
-                  >
-                    <CatalogueShelfCard product={p} />
+                  <li key={p.id} className="w-[calc((100%-(var(--cols)-1)*1.25rem)/var(--cols))] shrink-0 snap-start">
+                    {/* The slide role lives on an inner element: <li role="group"> removes the listitem role and breaks the <ul>. */}
+                    <div role="group" aria-roledescription="slide" aria-label={`${i + 1} of ${tab.products.length}`}>
+                      <CatalogueShelfCard product={p} />
+                    </div>
                   </li>
                 ))}
               </ul>

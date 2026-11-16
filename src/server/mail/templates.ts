@@ -68,6 +68,22 @@ export const providerCaseAlertEmail = (a: ProviderCaseAlert, siteUrl: string | n
   ]);
 };
 
+/** To the operators: products at or below their low-stock level that were not already flagged. Product names and counts only. */
+export const lowStockAlertEmail = (items: { name: string; variantLabel: string | null; available: number }[], siteUrl: string | null): RenderedEmail =>
+  render(`Low stock: ${items.length} product${items.length === 1 ? "" : "s"} need${items.length === 1 ? "s" : ""} licence keys`, [
+    "These products have fallen to or below their low-stock level. Customers cannot buy a product with no available keys.",
+    ...items.slice(0, 25).map((i) => `${i.name}${i.variantLabel ? ` (${i.variantLabel})` : ""}: ${i.available} available${i.available === 0 ? " (OUT OF STOCK)" : ""}`),
+    ...(items.length > 25 ? [`...and ${items.length - 25} more.`] : []),
+    `Add keys at ${accountUrl(siteUrl, "/admin/licences")}. You are told once per product until it is restocked.`,
+  ]);
+
+/** To the operators: a customer opened a support ticket. No customer name, email or message text: those stay in the admin console. */
+export const newTicketAlertEmail = (t: { number: string; category: string; refundRequest: boolean; licenceReport: boolean }, siteUrl: string | null): RenderedEmail =>
+  render(`New support ${t.licenceReport ? "licence-key report" : t.refundRequest ? "refund request" : "request"} ${t.number}`, [
+    `A customer opened support ticket ${t.number} (category: ${t.category}${t.refundRequest ? ", with a refund request" : ""}${t.licenceReport ? ", reporting a key that does not work" : ""}).`,
+    `Read and answer it at ${accountUrl(siteUrl, "/admin/support")}.`,
+  ]);
+
 /** Paid and fulfilled: the licence is in the account. The key is NOT in the email. */
 export const licenceReadyEmail = (o: OrderRef, siteUrl: string | null): RenderedEmail =>
   render(`Your licence is ready (order ${o.orderNumber})`, [

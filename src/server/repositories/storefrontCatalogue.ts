@@ -60,7 +60,7 @@ const ORDERABLE = Prisma.sql`(
   AND p."sellingPriceCents" IS NOT NULL AND p."priceBasis" = 'licensehub'
   AND v.availability IN ('in_stock', 'low_stock') AND (v."stockQuantity" IS NULL OR v."stockQuantity" > 0)
   AND EXISTS (SELECT 1 FROM "SupplierProduct" sp JOIN "Supplier" su ON su.id = sp."supplierId" WHERE sp."variantId" = v.id AND sp."mappingStatus" = 'mapped' AND su.active AND su."agreementConfirmed")
-  AND (NOT EXISTS (SELECT 1 FROM "LicenceInventory" li WHERE li."variantId" = v.id) OR EXISTS (SELECT 1 FROM "LicenceInventory" li WHERE li."variantId" = v.id AND (li.status = 'available' OR (li.status = 'reserved' AND li."reservedUntil" <= (now() AT TIME ZONE 'UTC')))))
+  AND (NOT EXISTS (SELECT 1 FROM "LicenceInventory" li WHERE li."variantId" = v.id) OR EXISTS (SELECT 1 FROM "LicenceInventory" li WHERE li."variantId" = v.id AND (li.status = 'available' OR (li.status = 'reserved' AND li."reservedUntil" <= (now() AT TIME ZONE 'UTC'))) AND (li."expiresAt" IS NULL OR li."expiresAt" > (now() AT TIME ZONE 'UTC'))))
 )`;
 /** LicenseHub's selling price only: a publisher reference price never counts. */
 const PRICE = Prisma.sql`CASE WHEN p."priceBasis" = 'licensehub' THEN p."sellingPriceCents" END`;

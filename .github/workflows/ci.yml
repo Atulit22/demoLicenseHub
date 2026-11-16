@@ -30,6 +30,9 @@ jobs:
       - run: npm run typecheck
       - run: npm run lint
       - run: npm run catalogue:test
+      # Shipped dependencies only: development tooling (the lint toolchain) is reported by `npm audit` but never reaches production.
+      - name: Dependency audit (production dependencies, high or critical fails)
+        run: npm audit --omit=dev --audit-level=high
 
   integration:
     name: Integration tests (PostgreSQL)
@@ -58,6 +61,14 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run test:integration
+      # The same two Prisma commands were run locally against a throw-away PostgreSQL (docs/PRE_DEPLOYMENT_COMPLETION_REPORT.md); this job is their first run on GitHub.
+      - name: Migration drift (migrate an empty database, then diff it against schema.prisma)
+        env:
+          DATABASE_URL: postgresql://postgres:postgres@localhost:5432/licensehub_drift
+        run: |
+          PGPASSWORD=postgres psql -h localhost -U postgres -c 'CREATE DATABASE licensehub_drift'
+          npx prisma migrate deploy
+          npx prisma migrate diff --from-config-datasource --to-schema prisma/schema.prisma --exit-code
 
   build:
     name: Production build (no database)
@@ -123,13 +134,21 @@ jobs:
           npm run db:fixtures
       - name: Start the app (development server, webpack, as e2e/README.md requires)
         run: |
-          nohup npx next dev --webpack -p 3217 > next-dev.log 2>&1 &
+          # The development server restarts itself when its heap passes 80% of the limit (seen after ~200 compiled routes: the page then reloads
+          # and a test step times out). A higher ceiling lets the four browser suites run in one server (e2e/README.md).
+          NODE_OPTIONS=--max-old-space-size=6144 nohup npx next dev --webpack -p 3217 > next-dev.log 2>&1 &
           for i in $(seq 1 120); do curl -sf -o /dev/null http://localhost:3217/ && exit 0; sleep 2; done
           echo "the app did not start"; tail -50 next-dev.log; exit 1
+      - name: Warm up the dev server (compile every route the suites use, so a first-compile hot reload cannot interrupt a test step)
+        run: npm run e2e:warmup
       - name: Checkout suite (fails if fewer than 124 checks ran)
         run: E2E_ENCRYPTION_KEY="$ENCRYPTION_KEY" E2E_MIN_CHECKS=124 npm run e2e:checkout
       - name: Features suite (fails if fewer than 29 checks ran)
         run: E2E_ENCRYPTION_KEY="$ENCRYPTION_KEY" E2E_MIN_CHECKS=29 npm run e2e:features
+      - name: Accessibility suite (axe-core, WCAG 2.x A/AA; fails on a new serious or critical violation; fails if fewer than 39 pages were scanned)
+        run: E2E_MIN_CHECKS=39 npm run e2e:a11y
+      - name: Administration suite (sign-out, roles, product, image rights, key import, navigation; fails if fewer than 51 checks ran). Last: it adds data the other suites reject.
+        run: E2E_MIN_CHECKS=51 npm run e2e:admin
       - name: Keep the failure evidence
         if: failure()
         uses: actions/upload-artifact@v4

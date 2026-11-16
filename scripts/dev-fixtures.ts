@@ -43,6 +43,9 @@ try {
 } catch {
   fail("DATABASE_URL is not a valid URL");
 }
+const { fixturesTargetProblem } = await import("../src/server/demo/demoSafety.ts");
+const nameProblem = fixturesTargetProblem(decodeURIComponent(new URL(databaseUrl).pathname.replace(/^\//, "")));
+if (nameProblem) fail(nameProblem);
 const local = ["localhost", "127.0.0.1", "::1", "[::1]"].includes(host);
 if (!local && !process.argv.includes("--allow-remote")) fail(`DATABASE_URL points at ${host}, not this machine; nothing was written (--allow-remote overrides, for a throw-away database only)`);
 

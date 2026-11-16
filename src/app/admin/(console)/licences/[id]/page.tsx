@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
-import { LicenceDisableControl } from "@/components/admin/LicenceControls";
+import { LicenceDisableControl, LicenceExpiryControl } from "@/components/admin/LicenceControls";
 import { KV, NotStated, Notice, PageHead, Panel, StatusBadge, Td, TableSkeleton, TableWrap, Th, tableClass, trClass } from "@/components/admin/ui";
 import { formatDateTime, formatMoney } from "@/lib/admin/format";
 import { can } from "@/server/admin/pageAuth";
@@ -57,6 +57,7 @@ async function Content({ params }: { params: IdParams }) {
                   { label: "Region", value: l.region ?? l.variant.region ?? <NotStated /> },
                   { label: "Status", value: <StatusBadge value={l.status} /> },
                   { label: "Key", value: <span className="font-mono text-xs text-fg-muted" title="Keys are encrypted and are never displayed in the admin">••••••••</span> },
+                  { label: "Supplier-confirmed expiry", value: l.expiresAt ? <span>{formatDateTime(l.expiresAt)} UTC{l.expiresAt.getTime() <= ctx.now.getTime() && <> · <strong className="text-danger">expired</strong></>}<span className="block text-xs text-fg-muted">Confirmed by: {l.expiryRef}</span></span> : <NotStated /> },
                   { label: "Stocked", value: formatDateTime(l.createdAt) },
                   { label: "Last changed", value: formatDateTime(l.updatedAt) },
                   { label: "Entered via", value: l.source ?? <NotStated /> },
@@ -110,6 +111,9 @@ async function Content({ params }: { params: IdParams }) {
               <p className="text-[13px] text-fg-muted">{NEXT_STEP[l.status]}</p>
               {l.status === "available" && can(ctx, "licences:manage") && (
                 <div className="mt-3"><LicenceDisableControl id={l.id} product={productName} /></div>
+              )}
+              {can(ctx, "licences:manage") && (
+                <div className="mt-3"><LicenceExpiryControl id={l.id} current={l.expiresAt ? l.expiresAt.toISOString() : null} currentRef={l.expiryRef} /></div>
               )}
             </Panel>
             <Notice tone="info">There is no way to view a key from the admin. Delivery to a customer happens only through their own, audited, rate-limited reveal.</Notice>

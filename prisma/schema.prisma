@@ -1049,6 +1049,10 @@ model LicenceInventory {
   /// Set while `reserved`; an expired reservation can be released.
   reservedUntil          DateTime?
   /// The order item a reserved or assigned key is held for.
+  /// UTC instant the SUPPLIER confirmed this licence ends (rule D-10); null = no expiry recorded. Never extended automatically. An expired key is never sold.
+  expiresAt              DateTime?
+  /// Where the supplier confirmed it (invoice, order or email reference). Set exactly when expiresAt is (database check).
+  expiryRef              String?
   reservedForOrderItemId String?
   reservedForOrderItem   OrderItem?             @relation(fields: [reservedForOrderItemId], references: [id], onDelete: SetNull)
   /// The import this key arrived in. Null for keys stocked before batches were recorded.
@@ -1341,4 +1345,31 @@ model ProviderCase {
   @@unique([provider, kind, providerObjectId])
   @@index([paymentId, status])
   @@index([status, createdAt(sort: Desc)])
+}
+
+// ---------- media and storefront navigation ----------
+
+/// An uploaded product image. The bytes live in PostgreSQL, so they are backed up, restored and replicated with everything else and work
+/// on any host (no local disk, no object-storage account). Served by GET /media/<id>. Access to the bytes goes through
+/// src/server/media/images.ts (the ImageStore interface) so an object store can replace this table later without touching callers.
+model MediaFile {
+  id          String   @id @default(cuid())
+  /// image/png, image/jpeg or image/webp: detected from the bytes, never taken from the upload's declared type.
+  contentType String
+  byteSize    Int
+  /// SHA-256 of the bytes (hex): the ETag.
+  sha256      String
+  data        Bytes
+  /// Admin id (a copy, not a foreign key).
+  createdBy   String?
+  createdAt   DateTime @default(now())
+}
+
+/// The storefront menus when an administrator has edited them (one row). No row = the built-in menus in src/lib/navigation.config.ts.
+/// `config` has the NavItemConfig[] shape and is validated on every write AND on every read (src/lib/navigationConfig.ts).
+model NavigationOverride {
+  id        String   @id @default("default")
+  config    Json
+  updatedBy String?
+  updatedAt DateTime @updatedAt
 }

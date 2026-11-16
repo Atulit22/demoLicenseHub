@@ -11,6 +11,7 @@ import { createHash } from "node:crypto";
 import { log } from "../logger";
 import { findIntegrityViolations, INTEGRITY_CHECKS } from "../repositories/integrity";
 import { raiseException } from "../repositories/opsExceptions";
+import { checkJobHeartbeats } from "./jobHeartbeat";
 import type { JobContext, JobSummary } from "./index";
 
 export const integrityKeyPrefix = (checkKey: string) => `integrity:${checkKey}:`;
@@ -42,5 +43,7 @@ export async function checkIntegrity(ctx: JobContext): Promise<JobSummary> {
     });
     closed += r.count;
   }
-  return { checks: INTEGRITY_CHECKS.length, failing: violations.length, raised, closed };
+  // alertOperators is watched here (it watches the other four): see jobHeartbeat.ts.
+  const heartbeat = await checkJobHeartbeats(ctx, [{ name: "alertOperators", expectEveryMs: 15 * 60_000 }]);
+  return { checks: INTEGRITY_CHECKS.length, failing: violations.length, raised, closed, ...heartbeat };
 }

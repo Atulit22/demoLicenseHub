@@ -26,6 +26,7 @@ export async function reserveInTransaction(tx: Prisma.TransactionClient, lines: 
       SELECT id FROM "LicenceInventory"
       WHERE "variantId" = ${line.variantId}
         AND ("status" = 'available' OR ("status" = 'reserved' AND "reservedUntil" <= ${now}))
+        AND ("expiresAt" IS NULL OR "expiresAt" > ${now})
       ORDER BY "createdAt", id
       LIMIT ${line.quantity}
       FOR UPDATE SKIP LOCKED`;

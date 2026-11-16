@@ -17,7 +17,7 @@ const reducedMotion = () => window.matchMedia("(prefers-reduced-motion: reduce)"
  * docs/external-assets.md). Tiles keep a fixed width, so the row is centred when it fits and scrolls (swipe, trackpad,
  * arrows) when it does not. The row is its own overflow box and never widens the page.
  */
-export function BrandStrip({ publishers }: { publishers: PublisherEntry[] }) {
+export function BrandStrip({ publishers, logos = {} }: { publishers: PublisherEntry[]; logos?: Record<string, string> }) {
   const shown = publishers.filter((p) => p.productCount > 0);
   const scroller = useRef<HTMLDivElement>(null);
   const [edges, setEdges] = useState({ start: true, end: true });
@@ -80,10 +80,16 @@ export function BrandStrip({ publishers }: { publishers: PublisherEntry[] }) {
                       "focus-visible:-translate-y-0.5 focus-visible:bg-white/[0.07] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white motion-reduce:transform-none",
                     )}
                   >
-                    <span
-                      className="max-w-full truncate text-xl font-semibold tracking-tight text-white/85 transition-colors duration-200 group-hover/tile:text-white group-focus-visible/tile:text-white sm:text-2xl"
-                    >
-                      {p.name}
+                    {/* Logo and name share one colour (the logo is a mask filled with currentColor) and sit on one centred line, logo on the left. */}
+                    <span className="flex max-w-full items-center justify-center gap-2 text-white/85 transition-colors duration-200 group-hover/tile:text-white group-focus-visible/tile:text-white sm:gap-2.5">
+                      {logos[p.slug] && (
+                        <span
+                          aria-hidden
+                          className="block size-6 shrink-0 bg-current sm:size-7"
+                          style={{ WebkitMask: `url(${logos[p.slug]}) center / contain no-repeat`, mask: `url(${logos[p.slug]}) center / contain no-repeat` }}
+                        />
+                      )}
+                      <span className="min-w-0 truncate text-xl font-semibold leading-none tracking-tight sm:text-2xl">{p.name}</span>
                     </span>
                     {/* The caption slot is one line tall: the count crossfades to "View products" so nothing shifts. */}
                     <span className="relative mt-3 block h-5 w-full text-center text-xs">

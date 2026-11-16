@@ -20,7 +20,8 @@ import { loadConfig } from "../commerce/config";
 import { JOBS } from "../jobs";
 import { listExceptions } from "../repositories/opsExceptions";
 import { listProviderCases } from "../repositories/providerCases";
-import { outboxCounts } from "../repositories/emailOutbox";
+import { getEffectiveNavigation } from "../repositories/navigation";
+import { outboxCounts, recentOutbox } from "../repositories/emailOutbox";
 import { latestRuns, listJobRuns } from "../repositories/jobRuns";
 import { listInvitations } from "../repositories/adminLifecycle";
 import { findAdminById } from "../repositories/auth";
@@ -371,8 +372,8 @@ export async function providerCases(ctx: ReadCtx, sp: SearchInput) {
 /** System > Jobs: each job's schedule and last run, the email queue, and the run history. */
 export async function jobsOverview(ctx: ReadCtx, sp: SearchInput) {
   requirePermission(ctx.session, "settings:read");
-  const [latest, runs, queue] = await Promise.all([latestRuns(ctx.db, JOBS.map((j) => j.name)), listJobRuns(ctx.db, pageOf(sp)), outboxCounts(ctx.db)]);
-  return { jobs: JOBS.map((j) => ({ name: j.name, description: j.description, every: j.every, last: latest.get(j.name) ?? null })), runs, queue, schedulerConfigured: Boolean(ctx.env.JOBS_SECRET && ctx.env.JOBS_SECRET.trim().length >= 32) };
+  const [latest, runs, queue, outbox] = await Promise.all([latestRuns(ctx.db, JOBS.map((j) => j.name)), listJobRuns(ctx.db, pageOf(sp)), outboxCounts(ctx.db), recentOutbox(ctx.db)]);
+  return { jobs: JOBS.map((j) => ({ name: j.name, description: j.description, every: j.every, last: latest.get(j.name) ?? null })), runs, queue, outbox, schedulerConfigured: Boolean(ctx.env.JOBS_SECRET && ctx.env.JOBS_SECRET.trim().length >= 32) };
 }
 
 export async function configuration(ctx: ReadCtx): Promise<ConfigReport & { readiness: ReadinessReport }> {
@@ -454,6 +455,12 @@ export async function supportTicketDetail(ctx: ReadCtx, id: string) {
 }
 
 // ---------- business settings ----------
+
+/** Admin > Storefront menus: the menus in force and whether they are custom. */
+export async function navigationConfig(ctx: ReadCtx) {
+  requirePermission(ctx.session, "settings:read");
+  return getEffectiveNavigation(ctx.db);
+}
 
 export async function businessSettings(ctx: ReadCtx) {
   requirePermission(ctx.session, "settings:read");

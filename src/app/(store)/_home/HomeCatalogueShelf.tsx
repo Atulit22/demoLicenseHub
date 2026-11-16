@@ -15,7 +15,7 @@ export async function HomeCatalogueShelf() {
 
   return (
     <Section tight>
-      <SectionHeader title="Software licences" description="Browse by category. Prices exclude VAT; reference products are listed for information and cannot be ordered yet." />
+      <SectionHeader centered title="Software licences" description="Browse by category. Prices exclude VAT; reference products are listed for information and cannot be ordered yet." />
       <CatalogueShelf tabs={tabs} />
     </Section>
   );
@@ -25,7 +25,7 @@ export async function HomeCatalogueShelf() {
 export function HomeCatalogueShelfFallback() {
   return (
     <Section tight>
-      <SectionHeader title="Software licences" />
+      <SectionHeader centered title="Software licences" />
       <CatalogueShelfSkeleton />
     </Section>
   );

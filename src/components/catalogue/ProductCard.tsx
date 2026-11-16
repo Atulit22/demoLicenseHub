@@ -7,7 +7,9 @@ import type { ProductView } from "@/types/catalogue";
 import { AddToBasketButton } from "@/components/basket/AddToBasketButton";
 import { CompareButton } from "@/components/compare/CompareButton";
 import { WishlistButton } from "@/components/wishlist/WishlistButton";
-import { BrandMark, ProductArtwork } from "./ProductArtwork";
+import { boxSpecFor, usesFlatArtwork } from "@/lib/catalogue/boxArt";
+import { BrandMark, ProductArtwork, artworkTag } from "./ProductArtwork";
+import { ProductBox3D } from "./ProductBox3D";
 
 /**
  * Marketplace product card: a product-specific artwork scene on top, then publisher, name, facts and price.
@@ -19,7 +21,16 @@ import { BrandMark, ProductArtwork } from "./ProductArtwork";
  * The title link's ::after covers the whole card, so the card is one click target; Save, Compare and Add sit
  * above it (z-10).
  */
-export function ProductCard({ product, variant = "default" }: { product: ProductView; variant?: "default" | "feature" }) {
+export function ProductCard({
+  product,
+  variant = "default",
+  artwork = "auto",
+}: {
+  product: ProductView;
+  variant?: "default" | "feature";
+  /** "auto" (default) = flat 2D artwork for Windows and Productivity products, 3D box for the rest; "box" / "flat" force one style (Featured products pass "flat"). */
+  artwork?: "box" | "flat" | "auto";
+}) {
   const feature = variant === "feature";
   const status = effectiveAvailability(product);
   const listPrice = product.listPriceCents;
@@ -28,6 +39,8 @@ export function ProductCard({ product, variant = "default" }: { product: Product
   const price = family ? family.fromPriceCents : product.priceCents;
   const orderable = !family && isOrderable(product);
   const facts = cardFacts(product);
+  const spec = boxSpecFor(product);
+  const tag = artworkTag(product);
   const meta = [product.platforms.slice(0, 2).join(", ") || null, product.region, ...facts.secondary].filter(Boolean);
 
   return (
@@ -38,7 +51,17 @@ export function ProductCard({ product, variant = "default" }: { product: Product
       )}
     >
       <div className="relative shrink-0">
-        <ProductArtwork product={product} className={feature ? "min-[560px]:aspect-[16/7]" : undefined} />
+        {(artwork === "auto" ? usesFlatArtwork(product) : artwork === "flat") ? (
+          <ProductArtwork product={product} className={feature ? "min-[560px]:aspect-[16/7]" : undefined} />
+        ) : (
+          <div
+            className="relative isolate flex items-center justify-center overflow-hidden px-6 pb-3 pt-6"
+            style={{ background: `radial-gradient(120% 90% at 50% 38%, ${spec.from}55 0%, transparent 62%), linear-gradient(180deg, #14161c, #0a0a0d)` }}
+          >
+            <ProductBox3D product={product} className={feature ? "w-[58%] max-w-[15rem]" : "w-[66%] max-w-[12.5rem]"} />
+            {tag && <span className="absolute right-3 top-3 rounded-store-sm bg-black/55 px-2 py-1 font-mono text-[10px] font-medium uppercase tracking-[0.08em] text-white backdrop-blur-[2px]">{tag}</span>}
+          </div>
+        )}
         {discount > 0 && <span className="absolute left-3 top-3 rounded-store-sm bg-action px-1.5 py-0.5 text-xs font-bold text-on-action">−{discount}%</span>}
         <div className="absolute bottom-2.5 right-2.5 flex gap-1">
           <WishlistButton variant="icon" productId={product.id} name={product.name} />

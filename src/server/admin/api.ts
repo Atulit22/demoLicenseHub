@@ -23,9 +23,11 @@ import * as pimp from "../repositories/adminProductImport";
 import { checkMapping, inspect as inspectTable, parseRows, readTable, SpreadsheetError } from "./productImport";
 import { parseImport, parseXlsxImport } from "./licenceImport";
 import * as cat from "../repositories/adminCatalogue";
+import * as images from "../repositories/adminImages";
 import * as coupons from "../repositories/adminCoupons";
 import * as support from "../repositories/support";
 import * as business from "../repositories/business";
+import * as navigation from "../repositories/navigation";
 import { renderInvoicePdf } from "../invoices/pdf";
 import { fail, isRecord, ok, unknownKeys, type Result } from "../commerce/validation";
 import * as com from "../repositories/adminCommerce";
@@ -118,6 +120,22 @@ export function buildAdminApi(deps: Partial<ApiDeps> = {}) {
 
     // ---------- business settings and invoices ----------
     settings: r({ method: "GET", permission: "settings:read", run: async (c) => body(c, await business.getBusinessSettings(c.db)) }),
+    // Storefront menus (Admin > Storefront menus). The built-in menus stay the default; DELETE restores them.
+    navigationGet: r({ method: "GET", permission: "settings:read", run: async (c) => body(c, await navigation.getEffectiveNavigation(c.db)) }),
+    navigationPatch: r<{ menus: import("../../lib/navigation.config").NavItemConfig[] }>({
+      method: "PATCH",
+      permission: "settings:manage",
+      maxBodyBytes: navigation.MAX_NAVIGATION_BYTES + 1000,
+      parse: navigation.parseNavigationBody,
+      run: async (c) => {
+        const rid = requestId(c);
+        requirePermission(c.session, "settings:manage");
+        const actor = await actorOf(c, rid);
+        if (!actor) return jsonError(403, "forbidden", "You do not have permission to perform this action.");
+        return body(c, await navigation.saveNavigation(c.db, actor, c.input.menus), {}, 200, rid);
+      },
+    }),
+    navigationDelete: mutate("DELETE", "settings:manage", undefined, (c, actor) => navigation.resetNavigation(c.db, actor)),
     settingsPatch: mutate("PATCH", "settings:manage", business.parseSettingsPatch, (c, actor) => business.updateBusinessSettings(c.db, actor, c.input)),
     orderInvoiceGet: r({
       method: "GET",
@@ -222,6 +240,23 @@ export function buildAdminApi(deps: Partial<ApiDeps> = {}) {
     productGet: detail("catalogue:read", (c, id) => q.productDetail(c, id)),
     productPatch: mutate("PATCH", "catalogue:write", parse.parseProductPatch, (c, actor, id) => cat.updateProduct(c.db, actor, id!, c.input as cat.ProductPatch, { canApprove: canApprove(c.session) })),
     productPricePost: mutate("POST", "pricing:write", parse.parsePrice, (c, actor, id) => cat.setProductPrice(c.db, actor, id!, c.input, c.now)),
+    // Product images (docs/IMAGES.md). Add carries the file as base64, like the key import, so it has its own body limit.
+    productImagePost: r<images.ImageAdd>({
+      method: "POST",
+      permission: "catalogue:write",
+      maxBodyBytes: 3_000_000,
+      parse: images.parseImageAdd,
+      run: async (c) => {
+        const rid = requestId(c);
+        requirePermission(c.session, "catalogue:write");
+        if (!isId(c.params.id)) return notFound();
+        const actor = await actorOf(c, rid);
+        if (!actor) return jsonError(403, "forbidden", "You do not have permission to perform this action.");
+        return body(c, await images.addProductImage(c.db, actor, c.params.id, c.input, { canApprove: canApprove(c.session) }), {}, 201, rid);
+      },
+    }),
+    productImagePatch: mutate("PATCH", "catalogue:write", images.parseImageEdit, (c, actor, id) => images.editProductImage(c.db, actor, id!, c.input, { canApprove: canApprove(c.session) })),
+    productImageDelete: mutate("DELETE", "catalogue:write", images.parseImageRemove, (c, actor, id) => images.removeProductImage(c.db, actor, id!, c.input)),
     productAvailabilityPost: mutate("POST", "catalogue:write", parse.parseAvailability, (c, actor, id) => cat.setProductAvailability(c.db, actor, id!, c.input.availability)),
 
     families: list("catalogue:read", q.families),
@@ -396,7 +431,7 @@ export function buildAdminApi(deps: Partial<ApiDeps> = {}) {
         const input = c.input;
         const parsed = input.format === "xlsx" ? parseXlsxImport(Buffer.from(input.contentBase64 ?? "", "base64"), input.product) : parseImport(input.content, input.format, input.product);
         if (parsed.fatal) return jsonError(400, "invalid_request", undefined, [parsed.fatal]);
-        const plan = await lic.planImport(c.db, parsed, encryptionKey);
+        const plan = await lic.planImport(c.db, parsed, encryptionKey, { defaultExpiryRef: input.purchaseReference, now: c.now });
         if (input.mode === "preview") return body(c, { counts: plan.counts, rows: plan.rows.filter((x) => x.outcome !== "ready").slice(0, 200), readySample: plan.rows.filter((x) => x.outcome === "ready").slice(0, 20) }, {}, 200, rid);
         const actor = await actorOf(c, rid);
         if (!actor) return jsonError(403, "forbidden", "You do not have permission to perform this action.");
@@ -408,6 +443,8 @@ export function buildAdminApi(deps: Partial<ApiDeps> = {}) {
     licenceGet: detail("licences:read", (c, id) => q.licenceDetail(c, id)),
     // Takes one untouched key out of circulation (available -> invalid). Needs an explicit confirm and a reason; audited.
     licenceDisablePost: mutate("POST", "licences:manage", parse.parseLicenceDisable, (c, actor, id) => lic.disableLicence(c.db, actor, id!, c.input.reason)),
+    // Records, corrects or clears one key's supplier-confirmed expiry (rule D-10). Needs a confirm, the supplier's reference and a reason; audited.
+    licenceExpiryPost: mutate("POST", "licences:manage", parse.parseLicenceExpiry, (c, actor, id) => lic.setLicenceExpiry(c.db, actor, id!, c.input)),
     // Takes every UNSOLD key of one import batch out of circulation (available -> invalid); reserved and sold keys are counted, not touched.
     // Needs an explicit confirm and a reason; one audit row with the counts. Repeating it withdraws nothing more.
     licenceBatchWithdrawPost: mutate("POST", "licences:manage", parse.parseConfirmedReason, (c, actor, id) => lic.withdrawBatch(c.db, actor, id!, c.input.reason)),

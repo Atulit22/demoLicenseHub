@@ -3,7 +3,11 @@
 Companion reports: [SECURITY-AUDIT.md](SECURITY-AUDIT.md), [LOAD-TEST.md](LOAD-TEST.md), [NETLIFY.md](NETLIFY.md) (deployment runbook),
 [PROJECT_CURRENT_STATE.md](PROJECT_CURRENT_STATE.md), [NEXT_DEVELOPMENT_PHASES.md](NEXT_DEVELOPMENT_PHASES.md).
 
-**Nothing in this phase was committed, pushed or deployed.** All changes are in the working tree for review.
+> **Update 2026-11-11.** Section 1 below is a historical record: the work it describes was committed and pushed (`0f8becf`, `b3cf536`; `main` equals `origin/main`), and
+> nothing has been deployed. The pre-deployment verification run of 2026-11-11 is in [PRE_DEPLOYMENT_COMPLETION_REPORT.md](PRE_DEPLOYMENT_COMPLETION_REPORT.md);
+> the demo environment is in [DEMO.md](DEMO.md); owner decisions are in [CLIENT-HANDOVER.md](CLIENT-HANDOVER.md).
+
+**Nothing in this phase was committed, pushed or deployed** (historical statement; see the update above).
 
 ## 1. Repository reconciliation
 

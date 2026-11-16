@@ -8,6 +8,7 @@ import { isId, isRecord, ok, fail, unknownKeys, type Result } from "../commerce/
 import type { Availability, PriceState } from "../commerce/variant";
 import type { MappingStatus, SupplierType } from "../commerce/supplier";
 import { isCents, isCurrency } from "../commerce/money";
+import { parseExpiry } from "./licenceImport";
 import { MAX_PRICE_CENTS, parsePriceInput, type PriceInput } from "./rules";
 import { dateParam, idParam, one, oneOf, parsePage, searchText, sortDir, type SearchInput } from "./paging";
 import type { ProductFilter, ProductPatch, ProductSort } from "../repositories/adminCatalogue";
@@ -430,6 +431,31 @@ export function parseLicenceImport(body: unknown): Result<LicenceImportBody> {
 
 /** Disabling a key: the same confirmation and reason as any other destructive action. */
 export const parseLicenceDisable = parseConfirmedReason;
+
+/**
+ * Recording, correcting or clearing the supplier-confirmed expiry of ONE key (rule D-10). `expiresAt` is a full ISO 8601 UTC timestamp, or null to
+ * remove the recorded expiry; a date needs the supplier's confirmation reference (`ref`), a removal must not have one. Always confirmed, always with a reason.
+ */
+export function parseLicenceExpiry(body: unknown): Result<{ expiresAt: Date | null; ref: string | null; reason: string }> {
+  const r = asRecord(body);
+  if (!r.ok) return r;
+  const errors = unknownKeys(r.value, ["confirm", "expiresAt", "ref", "reason"]);
+  if (r.value.confirm !== true) errors.push("confirm must be true");
+  const reason = text(r.value, "reason", errors, { min: 3, max: 200, required: true });
+  let expiresAt: Date | null = null;
+  let ref: string | null = null;
+  if (r.value.expiresAt === undefined) errors.push("expiresAt is required (a UTC timestamp, or null to remove the recorded expiry)");
+  else if (r.value.expiresAt === null) {
+    if (r.value.ref !== undefined && r.value.ref !== null) errors.push("ref must be left out when the expiry is removed");
+  } else if (typeof r.value.expiresAt !== "string") errors.push("expiresAt must be a UTC timestamp such as 2027-03-01T00:00:00Z, or null");
+  else {
+    const parsed = parseExpiry(r.value.expiresAt);
+    if ("error" in parsed) errors.push(parsed.error);
+    else expiresAt = parsed.at;
+    ref = text(r.value, "ref", errors, { min: 3, max: 200, required: true }) ?? null;
+  }
+  return errors.length ? fail(...errors) : ok({ expiresAt, ref, reason: reason! });
+}
 
 // ---------- bulk product import ----------
 

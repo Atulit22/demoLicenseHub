@@ -37,12 +37,13 @@ async function Content({ searchParams }: { searchParams: SP }) {
               report.summary.map((s) => (
                 <div key={s.currency} className="space-y-2">
                   {report.summary.length > 1 && <h2 className="text-[13px] font-semibold">{s.currency}</h2>}
-                  <dl className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+                  {/* each StatCard is its own <dl>; the grid wrapper must not be one (a <dl> cannot nest a <dl>) */}
+                  <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
                     <StatCard label="Gross sales" value={formatMoney(s.grossCents, s.currency)} note={`${s.orders} paid order${s.orders === 1 ? "" : "s"} · ${s.units} licence${s.units === 1 ? "" : "s"}`} />
                     <StatCard label="Refunded" value={formatMoney(s.refundedCents, s.currency)} />
                     <StatCard label="Net (gross − refunds)" value={formatMoney(s.netCents, s.currency)} note={`Tax collected ${formatMoney(s.taxCents, s.currency)}`} />
                     <StatCard label="Average order" value={formatMoney(s.averageOrderCents, s.currency)} note={`Discounts given ${formatMoney(s.discountCents, s.currency)} · ${report.newCustomers} new customer${report.newCustomers === 1 ? "" : "s"}`} />
-                  </dl>
+                  </div>
                 </div>
               ))
             )}

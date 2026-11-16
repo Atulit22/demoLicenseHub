@@ -407,6 +407,8 @@ export async function listProducts(db: Db, f: ProductFilter, page: PageRequest, 
 export interface ProductImageView {
   /** The hosted copy; only given (and only rendered) when the rights record says "authorized". */
   localPath: string | null;
+  /** An uploaded file (/media/<id>), whatever its rights: for the administrator's own preview only, never for customers. */
+  hostedPath: string | null;
   sourceUrl: string | null;
   alt: string | null;
   role: string | null;
@@ -423,7 +425,7 @@ export function readImages(json: unknown): ProductImageView[] {
     const text = (v: unknown) => (typeof v === "string" && v ? v.slice(0, 500) : null);
     const authorized = r.rights === "authorized";
     const localPath = text(r.localPath);
-    return [{ localPath: authorized && localPath?.startsWith("/") && !localPath.startsWith("//") ? localPath : null, sourceUrl: text(r.url), alt: text(r.alt), role: text(r.role), rights: authorized ? "authorized" : "unverified", rightsRef: text(r.rightsRef) }];
+    return [{ hostedPath: localPath && /^\/media\/[A-Za-z0-9]+$/.test(localPath) ? localPath : null, localPath: authorized && localPath?.startsWith("/") && !localPath.startsWith("//") ? localPath : null, sourceUrl: text(r.url), alt: text(r.alt), role: text(r.role), rights: authorized ? "authorized" : "unverified", rightsRef: text(r.rightsRef) }];
   });
 }
 

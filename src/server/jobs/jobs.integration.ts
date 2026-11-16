@@ -340,7 +340,9 @@ test("checkIntegrity: clean data raises nothing; a violation raises ONE critical
   const summary = async () => {
     const r = await integrity();
     assert.equal(r.status, "succeeded");
-    return r.status === "succeeded" ? r.summary : {};
+    if (r.status !== "succeeded") return {};
+    const { checks, failing, raised, closed } = r.summary; // the heartbeat counts are covered in alertOperators.integration.ts
+    return { checks, failing, raised, closed };
   };
   const v = await createVariant(t.db, { key: "integ", sku: "INTEG" });
   assert.deepEqual(await summary(), { checks: 15, failing: 0, raised: 0, closed: 0 });

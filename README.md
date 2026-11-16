@@ -50,6 +50,12 @@ made-up country `XX`. Restart `npm run dev` afterwards. It never touches existin
 run with `NODE_ENV=production` or against a database that is not on this machine. Never import real licence keys into a
 development database.
 
+### A client demonstration (random credentials, demo-only database)
+
+`npm run db:seed-demo` and `npm run db:reset-demo` build and empty a separate demonstration database with synthetic DEMO products and keys and freshly generated
+passwords, and refuse to run against anything that is not a demo database. See [docs/DEMO.md](docs/DEMO.md). `db:fixtures` (known passwords) is for local and CI
+throw-away databases only and refuses demo, staging and production database names.
+
 ## Checks
 
 | Command | What it runs |

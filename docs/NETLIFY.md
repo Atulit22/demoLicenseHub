@@ -35,7 +35,7 @@ Limits that matter here:
 | Scheduled functions: **30 s**, production deploys only, UTC, no payload | The trigger gives up after 25 s and reports a failure; the job itself continues in the app function. Deploy previews and branch deploys never run the schedule. |
 | Edge-runtime SSR runs in the function region | Not used by this app. |
 | Netlify evaluates `headers`/redirects after middleware | `src/proxy.ts` (admin gate, one legacy redirect) and `next.config.ts` headers both exist. Verify the response headers on a deploy (section 8). |
-| Node.js middleware cannot use `fs` or C++ addons | `src/proxy.ts` uses neither. |
+| Node.js middleware cannot use `fs` or C++ addons | `src/proxy.ts` uses neither. It does query the database (one indexed lookup, `repositories/productSlugExists.ts`) so an unknown product slug answers a real 404; Prisma 7 with `@prisma/adapter-pg` is pure JavaScript. **Unverified on Netlify**: on the first deploy check that a product page (200) and an unknown slug (404) both answer, and that logs show no proxy errors. The check fails open: if the database cannot be reached the request carries on to the page. If Netlify cannot run it, remove the `unknownProductSlug` branch in `src/proxy.ts`; the site then reverts to a branded not-found page with status 200 and `noindex`. |
 | Dev-only code (`embedded-postgres`, `@electric-sql/pglite`) | devDependencies, used only by `npm run db:dev` and tests; not part of the runtime bundle. `/api/dev/*` answers 404 in production. |
 
 No feature of this app was found to be unsupported. That is a documentation finding, not a deployment test.

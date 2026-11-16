@@ -17,6 +17,7 @@ import { cancelExpiredUnpaidOrders } from "../repositories/orderCancellation";
 import { settleStalePayments } from "./settleStalePayments";
 import { sendEmails } from "./sendEmails";
 import { checkIntegrity } from "./checkIntegrity";
+import { alertOperators } from "./alertOperators";
 
 export interface JobContext {
   db: PrismaClient;
@@ -71,6 +72,13 @@ export const JOBS: readonly JobDef[] = [
     every: "every hour",
     leaseMs: 10 * 60_000,
     run: checkIntegrity,
+  },
+  {
+    name: "alertOperators",
+    description: "Emails the operators once when a product falls to its low-stock level (and raises it on Admin > Exceptions), and once for each new support ticket.",
+    every: "every 15 minutes",
+    leaseMs: 10 * 60_000,
+    run: alertOperators,
   },
 ];
 

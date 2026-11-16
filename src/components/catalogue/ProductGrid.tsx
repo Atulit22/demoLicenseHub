@@ -26,11 +26,11 @@ export function FeaturedGrid({ products }: { products: ProductView[] }) {
   return (
     <ul className={FEATURED_GRID}>
       <li className="min-[560px]:col-span-2">
-        <ProductCard product={lead} variant="feature" />
+        <ProductCard product={lead} variant="feature" artwork="flat" />
       </li>
       {rest.map((p) => (
         <li key={p.slug}>
-          <ProductCard product={p} />
+          <ProductCard product={p} artwork="flat" />
         </li>
       ))}
     </ul>

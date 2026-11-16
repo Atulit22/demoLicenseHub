@@ -458,7 +458,7 @@ export const LOW_STOCK_THRESHOLD = 10;
  * SQL for a key the next buyer can take: available, or reserved with a hold that has run out. One clock for every figure: the application's
  * `now`, passed as a Date (a UTC instant), the same value the reserve rule compares against. The database zone never enters into it.
  */
-const sellable = (now: Date) => Prisma.sql`(l.status = 'available' OR (l.status = 'reserved' AND l."reservedUntil" <= ${now}))`;
+const sellable = (now: Date) => Prisma.sql`((l.status = 'available' OR (l.status = 'reserved' AND l."reservedUntil" <= ${now})) AND (l."expiresAt" IS NULL OR l."expiresAt" > ${now}))`;
 const heldNow = (now: Date) => Prisma.sql`(l.status = 'reserved' AND l."reservedUntil" > ${now})`;
 const thresholdOf = Prisma.sql`COALESCE(v."lowStockThreshold", (SELECT bs."lowStockThreshold" FROM "BusinessSettings" bs WHERE bs.id = 'default'), ${LOW_STOCK_THRESHOLD})`;
 
@@ -557,6 +557,9 @@ export async function paidRevenue(db: Db): Promise<{ currency: string; totalCent
 export interface LicenceDetail {
   id: string;
   status: LicenceStatus;
+  /** Supplier-confirmed end of the licence term (UTC) and where the supplier confirmed it; both null when none is recorded. */
+  expiresAt: Date | null;
+  expiryRef: string | null;
   createdAt: Date;
   updatedAt: Date;
   reservedUntil: Date | null;
@@ -583,7 +586,7 @@ export async function getLicenceDetail(db: Db, id: string): Promise<LicenceDetai
   const r = await db.licenceInventory.findUnique({
     where: { id },
     select: {
-      id: true, status: true, createdAt: true, updatedAt: true, reservedUntil: true, acquisitionCostCents: true, currency: true, metadata: true,
+      id: true, status: true, createdAt: true, updatedAt: true, reservedUntil: true, acquisitionCostCents: true, currency: true, metadata: true, expiresAt: true, expiryRef: true,
       variant: { select: { id: true, name: true, variantLabel: true, sku: true, region: true } },
       supplier: { select: { id: true, name: true } },
       supplierProduct: { select: { supplierSku: true } },
@@ -596,7 +599,7 @@ export async function getLicenceDetail(db: Db, id: string): Promise<LicenceDetai
   const meta = (r.metadata ?? {}) as Record<string, unknown>;
   const str = (v: unknown) => (typeof v === "string" ? v.slice(0, 60) : null);
   return {
-    id: r.id, status: r.status, createdAt: r.createdAt, updatedAt: r.updatedAt, reservedUntil: r.reservedUntil, acquisitionCostCents: r.acquisitionCostCents, currency: r.currency,
+    id: r.id, status: r.status, expiresAt: r.expiresAt, expiryRef: r.expiryRef, createdAt: r.createdAt, updatedAt: r.updatedAt, reservedUntil: r.reservedUntil, acquisitionCostCents: r.acquisitionCostCents, currency: r.currency,
     source: str(meta.source), region: str(meta.region), variant: r.variant, supplier: r.supplier, supplierSku: r.supplierProduct?.supplierSku ?? null,
     order: r.reservedForOrderItem ? { ...r.reservedForOrderItem.order, productName: r.reservedForOrderItem.productName } : null,
     batch: r.batch, assignment: r.assignment, keyShown: false,

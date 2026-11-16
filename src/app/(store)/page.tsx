@@ -9,6 +9,7 @@ import { BrandStatement, HomeTrust } from "@/components/home/HomeTrust";
 import { Section } from "@/components/layout/Section";
 import { SectionHeader } from "@/components/layout/SectionHeader";
 import { site } from "@/lib/site";
+import { publisherLogos } from "@/lib/publisherLogos";
 import { getCategoryEntries, getDeals, getFeaturedProducts, getPublisherEntries, getTopProductsByCategory, getTotalCount } from "@/lib/catalogue";
 
 // Category shelves on the home page: this many categories, this many products each (one row on large screens).
@@ -55,7 +56,7 @@ async function HomeContent() {
       </Suspense>
 
       {/* 1c. Publisher strip: each tile opens that publisher's products */}
-      <BrandStrip publishers={publishers} />
+      <BrandStrip publishers={publishers} logos={publisherLogos()} />
 
       {/* 2. Popular categories */}
       <Section tight>

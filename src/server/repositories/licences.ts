@@ -48,9 +48,9 @@ export async function stockLicenceKey(
   }
 }
 
-/** Keys that can be sold now: available, plus reservations that have run out. */
+/** Keys that can be sold now: available, plus reservations that have run out; never a key past its supplier-confirmed expiry. */
 export function countAvailable(db: Db, variantId: string, now: Date): Promise<number> {
-  return db.licenceInventory.count({ where: { variantId, OR: [{ status: "available" }, { status: "reserved", reservedUntil: { lte: now } }] } });
+  return db.licenceInventory.count({ where: { variantId, AND: [{ OR: [{ status: "available" }, { status: "reserved", reservedUntil: { lte: now } }] }, { OR: [{ expiresAt: null }, { expiresAt: { gt: now } }] }] } });
 }
 
 export function releaseExpiredReservations(client: PrismaClient, now: Date): Promise<number> {
@@ -78,6 +78,9 @@ export async function assignInTransaction(tx: Prisma.TransactionClient, orderIte
   const reserved = held.filter((k) => k.status === "reserved");
   if (reserved.length === 0) throw new LicenceError("no_reservation");
   if (reserved.some((k) => k.reservedUntil !== null && k.reservedUntil <= now)) throw new LicenceError("reservation_expired");
+  // A key whose supplier-confirmed term ended while it was held is never handed to a customer; the order's fulfilment fails visibly for a person to act on.
+  const ended = await tx.licenceInventory.count({ where: { id: { in: reserved.map((k) => k.id) }, expiresAt: { lte: now } } });
+  if (ended > 0) throw new LicenceError("reservation_expired", "a reserved licence passed its supplier-confirmed expiry before it could be delivered");
   for (const k of reserved) assertLicenceTransition(k.status, "assigned");
   const ids = reserved.map((k) => k.id);
   await tx.licenceAssignment.createMany({ data: ids.map((inventoryId) => ({ orderItemId, inventoryId, assignedAt: now })) });

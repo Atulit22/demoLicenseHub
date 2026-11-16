@@ -20,6 +20,10 @@ export interface ParsedRow {
   product: string;
   key: string;
   region: string | null;
+  /** Supplier-confirmed end of the licence (UTC instant), when the file gives one. */
+  expiresAt: Date | null;
+  /** The supplier's confirmation reference for that date, when the row gives its own (otherwise the batch's purchase reference is used). */
+  expiryRef: string | null;
 }
 
 export interface RowIssue {
@@ -71,7 +75,28 @@ const HEADER_ALIASES: Record<string, string> = {
   product: "product", sku: "product", variant: "product",
   license_key: "key", licence_key: "key", key: "key", licensekey: "key", licencekey: "key",
   region: "region",
+  expires: "expires", expires_at: "expires", expiry: "expires", expiry_date: "expires", expiration: "expires", expiration_date: "expires",
+  expiry_ref: "expiryRef", expiry_reference: "expiryRef", expiry_confirmation: "expiryRef",
 };
+
+/**
+ * A supplier-confirmed expiry: a full ISO 8601 timestamp WITH a zone ("2027-03-01T00:00:00Z" or "2027-03-01T02:00:00+02:00"), read as the exact UTC
+ * instant it names. A bare date is refused on purpose: it does not say at what moment the licence ends, and guessing either way would
+ * show a customer an expiry that is wrong (too early, or too late). Returns the instant or the reason it is not acceptable.
+ */
+export function parseExpiry(raw: string): { at: Date } | { error: string } {
+  const m = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})(?::(\d{2})(?:\.\d{1,3})?)?(Z|[+-]\d{2}:\d{2})$/.exec(raw.trim());
+  if (!m) return { error: "the expiry must be a full UTC timestamp such as 2027-03-01T00:00:00Z (a bare date is ambiguous and is not accepted)" };
+  const [y, mo, d, h, mi] = [m[1], m[2], m[3], m[4], m[5]].map(Number);
+  const calendar = new Date(Date.UTC(y, mo - 1, d));
+  if (calendar.getUTCFullYear() !== y || calendar.getUTCMonth() !== mo - 1 || calendar.getUTCDate() !== d || h > 23 || mi > 59 || Number(m[6] ?? 0) > 59) return { error: "the expiry is not a real date and time" };
+  const zone = m[7];
+  if (zone !== "Z" && (Number(zone.slice(1, 3)) > 23 || Number(zone.slice(4, 6)) > 59)) return { error: "the expiry has an impossible time zone offset" };
+  const at = new Date(raw.trim());
+  if (Number.isNaN(at.getTime())) return { error: "the expiry is not a real date and time" };
+  if (at.getUTCFullYear() > 2100) return { error: "the expiry is too far in the future to be a real licence term" };
+  return { at };
+}
 
 export function checkKeyShape(key: string): string | null {
   if (key === "") return "the key is empty";
@@ -87,22 +112,29 @@ function fromTable(table: Table, product: string | undefined, spreadsheet: boole
   const issues: RowIssue[] = [];
   if (table.length === 0) return { rows, issues, fatal: "the file is empty" };
   const header = table[0].cells.map((c) => HEADER_ALIASES[c.trim().toLowerCase().replace(/[\s-]+/g, "_")] ?? null);
-  const col = { product: header.indexOf("product"), key: header.indexOf("key"), region: header.indexOf("region") };
-  if (col.key < 0 || (col.product < 0 && !product)) return { rows, issues, fatal: "the first line must name the columns: product, license_key and (optionally) region" };
+  const col = { product: header.indexOf("product"), key: header.indexOf("key"), region: header.indexOf("region"), expires: header.indexOf("expires"), expiryRef: header.indexOf("expiryRef") };
+  if (col.key < 0 || (col.product < 0 && !product)) return { rows, issues, fatal: "the first line must name the columns: product, license_key and (optionally) region, expires and expiry_ref" };
   // Two columns that both mean "key" (or product, or region) would make the file ambiguous: refuse rather than guess which one is meant.
-  for (const name of ["product", "key", "region"]) {
-    if (header.filter((h) => h === name).length > 1) return { rows, issues, fatal: `the first line names the ${name === "key" ? "license_key" : name} column more than once` };
+  for (const name of ["product", "key", "region", "expires", "expiryRef"]) {
+    if (header.filter((h) => h === name).length > 1) return { rows, issues, fatal: `the first line names the ${name === "key" ? "license_key" : name === "expiryRef" ? "expiry_ref" : name} column more than once` };
   }
+  if (col.expiryRef >= 0 && col.expires < 0) return { rows, issues, fatal: "the file has an expiry_ref column but no expires column" };
   for (const { line, cells } of table.slice(1)) {
     const ref = (col.product >= 0 ? cells[col.product] ?? "" : product ?? "").trim();
     const key = (cells[col.key] ?? "").trim();
     const region = col.region >= 0 ? (cells[col.region] ?? "").trim().toUpperCase() : "";
+    const expiresRaw = col.expires >= 0 ? (cells[col.expires] ?? "").trim() : "";
+    const expiry = expiresRaw === "" ? null : parseExpiry(expiresRaw);
+    const expiryRef = col.expiryRef >= 0 ? (cells[col.expiryRef] ?? "").trim() : "";
     // The workbook reader reports an Excel error cell (#DIV/0!, #REF!...) as "#ERROR:<code>": that is never a key.
     if (spreadsheet && key.startsWith("#ERROR:")) issues.push({ line, reason: "the key cell holds a spreadsheet error, not a key" });
     else if (ref === "") issues.push({ line, reason: "the product is missing" });
     else if (checkKeyShape(key)) issues.push({ line, reason: checkKeyShape(key)! });
     else if (region !== "" && !REGIONS.includes(region)) issues.push({ line, reason: `region must be one of ${REGIONS.join(", ")}` });
-    else rows.push({ line, product: ref, key, region: region || null });
+    else if (expiry && "error" in expiry) issues.push({ line, reason: expiry.error });
+    else if (expiryRef !== "" && expiresRaw === "") issues.push({ line, reason: "an expiry reference is given without an expiry" });
+    else if (expiryRef.length > 200) issues.push({ line, reason: "the expiry reference is longer than 200 characters" });
+    else rows.push({ line, product: ref, key, region: region || null, expiresAt: expiry && "at" in expiry ? expiry.at : null, expiryRef: expiryRef || null });
   }
   return finish(rows, issues);
 }
@@ -129,7 +161,7 @@ export function parseImport(text: string, format: "csv" | "txt", product?: strin
     if (key === "") return;
     const bad = checkKeyShape(key);
     if (bad) issues.push({ line: i + 1, reason: bad });
-    else rows.push({ line: i + 1, product, key, region: null });
+    else rows.push({ line: i + 1, product, key, region: null, expiresAt: null, expiryRef: null });
   });
   return finish(rows, issues);
 }

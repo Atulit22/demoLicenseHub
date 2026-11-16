@@ -2,6 +2,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
 import { AvailabilityForm, PriceForm, ProductEditor } from "@/components/admin/ProductForms";
+import { ProductImages } from "@/components/admin/ProductImages";
 import { DuplicateProductButton } from "@/components/admin/ProductCreate";
 import { DemotePanel, OwnStockPanel, PromotePanel } from "@/components/admin/ProductLifecycle";
 import { AUTHORISATION_TEXT, Badge, EmptyState, KV, LinkCell, Mono, Notice, NotStated, PageHead, Panel, Readiness, StatusBadge, Td, TableSkeleton, TableWrap, tableClass, thClass, trClass } from "@/components/admin/ui";
@@ -125,32 +126,8 @@ async function Content({ params }: { params: IdParams }) {
               <AvailabilityForm productId={p.id} current={p.availability} canSetAvailable={canSetAvailable} readOnly={!canWrite} />
             </Panel>
 
-            <Panel title="Media" id="media" description="Image references and the rights record for each. A web address alone never makes an image usable.">
-              {p.images.length === 0 ? (
-                <p className="text-[13px] text-fg-muted">No images are recorded for this product.</p>
-              ) : (
-                <ul className="divide-y divide-line">
-                  {p.images.map((img, i) => (
-                    <li key={`${img.sourceUrl ?? img.localPath ?? "image"}-${i}`} className="flex flex-wrap items-start gap-4 py-3 first:pt-0 last:pb-0">
-                      {img.rights === "authorized" && img.localPath ? (
-                        // eslint-disable-next-line @next/next/no-img-element -- a small admin preview of an already-hosted, rights-cleared file
-                        <img src={img.localPath} alt={img.alt ?? ""} className="h-16 w-24 rounded-store-sm border border-line bg-surface-muted object-contain" />
-                      ) : (
-                        <div className="grid h-16 w-24 place-items-center rounded-store-sm border border-dashed border-line-strong text-[11px] text-fg-muted">Not shown</div>
-                      )}
-                      <div className="min-w-0 flex-1 text-[13px]">
-                        <p className="flex flex-wrap items-center gap-1.5">
-                          <Badge tone={img.rights === "authorized" ? "success" : "warning"}>{img.rights === "authorized" ? "Rights: authorized" : "Rights: unverified"}</Badge>
-                          {img.role && <Badge>{humanize(img.role)}</Badge>}
-                        </p>
-                        <p className="mt-1 text-fg-muted">Rights record: {img.rightsRef ?? "none"}</p>
-                        {img.sourceUrl && <p className="mt-0.5 break-all text-xs text-fg-subtle">Source: {img.sourceUrl}</p>}
-                        {img.rights !== "authorized" && <p className="mt-1 text-xs text-warning">Not displayed anywhere until a rights record exists.</p>}
-                      </div>
-                    </li>
-                  ))}
-                </ul>
-              )}
+            <Panel title="Media" id="media" description="Product images and the rights record for each. An image is shown to customers only once its rights are recorded; a web address alone never makes an image usable.">
+              <ProductImages productId={p.id} images={p.images} canWrite={canWrite} canApprove={can(ctx, "catalogue:approve")} />
             </Panel>
           </div>
 

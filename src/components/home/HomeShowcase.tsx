@@ -60,7 +60,7 @@ export function HomeShowcase({ products, categories }: { products: ProductView[]
         <ul className="mt-8 grid grid-cols-2 gap-x-4 gap-y-10 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5" aria-label={`${activeName} products`}>
           {shown.slice(0, MAX_SHOWN).map((p, i) => (
             <li key={p.slug} className={cx(shown.length > 4 && TILE_VISIBILITY[i])}>
-              <ShowcaseProductCard product={p} />
+              <ShowcaseProductCard product={p} flat={active === FEATURED} />
             </li>
           ))}
         </ul>

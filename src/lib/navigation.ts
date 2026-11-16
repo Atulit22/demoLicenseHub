@@ -9,7 +9,8 @@
 //    only when the record carries them (see lib/format discountPercent / canPurchase).
 
 import { cardFacts, canPurchase, discountPercent } from "./format";
-import { PRIMARY_NAVIGATION, type NavItemRef } from "./navigation.config";
+import type { NavItemRef } from "./navigation.config";
+import { getNavigationConfig } from "./navigationStore";
 import { getProductsBySlugs } from "./catalogue";
 import type { ProductView } from "@/types/catalogue";
 
@@ -73,6 +74,7 @@ function toPromo(p: ProductView): NavPromo {
 }
 
 async function build(): Promise<NavMenu[]> {
+  const PRIMARY_NAVIGATION = await getNavigationConfig();
   // ONE catalogue query for every slug the menus mention (not one per item).
   const slugs = PRIMARY_NAVIGATION.flatMap((n) => [...n.categoryLinks, ...n.sections.flatMap((s) => s.items)].map((i) => i.slug).concat(n.promo?.slug)).filter((s): s is string => Boolean(s));
   const found = await getProductsBySlugs(slugs);

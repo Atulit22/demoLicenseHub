@@ -3,6 +3,9 @@
 Verified on 2026-11-10 against the working tree (including the uncommitted changes). Where this file disagrees with an older document, this file
 and the code win. Older planning documents are kept as history and carry a "superseded" banner.
 
+> **Update 2026-11-11 (pre-deployment verification).** Counts in section 1 were re-run and are superseded by [PRE_DEPLOYMENT_COMPLETION_REPORT.md](PRE_DEPLOYMENT_COMPLETION_REPORT.md). Since then: a secure demo seed/reset ([DEMO.md](DEMO.md)),
+> wire-level SMTP tests, a migration-drift and dependency-audit step in CI (not yet run on GitHub), and [CLIENT-HANDOVER.md](CLIENT-HANDOVER.md) (decisions B1-B11 split into owner decisions and professional advice). `origin/main` equals local `main` at `b3cf536` plus the uncommitted work listed in that report; remote CI has still not been observed.
+
 ## 1. Verified state
 
 | Check | Result | Notes |

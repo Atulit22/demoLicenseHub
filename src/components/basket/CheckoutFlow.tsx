@@ -300,7 +300,7 @@ export function CheckoutFlow() {
         <p className="rounded-store-sm bg-surface-muted px-3 py-2 text-sm text-fg-muted">{LEGAL.withdrawalNotice}</p>
         <label className="flex items-start gap-3 text-sm">
           <input type="checkbox" checked={terms} onChange={(e) => setTerms(e.target.checked)} className="mt-0.5 size-4" />
-          <span>{LEGAL.termsLabel} <Link href="/terms" className="underline" target="_blank">Terms of Sale</Link></span>
+          <span>{LEGAL.termsLabel} <Link href="/terms" className="underline" target="_blank" rel="noopener">Terms of Sale</Link></span>
         </label>
         <label className="flex items-start gap-3 text-sm">
           <input type="checkbox" checked={withdrawal} onChange={(e) => setWithdrawal(e.target.checked)} className="mt-0.5 size-4" />

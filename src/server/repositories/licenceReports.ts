@@ -186,7 +186,7 @@ export async function getLicenceReportForTicket(db: Db, ticketId: string): Promi
   });
   if (!r) return null;
   const inv = r.assignment.inventory;
-  const replacementAvailable = r.status === "open" ? (await db.licenceInventory.count({ where: { variantId: inv.variantId, status: "available" } })) > 0 : false;
+  const replacementAvailable = r.status === "open" ? (await db.licenceInventory.count({ where: { variantId: inv.variantId, status: "available", OR: [{ expiresAt: null }, { expiresAt: { gt: new Date() } }] } })) > 0 : false;
   return {
     id: r.id, status: r.status as LicenceReportView["status"], createdAt: r.createdAt, decisionNote: r.decisionNote, decidedAt: r.decidedAt, decidedByEmail: r.decidedByEmail,
     licence: { id: inv.id, status: inv.status, supplier: inv.supplier?.name ?? null, batch: inv.batch },

@@ -56,7 +56,7 @@ test("poolSettings: unchanged locally, small pool on a serverless host, override
 test("every scheduled function calls a registered job, on the schedule the runbook states", () => {
   const registry = [...readFileSync("src/server/jobs/index.ts", "utf8").matchAll(/^\s{4}name: "([A-Za-z]+)",/gm)].map((m) => m[1]);
   const files = readdirSync("netlify/functions").filter((f) => f.endsWith(".mts"));
-  const expected: Record<string, string> = { sendEmails: "* * * * *", releaseExpiredReservations: "* * * * *", settleStalePayments: "*/5 * * * *", checkIntegrity: "0 * * * *" };
+  const expected: Record<string, string> = { sendEmails: "* * * * *", releaseExpiredReservations: "* * * * *", settleStalePayments: "*/5 * * * *", checkIntegrity: "0 * * * *", alertOperators: "*/15 * * * *" };
   const seen: string[] = [];
   for (const f of files) {
     const text = readFileSync(join("netlify/functions", f), "utf8");

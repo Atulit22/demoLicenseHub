@@ -10,7 +10,7 @@
 //   - no forced mix of upper/lower/digit/symbol
 //   - rejected: control characters, a single repeated character, a short list of the most common long
 //     passwords, and the account's own email or name
-//   Not done yet (listed in docs/AUTHENTICATION.md): a breached-password lookup.
+//   Common-password patterns are refused offline (isCommonPassword). Not done: an online breached-password lookup (needs a third party; B11).
 
 import { fail, ok, parseEmail, type Result } from "../commerce/validation";
 
@@ -28,6 +28,28 @@ const COMMON = new Set([
   "administrator", "welcome12345", "changeme1234", "passwordpassword", "abcdefghijkl", "1q2w3e4r5t6y",
 ]);
 
+// Offline stand-in for a breached-password lookup (decision B11: nothing about a password, not even a hash prefix, leaves the server). It catches
+// the passwords that fill every breach list at this length: a well-known word with digits or symbols appended ("Password123456!"), a long run
+// along the keyboard or alphabet, and a repeated short pattern ("abcabcabcabc").
+const COMMON_BASES = new Set([
+  "password", "passw0rd", "p@ssword", "p@ssw0rd", "qwerty", "qwertyuiop", "letmein", "welcome", "iloveyou", "administrator", "admin", "changeme", "football",
+  "baseball", "monkey", "dragon", "master", "sunshine", "princess", "trustno1", "superman", "batman", "starwars", "whatever", "freedom", "shadow", "michael",
+  "jennifer", "charlie", "abc123", "login", "secret", "default", "access", "hello", "hunter", "computer", "internet", "windows", "licensehub",
+]);
+const RUNS = ["qwertyuiopasdfghjklzxcvbnm", "qwertzuiopasdfghjklyxcvbnm", "azertyuiopqsdfghjklmwxcvbn", "abcdefghijklmnopqrstuvwxyz", "01234567890123456789", "1q2w3e4r5t6y7u8i9o0p"];
+
+function isCommonPassword(lower: string): boolean {
+  if (COMMON.has(lower)) return true;
+  const base = lower.replace(/[\d!@#$%^&*._\-+=? ]+$/u, "");
+  if (base !== lower && COMMON_BASES.has(base)) return true;
+  if (COMMON_BASES.has(lower)) return true;
+  const compact = lower.replace(/\s+/g, "");
+  if (RUNS.some((r) => r.includes(compact) || [...r].reverse().join("").includes(compact))) return true;
+  // a short unit repeated to fill the password ("abcabcabcabc", "1212121212121")
+  for (let n = 3; n <= 4; n++) if (compact.length >= n * 3 && new Set(compact.slice(0, n)).size >= 3 &&compact.split(compact.slice(0, n)).join("") === compact.slice(0, compact.length % n)) return true;
+  return false;
+}
+
 export function validatePassword(password: unknown, context: { email?: string; name?: string | null } = {}): Result<string> {
   if (typeof password !== "string") return fail("password is required");
   const length = [...password].length;
@@ -38,7 +60,7 @@ export function validatePassword(password: unknown, context: { email?: string; n
   if (!errors.length) {
     const lower = password.normalize("NFKC").toLowerCase().trim();
     if (new Set([...lower]).size === 1) errors.push("password is too repetitive");
-    else if (COMMON.has(lower)) errors.push("password is too common");
+    else if (isCommonPassword(lower)) errors.push("password is too common");
     else if (context.email && lower === context.email.toLowerCase()) errors.push("password must not be your email address");
     else if (context.name && context.name.trim().length >= PASSWORD_MIN && lower === context.name.trim().toLowerCase()) errors.push("password must not be your name");
   }

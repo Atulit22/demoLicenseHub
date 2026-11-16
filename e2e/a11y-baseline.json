@@ -1,0 +1,4 @@
+{
+  "note": "Known serious/critical axe violations, recorded for the bug-fixing phase. Format: <path>|<rule id>. Remove an entry when it is fixed; never add one to make CI pass without reporting it.",
+  "known": []
+}
