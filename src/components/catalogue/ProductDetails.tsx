@@ -141,7 +141,7 @@ export function ProductDetails({ product }: { product: ProductDetail }) {
             </p>
             {product.priceCents !== null && <p className="mt-1 text-xs text-fg-subtle">{site.vatNote}</p>}
             {product.priceCents !== null && product.priceBasis === "publisher-reference" && (
-              <p className="mt-1 text-xs text-fg-muted">Publisher reference price, not a LicenseHub offer.</p>
+              <p className="mt-1 text-xs text-fg-muted">Publisher reference price, not a Tresbizz offer.</p>
             )}
             {reference && <p className="mt-3 rounded-store-sm border border-line bg-surface-muted px-3 py-2 text-xs text-fg-muted">{site.referenceNotice}</p>}
 

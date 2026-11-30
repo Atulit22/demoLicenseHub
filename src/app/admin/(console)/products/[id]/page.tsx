@@ -61,7 +61,7 @@ async function Content({ params }: { params: IdParams }) {
         )}
         {p.origin === "commercial" && can(ctx, "supplier:map") && can(ctx, "supplier:write") && (
           <div className="mb-4 grid gap-4 lg:grid-cols-2">
-            <Panel title="Own stock" description="Sell keys that LicenseHub holds itself.">
+            <Panel title="Own stock" description="Sell keys that Tresbizz holds itself.">
               <OwnStockPanel id={p.id} />
             </Panel>
             {can(ctx, "catalogue:approve") && (
@@ -74,7 +74,7 @@ async function Content({ params }: { params: IdParams }) {
         {p.origin === "reference" && (
           <div className="mb-4">
             <Notice tone="info" title="Reference product">
-              This is publisher information, not a commercial offer. It has no LicenseHub price, no stock and no supplier authorisation, and it cannot be ordered. LicenseHub has not confirmed that it may resell it.
+              This is publisher information, not a commercial offer. It has no Tresbizz price, no stock and no supplier authorisation, and it cannot be ordered. Tresbizz has not confirmed that it may resell it.
             </Notice>
           </div>
         )}
@@ -111,7 +111,7 @@ async function Content({ params }: { params: IdParams }) {
             </Panel>
 
             {canPrice && (
-              <Panel title="Pricing" id="pricing" description="Three different things, kept apart: the publisher’s reference price (information), LicenseHub’s selling price (what a customer pays) and the supplier’s cost (what LicenseHub pays; see supplier mappings).">
+              <Panel title="Pricing" id="pricing" description="Three different things, kept apart: the publisher’s reference price (information), Tresbizz’s selling price (what a customer pays) and the supplier’s cost (what Tresbizz pays; see supplier mappings).">
                 <PriceForm
                   productId={p.id}
                   origin={p.origin}

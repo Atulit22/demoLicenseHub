@@ -2,8 +2,8 @@
 //
 // Three different prices exist and are never mixed:
 //   referencePriceCents  the publisher's published price: information, never charged
-//   sellingPriceCents    LicenseHub's price: the only price an order may use (priceBasis "licensehub")
-//   supplier cost        what LicenseHub pays; held per supplier product (not on this record)
+//   sellingPriceCents    Tresbizz's price: the only price an order may use (priceBasis "licensehub")
+//   supplier cost        what Tresbizz pays; held per supplier product (not on this record)
 // Margin is computed from a selling price and a cost when, and only when, both are known.
 
 import type { Currency } from "./money";
@@ -17,11 +17,11 @@ export interface PriceSet {
   currency: Currency;
   referencePriceCents: number | null;
   sellingPriceCents: number | null;
-  /** LicenseHub's own "was" price for a genuine reduction. Null otherwise. */
+  /** Tresbizz's own "was" price for a genuine reduction. Null otherwise. */
   listPriceCents: number | null;
   /** Whose price `sellingPriceCents` is. Null exactly when there is no selling price. */
   priceBasis: PriceBasis | null;
-  /** The amounts include tax as published. LicenseHub's tax rules decide what that means. */
+  /** The amounts include tax as published. Tresbizz's tax rules decide what that means. */
   taxInclusive: boolean;
 }
 
@@ -46,7 +46,7 @@ export interface CommerceVariant {
   availability: Availability;
   /** Units on hand when tracked; null = not tracked. */
   stockQuantity: number | null;
-  /** A supplier agreement that lets LicenseHub resell this item is on file. */
+  /** A supplier agreement that lets Tresbizz resell this item is on file. */
   resaleAuthorised: boolean;
   price: PriceSet | null;
 }

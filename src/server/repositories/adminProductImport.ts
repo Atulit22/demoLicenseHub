@@ -114,7 +114,7 @@ export interface ImportOutcome {
 }
 
 /** The fixed facts of a new product, identical to the admin's "New product" (adminCatalogue.createProduct). */
-const SOURCE_NAME = "LicenseHub administration";
+const SOURCE_NAME = "Tresbizz administration";
 
 export async function commitProductImport(
   client: PrismaClient,

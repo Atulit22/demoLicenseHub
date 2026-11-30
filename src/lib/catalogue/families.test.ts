@@ -192,12 +192,20 @@ function files(dir: string): string[] {
 const code = (f: string) => readFileSync(f, "utf8").replace(/\/\*[\s\S]*?\*\//g, "").replace(/(^|[^:])\/\/.*$/gm, "$1");
 
 test("no customer-facing source mentions the old demo identity", () => {
-  const banned = /tresbizz|demo(soft|forge|shield|cloud|pixel|vault|code|works)|\bdemo\b|demonstration|not for purchase|sample (catalogue|data|product)|placeholder (data|publishers)|illustrative/i;
+  const banned = /demo(soft|forge|shield|cloud|pixel|vault|code|works)|\bdemo\b|demonstration|not for purchase|sample (catalogue|data|product)|placeholder (data|publishers)|illustrative/i;
   const offenders = files(SRC)
     .filter((f) => !/[\\/]HeaderSearch\.tsx$/.test(f)) // "placeholder" there is the HTML input attribute
     // Server-only demo-environment tooling (seed/reset scripts and their safety checks); never imported by UI code.
     .filter((f) => !/[\\/]server[\\/]demo[\\/]/.test(f) && !/[\\/]server[\\/]repositories[\\/]demoData\.ts$/.test(f))
     .flatMap((f) => (banned.test(code(f)) ? [relative(SRC, f).replaceAll("\\", "/")] : []));
+  assert.deepEqual(offenders, []);
+});
+
+test("no customer-facing source shows the old internal project name (the brand is Tresbizz)", () => {
+  // Case-sensitive on purpose: lowercase "licensehub" is a technical identifier (price basis, storage keys) and the LicenseHubMark
+  // component name is an internal code name. Capitalised prose, and the wordmark split across tags ("License<tspan>Hub"), are branding.
+  const old = /LicenseHub(?!Mark)|License\s*<[^>]*>\s*Hub|License Hub/;
+  const offenders = files(SRC).filter((f) => old.test(code(f))).map((f) => relative(SRC, f).replaceAll("\\", "/"));
   assert.deepEqual(offenders, []);
 });
 

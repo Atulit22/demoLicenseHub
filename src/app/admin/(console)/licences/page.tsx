@@ -11,7 +11,7 @@ export const metadata = { title: "Licence inventory" };
 export default function LicencesPage({ searchParams }: { searchParams: SP }) {
   return (
     <>
-      <PageHead title="Licence inventory" description="The keys LicenseHub holds for sale. Keys are encrypted and are never shown or returned by this application. Stock is added by an audited bulk import (or, later, a supplier feed); keys are assigned to orders only by the fulfilment process." />
+      <PageHead title="Licence inventory" description="The keys Tresbizz holds for sale. Keys are encrypted and are never shown or returned by this application. Stock is added by an audited bulk import (or, later, a supplier feed); keys are assigned to orders only by the fulfilment process." />
       <Suspense fallback={<TableSkeleton label="Loading licence inventory" />}>
         <Content searchParams={searchParams} />
       </Suspense>

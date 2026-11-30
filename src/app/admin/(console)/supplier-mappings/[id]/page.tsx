@@ -36,14 +36,14 @@ async function Content({ params }: { params: IdParams }) {
               <MappingForm mode="edit" mappingId={m.id} suppliers={suppliers} readOnly={!canMap} initial={{ supplierId: m.supplier.id, supplierSku: m.supplierSku, supplierName: m.supplierName, variant: m.variant ? { id: m.variant.id, name: m.variant.name } : null, status: m.mappingStatus }} />
             </Panel>
 
-            <Panel title="Supplier cost" flush description="What LicenseHub pays this supplier. Kept apart from every selling price; each entry is added to the history, never overwritten.">
+            <Panel title="Supplier cost" flush description="What Tresbizz pays this supplier. Kept apart from every selling price; each entry is added to the history, never overwritten.">
               {canCost && (
                 <div className="border-b border-line p-4">
                   <CostForm mappingId={m.id} />
                 </div>
               )}
               {m.costHistory.length === 0 ? (
-                <EmptyState title="No cost recorded">Margin cannot be worked out until a cost and a LicenseHub selling price are both known.</EmptyState>
+                <EmptyState title="No cost recorded">Margin cannot be worked out until a cost and a Tresbizz selling price are both known.</EmptyState>
               ) : (
                 <TableWrap label="Cost history">
                   <table className={tableClass}>
@@ -75,7 +75,7 @@ async function Content({ params }: { params: IdParams }) {
               />
               <p className="mt-3 text-xs text-fg-muted">Decided by the domain rule, not by this screen: a mapped commercial product through an active supplier with a confirmed agreement.</p>
             </Panel>
-            <Panel title="Supplier availability" description="As reported by the supplier. Separate from LicenseHub’s own availability.">
+            <Panel title="Supplier availability" description="As reported by the supplier. Separate from Tresbizz’s own availability.">
               {m.availabilityHistory.length === 0 ? (
                 <p className="text-[13px] text-fg-muted">The supplier has not reported availability.</p>
               ) : (

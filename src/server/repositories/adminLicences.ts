@@ -79,7 +79,7 @@ export async function planImport(db: PrismaClient, parsed: { rows: ParsedRow[]; 
     : [];
 
   // Every key must record where it came from: a mapped supply source (an active supplier with a confirmed agreement) for its
-  // product. The internal "LicenseHub own stock" supplier is one such source. A product without one cannot be stocked.
+  // product. The internal "Tresbizz own stock" supplier is one such source. A product without one cannot be stocked.
   const sources = variants.length
     ? await db.supplierProduct.findMany({
         where: { variantId: { in: variants.map((v) => v.id) }, mappingStatus: "mapped", supplier: { active: true, agreementConfirmed: true } },

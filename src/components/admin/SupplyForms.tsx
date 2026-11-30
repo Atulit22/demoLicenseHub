@@ -77,7 +77,7 @@ export function AgreementControl({ supplierId, confirmed, readOnly }: { supplier
   }
   return (
     <form onSubmit={submit} className="space-y-3" noValidate>
-      <Check label="I confirm that a signed agreement allowing LicenseHub to resell this supplier’s products is on file." checked={attest} onChange={(e) => setAttest(e.target.checked)} hint="This is recorded in the audit log under your name. Do not tick it on the supplier’s say-so alone." />
+      <Check label="I confirm that a signed agreement allowing Tresbizz to resell this supplier’s products is on file." checked={attest} onChange={(e) => setAttest(e.target.checked)} hint="This is recorded in the audit log under your name. Do not tick it on the supplier’s say-so alone." />
       <div className="flex flex-wrap items-center gap-3">
         <SubmitButton busy={busy} disabled={!attest}>Confirm agreement</SubmitButton>
         <SaveMessage state={state} />
@@ -117,7 +117,7 @@ function ProductPicker({ selected, onSelect }: { selected: { id: string; name: s
   }
   return (
     <fieldset className="space-y-2">
-      <legend className="text-xs font-medium">LicenseHub product</legend>
+      <legend className="text-xs font-medium">Tresbizz product</legend>
       {selected && (
         <p className="flex flex-wrap items-center gap-2 text-[13px]">
           <span className="rounded-store-sm border border-line bg-surface-muted px-2 py-1">{selected.name}</span>
@@ -209,7 +209,7 @@ export function MappingForm({ mode, mappingId, suppliers, initial, readOnly }: {
   );
 }
 
-/** Appends a supplier cost. Cost is what LicenseHub pays; it is kept apart from every selling price. */
+/** Appends a supplier cost. Cost is what Tresbizz pays; it is kept apart from every selling price. */
 export function CostForm({ mappingId }: { mappingId: string }) {
   const { state, run, busy } = useSaver();
   const [errors, setErrors] = useState<Record<string, string>>({});
@@ -228,7 +228,7 @@ export function CostForm({ mappingId }: { mappingId: string }) {
   }
   return (
     <form onSubmit={submit} className="grid items-end gap-3 sm:grid-cols-[1fr_8rem_auto]" noValidate>
-      <TextInput label="Supplier cost (excl. VAT)" name="cost" inputMode="decimal" error={errors.cost} hint="What LicenseHub pays per licence. A new entry; earlier costs stay in the history." />
+      <TextInput label="Supplier cost (excl. VAT)" name="cost" inputMode="decimal" error={errors.cost} hint="What Tresbizz pays per licence. A new entry; earlier costs stay in the history." />
       <TextInput label="Currency" name="currency" defaultValue="EUR" maxLength={3} error={errors.currency} />
       <div className="flex items-center gap-3">
         <SubmitButton busy={busy}>Record cost</SubmitButton>

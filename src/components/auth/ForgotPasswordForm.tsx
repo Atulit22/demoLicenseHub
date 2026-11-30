@@ -25,7 +25,7 @@ export function ForgotPasswordForm() {
     return (
       <div className="space-y-4">
         <Notice kind="success">If an account exists for that address, we have sent a link to reset the password. It expires in one hour.</Notice>
-        <Link href="/login" className="text-sm text-primary hover:underline">
+        <Link href="/login" className="text-sm text-primary underline underline-offset-2 hover:no-underline">
           Back to sign in
         </Link>
       </div>
@@ -38,7 +38,7 @@ export function ForgotPasswordForm() {
       <Button type="submit" size="lg" disabled={busy} className="w-full">
         {busy ? "Sending…" : "Send reset link"}
       </Button>
-      <Link href="/login" className="block text-sm text-primary hover:underline">
+      <Link href="/login" className="block text-sm text-primary underline underline-offset-2 hover:no-underline">
         Back to sign in
       </Link>
     </form>

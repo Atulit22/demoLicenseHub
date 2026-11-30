@@ -1,4 +1,4 @@
-// Stripe adapter behind PaymentProvider. Hosted Stripe Checkout: card data never touches LicenseHub, 3-D Secure is Stripe's.
+// Stripe adapter behind PaymentProvider. Hosted Stripe Checkout: card data never touches Tresbizz, 3-D Secure is Stripe's.
 // Talks to the Stripe REST API with fetch (no SDK). Active only when PAYMENT_PROVIDER=stripe with PAYMENT_SECRET_KEY (sk_...) and
 // PAYMENT_WEBHOOK_SECRET (whsec_...) set; see docs/PAYMENTS-STRIPE.md for activation.
 //
@@ -137,7 +137,7 @@ export function createStripeProvider(o: StripeOptions): PaymentProvider {
           cancel_url: input.cancelUrl,
           // A small margin over the hold length: Stripe counts its 30-minute minimum from session creation (see CHECKOUT_EXPIRY_MARGIN_S).
           expires_at: Math.floor(now().getTime() / 1000) + minutes * 60 + CHECKOUT_EXPIRY_MARGIN_S,
-          line_items: [{ quantity: 1, price_data: { currency: input.currency.toLowerCase(), unit_amount: input.amountCents, product_data: { name: `LicenseHub order ${input.orderNumber}` } } }],
+          line_items: [{ quantity: 1, price_data: { currency: input.currency.toLowerCase(), unit_amount: input.amountCents, product_data: { name: `Tresbizz order ${input.orderNumber}` } } }],
           // paymentId is the local attempt: it comes back on every checkout.session.* webhook, so a session whose id was never stored can be matched.
           metadata: { orderId: input.orderId, orderNumber: input.orderNumber, ...(input.paymentId ? { paymentId: input.paymentId } : {}) },
           payment_intent_data: { metadata: { orderId: input.orderId, orderNumber: input.orderNumber, ...(input.paymentId ? { paymentId: input.paymentId } : {}) } },
@@ -169,7 +169,7 @@ export function createStripeProvider(o: StripeOptions): PaymentProvider {
       if (!s.payment_intent) throw new StripeApiError(409, "no_payment_intent");
       const asResult = (r: { id: string; status: string }) => ({ providerRefundId: r.id, status: r.status === "succeeded" ? ("succeeded" as const) : ("processing" as const) });
       // A refund this ledger entry already created (an earlier attempt that timed out, possibly beyond Stripe's 24-hour idempotency window)
-      // is found by its LicenseHub id and returned instead of creating a second one.
+      // is found by its Tresbizz id and returned instead of creating a second one.
       const existing = await call<{ data?: { id: string; status: string; metadata?: Record<string, string> }[] }>("GET", `/refunds?payment_intent=${encodeURIComponent(s.payment_intent)}&limit=100`);
       const mine = existing.data?.find((r) => r.metadata?.licensehub_refund_id === input.idempotencyKey && r.status !== "failed" && r.status !== "canceled");
       if (mine) return asResult(mine);
@@ -248,7 +248,7 @@ export function createStripeProvider(o: StripeOptions): PaymentProvider {
       const obj = evt.data?.object ?? {};
       if (typeof evt.id !== "string" || typeof evt.type !== "string") throw new WebhookVerificationError("not a Stripe event");
       const session = obj as unknown as Session;
-      // LicenseHub wrote this metadata when it created the session (authenticated API call); it is read only after the signature verified.
+      // Tresbizz wrote this metadata when it created the session (authenticated API call); it is read only after the signature verified.
       const md = session.metadata;
       const paymentRef = typeof md?.paymentId === "string" && typeof md.orderId === "string" && md.paymentId && md.orderId ? { paymentId: md.paymentId, orderId: md.orderId } : undefined;
       // A notice that a refund or dispute exists. Its body is not used for anything but the object's id.

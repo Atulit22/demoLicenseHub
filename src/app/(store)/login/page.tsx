@@ -8,7 +8,7 @@ export const metadata = { title: "Sign in" };
 export default function LoginPage() {
   return (
     <div className="store-container">
-      <PageHeader title="Sign in">Use your LicenseHub account to manage your details and saved addresses.</PageHeader>
+      <PageHeader title="Sign in">Use your Tresbizz account to manage your details and saved addresses.</PageHeader>
       <AuthLayout aside={<p>Signing in does not open online ordering. You can keep browsing, saving and comparing products whether or not you have an account.</p>}>
         <Suspense fallback={null}>
           <LoginForm />

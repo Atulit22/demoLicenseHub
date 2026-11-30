@@ -97,20 +97,20 @@ export function availabilityFromQuantity(quantity: number): AvailabilityStatus {
 }
 
 /**
- * LicenseHub's own selling price, or null. A publisher reference price is information, never a selling
+ * Tresbizz's own selling price, or null. A publisher reference price is information, never a selling
  * price, so it is ignored here (sorting, "from" prices and the purchase rule all use this).
  */
 export const sellingPrice = (p: Pick<ProductView, "priceCents" | "priceBasis">): number | null => (p.priceBasis === "licensehub" ? p.priceCents : null);
 
 /**
- * The one definition of "a commercial, orderable product": a LicenseHub selling price AND confirmed
+ * The one definition of "a commercial, orderable product": a Tresbizz selling price AND confirmed
  * availability. Everything else is a reference product: listed for information, never purchasable.
  */
 export const isOrderable = (p: Pick<ProductView, "priceCents" | "priceBasis" | "availability">): boolean => sellingPrice(p) !== null && canPurchase(p.availability.status);
 
 /**
  * Availability as the storefront may act on it. A record that claims a purchasable status without a
- * LicenseHub selling price is a reference product: it is shown and treated as "not yet available".
+ * Tresbizz selling price is a reference product: it is shown and treated as "not yet available".
  */
 export const effectiveAvailability = (p: Pick<ProductView, "priceCents" | "priceBasis" | "availability">): AvailabilityStatus =>
   canPurchase(p.availability.status) && !isOrderable(p) ? "unknown" : p.availability.status;

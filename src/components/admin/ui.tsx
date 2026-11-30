@@ -118,7 +118,7 @@ export const READINESS_TEXT: Record<string, string> = {
   reference_only: "Reference only",
   resale_not_authorised: "No resale authorisation",
   no_selling_price: "No selling price",
-  not_a_licensehub_price: "Not a LicenseHub price",
+  not_a_licensehub_price: "Not a Tresbizz price",
   unavailable: "Unavailable",
   out_of_stock: "Out of stock",
 };
@@ -182,7 +182,10 @@ export function Denied({ permission }: { permission?: string }) {
 /** Horizontal scroll on narrow screens; focusable so a keyboard user can scroll it. */
 export function TableWrap({ label, children }: { label: string; children: ReactNode }) {
   return (
-    <div role="region" aria-label={label} tabIndex={0} className="overflow-x-auto focus-visible:outline-offset-[-2px]">
+    // `relative` matters: the visually hidden text in a table (sr-only is position:absolute: the "Actions" column header, a caption) must be
+    // positioned against THIS box. Without a positioned ancestor it escapes the scroll container and stretches the whole page sideways
+    // (/admin/products scrolled 1250px at 390px wide, /admin/inventory 690px).
+    <div role="region" aria-label={label} tabIndex={0} className="relative overflow-x-auto focus-visible:outline-offset-[-2px]">
       {children}
     </div>
   );
@@ -298,8 +301,9 @@ export const opts = (values: readonly string[]) => values.map((v) => ({ value: v
 export function KV({ items, columns = 2 }: { items: { label: string; value: ReactNode; wide?: boolean }[]; columns?: 1 | 2 | 3 }) {
   return (
     <dl className={cx("grid gap-x-8 gap-y-3 text-[13px]", columns === 1 ? "grid-cols-1" : columns === 2 ? "sm:grid-cols-2" : "sm:grid-cols-2 xl:grid-cols-3")}>
-      {items.map((i) => (
-        <div key={i.label} className={i.wide ? "sm:col-span-full" : undefined}>
+      {items.map((i, n) => (
+        // keyed by position as well as label: two items may legitimately share a label, and a duplicate key makes React warn and mis-render
+        <div key={`${n}:${i.label}`} className={i.wide ? "sm:col-span-full" : undefined}>
           <dt className="text-[11px] font-medium uppercase tracking-wide text-fg-muted">{i.label}</dt>
           <dd className="mt-0.5 break-words text-fg">{i.value ?? "—"}</dd>
         </div>

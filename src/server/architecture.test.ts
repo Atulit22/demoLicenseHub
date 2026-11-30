@@ -126,3 +126,26 @@ test("the storefront reads PostgreSQL at runtime: the approved catalogue JSON is
   // 3. next.config.ts no longer reads the catalogue files (slug aliases come from the database)
   assert.equal(/approved|products\.json/.test(text(join(ROOT, "next.config.ts"))), false);
 });
+
+// Regression (Phase A, task 1): /admin/publishers/new and /admin/categories/new crashed ("Functions cannot be passed directly to Client
+// Components") because a Server Component page passed `redirectTo={(id) => ...}` to a client form. React cannot serialise a function across
+// that boundary, and no test visited those pages. A page, layout or template that is a Server Component must never pass an inline function as
+// a prop value; pass data (a string, a number, a plain object) and let the client component build the behaviour.
+test("Server Component pages and layouts pass no inline function as a prop value", () => {
+  const serverFiles = files(join(SRC, "app"), /(page|layout|template|not-found|error|loading)\.tsx$/).filter((f) => !/^["']use client["']/.test(readFileSync(f, "utf8").trimStart()));
+  assert.ok(serverFiles.length > 30, "the scan must actually cover the app's pages");
+  const arrowProp = /=\{\s*(?:async\s*)?(?:\([^)]*\)|[A-Za-z_$][\w$]*)\s*=>/;
+  const offenders = serverFiles.filter((f) => arrowProp.test(code(f))).map(rel);
+  assert.deepEqual(offenders, []);
+  // the detector itself can fail: it recognises the exact shape that crashed
+  assert.ok(arrowProp.test('<NamedForm redirectTo={(id) => `/x/${id}`} />'));
+  assert.ok(arrowProp.test("<Form onDone={async () => {}} />"));
+  assert.equal(arrowProp.test('<NamedForm redirectBase="/admin/publishers" />'), false);
+});
+
+test("NamedForm takes a plain redirectBase string (a function prop cannot cross the server/client boundary)", () => {
+  const form = readFileSync(join(SRC, "components", "admin", "CatalogueForms.tsx"), "utf8");
+  assert.match(form, /redirectBase\?: string/);
+  assert.equal(/redirectTo/.test(form), false);
+  for (const page of ["publishers", "categories"]) assert.match(readFileSync(join(SRC, "app", "admin", "(console)", page, "new", "page.tsx"), "utf8"), new RegExp(`redirectBase="/admin/${page}"`));
+});

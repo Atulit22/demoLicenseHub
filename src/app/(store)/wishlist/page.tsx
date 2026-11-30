@@ -17,7 +17,7 @@ export default function WishlistPage() {
         </ol>
       </nav>
       <PageHeader title="Saved products">
-        Software you have saved to compare or buy later. Saved products are kept in this browser only; there are no customer accounts yet.
+        Software you have saved to compare or buy later. Saved products are kept on this device only. They are not linked to an account, so they will not appear when you sign in on another device.
       </PageHeader>
       <div className="space-y-5 pt-5">
         <WishlistView />

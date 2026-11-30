@@ -142,8 +142,8 @@ export function AdminFrame({ user, groups, environment, commerceEnabled, childre
           <button ref={toggleRef} type="button" onClick={() => setOpen(true)} aria-expanded={open} aria-controls={drawerId} className="grid size-9 place-items-center rounded-store-sm text-fg hover:bg-surface-muted lg:hidden" aria-label="Open menu">
             <Menu className="size-5" aria-hidden />
           </button>
-          <div className="flex min-w-0 items-center gap-2 text-xs">
-            <span className="rounded-store-sm border border-line bg-surface-muted px-1.5 py-0.5 font-mono uppercase text-fg-muted">{environment}</span>
+          <div className="flex min-w-0 items-center gap-1.5 text-xs sm:gap-2">
+            <span className="max-w-[6rem] truncate rounded-store-sm border border-line bg-surface-muted px-1.5 py-0.5 font-mono uppercase text-fg-muted sm:max-w-none" title={environment}>{environment}</span>
             <span
               className={cx("rounded-store-sm border px-1.5 py-0.5 font-medium", commerceEnabled ? "border-warning/40 bg-warning-soft text-warning" : "border-line bg-surface-muted text-fg-muted")}
               title={commerceEnabled ? "Customers can place orders." : "Ordering is switched off: no customer can place an order."}
@@ -151,18 +151,20 @@ export function AdminFrame({ user, groups, environment, commerceEnabled, childre
               Commerce {commerceEnabled ? "ON" : "OFF"}
             </span>
           </div>
-          <div className="ml-auto flex min-w-0 items-center gap-3">
+          {/* Below the sm breakpoint the two actions are icon-only (their names stay available to assistive technology and as tooltips),
+              so the bar fits a 360 to 390px phone beside the environment and Commerce badges without clipping or wrapping. */}
+          <div className="ml-auto flex shrink-0 items-center gap-2 sm:gap-3">
             <div className="hidden min-w-0 text-right leading-tight sm:block">
               <p className="truncate text-[13px] font-medium text-fg">{user.name}</p>
               <p className="truncate text-[11px] text-fg-muted">{user.role === "super_admin" ? "Super administrator" : "Administrator"}</p>
             </div>
-            <Link href="/admin/account" prefetch={false} className="inline-flex h-8 items-center gap-1.5 rounded-store-sm border border-line-strong bg-surface px-2.5 text-xs font-medium text-fg hover:bg-surface-muted">
+            <Link href="/admin/account" prefetch={false} title="My account" className="inline-flex h-8 w-8 items-center justify-center gap-1.5 rounded-store-sm border border-line-strong bg-surface text-xs font-medium text-fg hover:bg-surface-muted sm:w-auto sm:px-2.5">
               <UserRound className="size-3.5" aria-hidden />
-              My account
+              <span className="sr-only sm:not-sr-only">My account</span>
             </Link>
-            <button type="button" onClick={signOut} disabled={signingOut} className="inline-flex h-8 items-center gap-1.5 rounded-store-sm border border-line-strong bg-surface px-2.5 text-xs font-medium text-fg hover:bg-surface-muted disabled:opacity-60">
+            <button type="button" onClick={signOut} disabled={signingOut} title="Sign out" className="inline-flex h-8 w-8 items-center justify-center gap-1.5 rounded-store-sm border border-line-strong bg-surface text-xs font-medium text-fg hover:bg-surface-muted disabled:opacity-60 sm:w-auto sm:px-2.5">
               <LogOut className="size-3.5" aria-hidden />
-              {signingOut ? "Signing out…" : "Sign out"}
+              <span className="sr-only sm:not-sr-only">{signingOut ? "Signing out…" : "Sign out"}</span>
             </button>
           </div>
         </header>

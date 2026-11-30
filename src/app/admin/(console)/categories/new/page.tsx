@@ -19,7 +19,7 @@ export default function NewCategoryPage() {
 async function Content() {
   return guard("catalogue:write", () => (
     <Panel>
-      <NamedForm kind="category" mode="create" endpoint="/api/admin/categories" redirectTo={(id) => `/admin/categories/${id}`} />
+      <NamedForm kind="category" mode="create" endpoint="/api/admin/categories" redirectBase="/admin/categories" />
     </Panel>
   ));
 }

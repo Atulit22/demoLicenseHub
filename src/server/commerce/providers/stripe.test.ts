@@ -1,5 +1,5 @@
 // The Stripe adapter against a stubbed Stripe API (no network, no real keys). What is proven here: signatures are verified over the raw
-// body with a replay window, events map to LicenseHub's vocabulary, irrelevant events are ignored, and every write is idempotent.
+// body with a replay window, events map to Tresbizz's vocabulary, irrelevant events are ignored, and every write is idempotent.
 // A real Stripe test-mode run is still required before go-live (docs/PAYMENTS-STRIPE.md).
 
 import assert from "node:assert/strict";
@@ -65,7 +65,7 @@ test("expireCheckout: closes an open session; a session no longer open is 'not_o
   await assert.rejects(provider(down).expireCheckout!("cs_x"), (e: unknown) => e instanceof PaymentProviderError && e.outcome === "unknown");
 });
 
-test("webhook events map to LicenseHub events; unrelated events are ignored, not errors", () => {
+test("webhook events map to Tresbizz events; unrelated events are ignored, not errors", () => {
   const p = provider(stubFetch({}).f);
   const ev = (type: string, object: unknown) => {
     const rawBody = JSON.stringify({ id: `evt_${type}`, type, data: { object } });
@@ -80,7 +80,7 @@ test("webhook events map to LicenseHub events; unrelated events are ignored, not
   assert.deepEqual(ev("refund.updated", refund), { id: "evt_refund.updated", type: "refund.succeeded", providerPaymentId: "cs_1", providerRefundId: "re_1", amountCents: 5_000, currency: "EUR" });
   assert.equal(ev("refund.failed", { ...refund, status: "failed", failure_reason: "expired_or_canceled_card" }).type, "refund.failed");
   assert.throws(() => ev("refund.updated", { ...refund, status: "pending" }), IgnoredWebhookEvent);
-  // A refund made outside LicenseHub is no longer dropped: it becomes a NOTICE (the object id only) that the repository reads back from Stripe.
+  // A refund made outside Tresbizz is no longer dropped: it becomes a NOTICE (the object id only) that the repository reads back from Stripe.
   assert.deepEqual(ev("refund.created", { ...refund, metadata: {} }), { id: "evt_refund.created", type: "refund.activity", objectId: "re_1", livemode: null, providerEventType: "refund.created" });
   assert.throws(() => ev("customer.created", {}), IgnoredWebhookEvent);
 });
@@ -167,7 +167,7 @@ function routed(handler: (url: string) => { status?: number; body?: unknown } | 
   return { f, calls };
 }
 
-test("dispute events and refunds without LicenseHub metadata become notices that carry only the object id", () => {
+test("dispute events and refunds without Tresbizz metadata become notices that carry only the object id", () => {
   const p = provider(stubFetch({}).f);
   const ev = (type: string, object: unknown, extra: Record<string, unknown> = {}) => {
     const rawBody = JSON.stringify({ id: `evt_${type}`, type, data: { object }, ...extra });
@@ -179,7 +179,7 @@ test("dispute events and refunds without LicenseHub metadata become notices that
   assert.throws(() => ev("charge.dispute.created", { id: "du_1" }, { account: "acct_other" }), IgnoredWebhookEvent, "an event from a connected account is not ours");
   assert.throws(() => ev("charge.dispute.created", { id: "../../x" }), IgnoredWebhookEvent);
   assert.throws(() => ev("charge.dispute.created", {}), IgnoredWebhookEvent);
-  // A refund that DOES carry LicenseHub's metadata still takes the ledger path.
+  // A refund that DOES carry Tresbizz's metadata still takes the ledger path.
   assert.equal((ev("refund.updated", { id: "re_9", amount: 1, currency: "eur", status: "succeeded", metadata: { checkout_session: "cs_1" } }) as ProviderEvent).type, "refund.succeeded");
   // and a pending, failed or cancelled refund without it is a notice too (its state is read back, never taken from the body)
   for (const status of ["pending", "failed", "canceled", "requires_action"]) assert.equal(ev("refund.created", { id: "re_9", status, metadata: null }).type, "refund.activity");

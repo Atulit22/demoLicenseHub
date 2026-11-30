@@ -5,7 +5,7 @@ export const metadata = { title: "Accept your administrator invitation" };
 
 export default function AdminAcceptInvitePage() {
   return (
-    <AuthShell title="Accept your invitation" intro="You have been invited to administer LicenseHub. Choose a password to create your account. The role you receive was set by the person who invited you.">
+    <AuthShell title="Accept your invitation" intro="You have been invited to administer Tresbizz. Choose a password to create your account. The role you receive was set by the person who invited you.">
       <AdminAcceptInviteForm />
     </AuthShell>
   );

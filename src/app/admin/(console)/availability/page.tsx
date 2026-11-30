@@ -8,7 +8,7 @@ export const metadata = { title: "Availability" };
 export default function AvailabilityPage({ searchParams }: { searchParams: SP }) {
   return (
     <>
-      <PageHead title="Availability" description="LicenseHub’s own availability for each product. What a supplier reports is separate (see supplier mappings) and never changes this on its own." />
+      <PageHead title="Availability" description="Tresbizz’s own availability for each product. What a supplier reports is separate (see supplier mappings) and never changes this on its own." />
       <Suspense fallback={<TableSkeleton label="Loading availability" />}>
         <Content searchParams={searchParams} />
       </Suspense>

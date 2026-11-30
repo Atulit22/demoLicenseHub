@@ -1,8 +1,8 @@
-// Refunds and disputes at the payment provider that LicenseHub did not make: detection, an operator record, and a refund hold.
+// Refunds and disputes at the payment provider that Tresbizz did not make: detection, an operator record, and a refund hold.
 //
 // WHAT THIS DOES NOT DO (a separate, owner-approved policy is needed first): it never revokes or restocks a licence, never changes an
 // order or payment status, never writes a refund-ledger row for money it did not move, and never tells a customer anything. A case is
-// information plus one control: while it is open and holds the payment, LicenseHub refuses to create or send refunds for that payment.
+// information plus one control: while it is open and holds the payment, Tresbizz refuses to create or send refunds for that payment.
 //
 //   notice     a VERIFIED provider event (signature checked by the adapter) says a refund / dispute exists. The event body is only used for the
 //              object's id: the object is read back from the provider's own API (resolveActivity), so what is recorded is the provider's
@@ -12,7 +12,7 @@
 //              the refund/dispute currency agrees. Metadata is never a pointer. Nothing found = not ours (a shared Stripe account); anything
 //              inconsistent or ambiguous = recorded as UNRESOLVED with no payment attached and no hold (we will not guess).
 //   classify   a refund the ledger already holds (provider refund id, or its own id with the same amount) is known and silent. Otherwise
-//              it is "external_refund", or "unresolved_refund" when a LicenseHub refund of that payment is in flight without a provider id
+//              it is "external_refund", or "unresolved_refund" when a Tresbizz refund of that payment is in flight without a provider id
 //              (it could be ours). A failed/cancelled refund nobody has recorded is ignored (no money moved).
 //   record     ONE ProviderCase per provider object, updated in place. A later event updates status/deadline/amount but never closes a case.
 //              Only an administrator resolves it (and thereby releases the hold). If a case was resolved and the provider status then
@@ -71,14 +71,14 @@ async function matchPayment(db: Db, provider: string, a: Found): Promise<Match> 
   for (const p of payments) {
     const c = a.checkouts.find((x) => x.providerPaymentId === p.providerPaymentId)!;
     if (c.paymentIntentId === null || c.paymentIntentId !== a.paymentIntentId) problems.push("the checkout does not name this payment intent");
-    else if (c.amountCents !== p.amountCents || c.currency !== p.currency) problems.push("the checkout's amount or currency differs from the LicenseHub payment");
+    else if (c.amountCents !== p.amountCents || c.currency !== p.currency) problems.push("the checkout's amount or currency differs from the Tresbizz payment");
     else if (a.currency !== p.currency) problems.push("the refund/dispute currency differs from the payment's");
     else if (a.kind === "refund" && a.amountCents > p.amountCents) problems.push("the refund is larger than the payment");
     else verified.push(p);
   }
   if (verified.length === 1 && problems.length === 0) return { kind: "payment", payment: verified[0] };
-  if (verified.length + problems.length > 1 && verified.length > 0) return { kind: "unresolved", reason: "more than one LicenseHub payment is linked to this provider payment", candidatePaymentIds: payments.map((p) => p.id) };
-  return { kind: "unresolved", reason: problems[0] ?? "no LicenseHub payment could be verified", candidatePaymentIds: payments.map((p) => p.id) };
+  if (verified.length + problems.length > 1 && verified.length > 0) return { kind: "unresolved", reason: "more than one Tresbizz payment is linked to this provider payment", candidatePaymentIds: payments.map((p) => p.id) };
+  return { kind: "unresolved", reason: problems[0] ?? "no Tresbizz payment could be verified", candidatePaymentIds: payments.map((p) => p.id) };
 }
 
 // ---------- processing a notice ----------
@@ -112,7 +112,7 @@ export async function processProviderActivity(client: PrismaClient, provider: Pa
     await raiseException(client, {
       type: "provider_activity_lookup_failed",
       severity: "warning",
-      summary: `The payment provider reported a ${kind} (${event.objectId.slice(0, 40)}) but LicenseHub could not read it back from the provider (${reason}). The provider will retry the notice (live mode: for up to three days). If this stays open, look at this payment's refunds and disputes in the provider's Dashboard by hand, and check that the API key may read refunds, disputes, charges and checkout sessions (docs/PAYMENTS-STRIPE.md).`,
+      summary: `The payment provider reported a ${kind} (${event.objectId.slice(0, 40)}) but Tresbizz could not read it back from the provider (${reason}). The provider will retry the notice (live mode: for up to three days). If this stays open, look at this payment's refunds and disputes in the provider's Dashboard by hand, and check that the API key may read refunds, disputes, charges and checkout sessions (docs/PAYMENTS-STRIPE.md).`,
       detail: { provider: provider.key.slice(0, 40), kind, objectId: event.objectId.slice(0, 60), eventId: event.id.slice(0, 80), reason },
       dedupeKey: `provider_activity_lookup:${digest(`${provider.key}:${event.id}`)}`,
     }).catch(() => undefined);
@@ -124,7 +124,7 @@ export async function processProviderActivity(client: PrismaClient, provider: Pa
       await raiseException(client, {
         type: "provider_mode_mismatch",
         severity: "warning",
-        summary: "A verified provider notice came from the other mode (live vs test) than the API key LicenseHub uses. Nothing was recorded. The webhook endpoint and the API key must belong to the same mode (docs/PAYMENTS-STRIPE.md).",
+        summary: "A verified provider notice came from the other mode (live vs test) than the API key Tresbizz uses. Nothing was recorded. The webhook endpoint and the API key must belong to the same mode (docs/PAYMENTS-STRIPE.md).",
         detail: { provider: provider.key.slice(0, 40), kind },
         dedupeKey: `provider_mode_mismatch:${provider.key.slice(0, 40)}`,
       }).catch(() => undefined);
@@ -135,7 +135,7 @@ export async function processProviderActivity(client: PrismaClient, provider: Pa
   }
 
   if (resolved.kind === "refund") {
-    // A refund LicenseHub already has in its ledger is normal activity, not an alert. The marker in the provider's metadata only helps to RECOGNISE
+    // A refund Tresbizz already has in its ledger is normal activity, not an alert. The marker in the provider's metadata only helps to RECOGNISE
     // a ledger row (same id, same amount and currency); it is never what ties an event to a payment.
     const known = await client.refund.findFirst({
       where: { OR: [{ providerRefundId: resolved.objectId }, ...(resolved.licensehubRefundId ? [{ id: resolved.licensehubRefundId, amountCents: resolved.amountCents, currency: resolved.currency }] : [])] },
@@ -171,7 +171,7 @@ async function persist(client: PrismaClient, provider: string, event: ProviderAc
     if (!existing && a.kind === "refund" && (a.status === "failed" || a.status === "canceled")) return { outcome: "ignored", reason: "no_money_moved" };
     if (existing && existing.observedAt.getTime() > now.getTime()) return { outcome: "stale", caseId: existing.id }; // an older read never overwrites a newer one
 
-    // What LicenseHub's own ledger says for this payment right now: the operator's starting point for a manual reconciliation. Facts only.
+    // What Tresbizz's own ledger says for this payment right now: the operator's starting point for a manual reconciliation. Facts only.
     const ledger = payment ? await tx.refund.findMany({ where: { paymentId: payment.id }, select: { status: true, amountCents: true, providerRefundId: true } }) : [];
     const inFlight = payment && a.kind === "refund" ? ledger.some((r) => r.providerRefundId === null && (r.status === "requested" || r.status === "processing")) || (await tx.refund.count({ where: { paymentId: payment.id, providerRefundId: null, status: "failed", providerStatus: "unknown" } })) > 0 : false;
     const classification = a.kind === "dispute" ? (payment ? "dispute" : "unresolved_dispute") : payment && !inFlight ? "external_refund" : "unresolved_refund";
@@ -261,16 +261,16 @@ async function persist(client: PrismaClient, provider: string, event: ProviderAc
 function summaryOf(classification: string, a: Found, orderNumber: string | null, holds: boolean): string {
   const where = orderNumber ? ` on order ${orderNumber}` : "";
   const hold = holds ? " Refunds on this payment are on HOLD until an administrator releases it (Admin > Exceptions > Provider cases)." : " No payment could be proven, so no refund hold was placed: check the payment at the provider.";
-  const safe = "LicenseHub changed no order, licence or refund record.";
+  const safe = "Tresbizz changed no order, licence or refund record.";
   switch (classification) {
     case "external_refund":
-      return `Stripe reports a refund made outside LicenseHub (${a.objectId}, ${a.status}, ${money(a.amountCents, a.currency)})${where}. It is NOT in LicenseHub's refund ledger. ${safe}${hold} Compare this payment's refunds at Stripe with the order's refund ledger before releasing.`;
+      return `Stripe reports a refund made outside Tresbizz (${a.objectId}, ${a.status}, ${money(a.amountCents, a.currency)})${where}. It is NOT in Tresbizz's refund ledger. ${safe}${hold} Compare this payment's refunds at Stripe with the order's refund ledger before releasing.`;
     case "unresolved_refund":
-      return `Stripe reports a refund (${a.objectId}, ${a.status}, ${money(a.amountCents, a.currency)})${where} that LicenseHub cannot classify: it may be one LicenseHub has in flight, or one made outside it. ${safe}${hold}`;
+      return `Stripe reports a refund (${a.objectId}, ${a.status}, ${money(a.amountCents, a.currency)})${where} that Tresbizz cannot classify: it may be one Tresbizz has in flight, or one made outside it. ${safe}${hold}`;
     case "dispute":
-      return `Stripe reports a dispute (${a.objectId}, status ${a.status}, ${money(a.amountCents, a.currency)})${where}${a.dueBy ? `; evidence is due ${a.dueBy.toISOString().slice(0, 10)}` : ""}. Stripe withdraws the amount while it is open, and LicenseHub does not respond to disputes. ${safe}${hold}`;
+      return `Stripe reports a dispute (${a.objectId}, status ${a.status}, ${money(a.amountCents, a.currency)})${where}${a.dueBy ? `; evidence is due ${a.dueBy.toISOString().slice(0, 10)}` : ""}. Stripe withdraws the amount while it is open, and Tresbizz does not respond to disputes. ${safe}${hold}`;
     default:
-      return `Stripe reports a dispute (${a.objectId}, status ${a.status}, ${money(a.amountCents, a.currency)}) that could not be tied to one LicenseHub payment${a.dueBy ? `; evidence is due ${a.dueBy.toISOString().slice(0, 10)}` : ""}. ${safe}${hold}`;
+      return `Stripe reports a dispute (${a.objectId}, status ${a.status}, ${money(a.amountCents, a.currency)}) that could not be tied to one Tresbizz payment${a.dueBy ? `; evidence is due ${a.dueBy.toISOString().slice(0, 10)}` : ""}. ${safe}${hold}`;
   }
 }
 

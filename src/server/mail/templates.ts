@@ -54,16 +54,16 @@ export interface ProviderCaseAlert {
 }
 
 /**
- * To the operators (never a customer): the payment provider reports a refund or dispute LicenseHub did not make and cannot reconcile.
+ * To the operators (never a customer): the payment provider reports a refund or dispute Tresbizz did not make and cannot reconcile.
  * Nothing in it is a customer's name, email or address. It does not say anything was fixed: it says what needs a person.
  */
 export const providerCaseAlertEmail = (a: ProviderCaseAlert, siteUrl: string | null): RenderedEmail => {
-  const what = a.kind === "dispute" ? "dispute" : a.classification === "unresolved_refund" ? "refund (cannot yet be told apart from one LicenseHub made)" : "refund made outside LicenseHub";
+  const what = a.kind === "dispute" ? "dispute" : a.classification === "unresolved_refund" ? "refund (cannot yet be told apart from one Tresbizz made)" : "refund made outside Tresbizz";
   const lead = a.change === "reopened" ? "A case you had resolved has changed at the provider: " : a.change === "update" ? "Update: " : "";
   return render(`${lead}Payment provider ${a.kind} needs review${a.orderNumber ? ` (order ${a.orderNumber})` : ""}`, [
-    `${lead}Stripe reports a ${what}: ${a.providerObjectId}, status "${a.providerStatus}", ${money(a.amountCents, a.currency)}${a.orderNumber ? `, for order ${a.orderNumber}` : ", which could not be tied to one LicenseHub payment"}.`,
-    ...(a.dueBy ? [`Evidence is due at the provider by ${a.dueBy.toISOString().slice(0, 10)} (UTC). LicenseHub does not respond to disputes.`] : []),
-    a.holdsPayment ? "LicenseHub will not create or send any refund for this payment until an administrator releases the hold. No licence, order or refund record has been changed." : "No licence, order or refund record has been changed, and no refund hold was placed because the payment could not be proven.",
+    `${lead}Stripe reports a ${what}: ${a.providerObjectId}, status "${a.providerStatus}", ${money(a.amountCents, a.currency)}${a.orderNumber ? `, for order ${a.orderNumber}` : ", which could not be tied to one Tresbizz payment"}.`,
+    ...(a.dueBy ? [`Evidence is due at the provider by ${a.dueBy.toISOString().slice(0, 10)} (UTC). Tresbizz does not respond to disputes.`] : []),
+    a.holdsPayment ? "Tresbizz will not create or send any refund for this payment until an administrator releases the hold. No licence, order or refund record has been changed." : "No licence, order or refund record has been changed, and no refund hold was placed because the payment could not be proven.",
     `Review it at ${accountUrl(siteUrl, "/admin/exceptions")}. This message only says the case exists; it is not a sign that anyone has acted.`,
   ]);
 };

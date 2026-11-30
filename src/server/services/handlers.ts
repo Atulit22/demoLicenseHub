@@ -631,7 +631,7 @@ export function buildHandlers(deps: Partial<ApiDeps> = {}) {
         const rawBody = body.text;
         const event = provider.verifyWebhook({ rawBody, headers: Object.fromEntries(request.headers) });
         if (isActivityEvent(event)) {
-          // A refund or dispute LicenseHub did not make. It is acknowledged (2xx) only once it is durably recorded or proven not to be ours; if the
+          // A refund or dispute Tresbizz did not make. It is acknowledged (2xx) only once it is durably recorded or proven not to be ours; if the
           // provider cannot be read, or the write fails, the answer is a retryable 503 and the provider sends the notice again.
           try {
             const out = await processProviderActivity(await d.db(), provider, event, d.now(), { alertEmails: config.opsAlertEmails, siteUrl: config.siteUrl });

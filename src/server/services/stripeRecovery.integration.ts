@@ -1,4 +1,4 @@
-// Recovery when Stripe created a Checkout Session but LicenseHub did not store its id (a crash or database error between the two steps, or an
+// Recovery when Stripe created a Checkout Session but Tresbizz did not store its id (a crash or database error between the two steps, or an
 // ambiguous provider timeout). Stripe is stubbed at fetch (no network, no keys); webhooks are signed as Stripe signs them. Runs on an
 // isolated PostgreSQL created by src/server/testing/testdb.ts. A stub is NOT a real Stripe test-mode run.
 
@@ -105,7 +105,7 @@ test("REPRODUCTION: a payment whose session id was never stored is paid at Strip
   assert.equal(pay.status, 201);
   const p = await t.db.payment.findFirstOrThrow();
   const cs = p.providerPaymentId!;
-  // The crash window: Stripe has the session, LicenseHub has no reference to it.
+  // The crash window: Stripe has the session, Tresbizz has no reference to it.
   await t.sql(`UPDATE "Payment" SET "providerPaymentId" = NULL WHERE id = $1`, [p.id]);
 
   const res = await webhook(completed("evt_r1", session(cs, { orderId: order.id, paymentId: p.id })));
@@ -404,7 +404,7 @@ test("late capture, UNKNOWN outcome (timeout): flagged as possibly refunded, blo
   assert.match(fail.summary, /do NOT refund again by hand/);
   assert.match(fail.summary, /24-hour idempotency window/);
   assert.doesNotMatch(fail.summary, NO_CLAIM);
-  assert.equal((await t.db.payment.findUniqueOrThrow({ where: { id: p.id } })).status, "paid", "LicenseHub does not claim it was returned");
+  assert.equal((await t.db.payment.findUniqueOrThrow({ where: { id: p.id } })).status, "paid", "Tresbizz does not claim it was returned");
 
   // Retried with the SAME refund id (the provider-side idempotency key), as the admin retry does.
   refundMode = "succeeded";

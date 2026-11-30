@@ -5,6 +5,8 @@ import { ChevronRight } from "lucide-react";
 import { BackToCatalogue } from "@/components/catalogue/BackToCatalogue";
 import { ProductDetails } from "@/components/catalogue/ProductDetails";
 import { resolveProductSlug } from "@/lib/catalogue";
+import { jsonLdString, productJsonLd } from "@/lib/seo";
+import { loadConfig } from "@/server/commerce/config";
 
 type Props = { params: Promise<{ slug: string }> };
 
@@ -14,7 +16,16 @@ type Props = { params: Promise<{ slug: string }> };
 export async function generateMetadata({ params }: Props) {
   const resolved = await resolveProductSlug((await params).slug);
   const product = resolved?.product;
-  return product ? { title: product.name, description: product.description?.slice(0, 200) } : {};
+  if (!product) return {};
+  const description = product.description?.slice(0, 200);
+  // One canonical URL per product, so filtered and sorted listings and old slugs do not count as duplicates; and share-card tags (audit U21, U22).
+  const canonical = `/products/${resolved.redirectTo ?? product.slug}`;
+  return {
+    title: product.name,
+    description,
+    alternates: { canonical },
+    openGraph: { type: "website", title: product.name, description, url: canonical, siteName: "Tresbizz", ...(product.image ? { images: [{ url: product.image.src, alt: product.image.alt }] } : {}) },
+  };
 }
 
 // Reading params inside <Suspense> keeps navigation instant under Cache Components. (Reading it
@@ -34,9 +45,12 @@ async function Product({ params }: Props) {
   // An old slug (after a rename) lands on the current URL.
   if (resolved.redirectTo) permanentRedirect(`/products/${resolved.redirectTo}`);
   const { product } = resolved;
+  const jsonLd = productJsonLd(product, loadConfig(process.env).siteUrl);
 
   return (
     <div className="store-container pb-16 pt-6">
+      {/* Structured data (audit U23): serialised with "<" escaped, and an Offer only for a Tresbizz-priced, in-stock product (lib/seo.ts). */}
+      <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: jsonLdString(jsonLd) }} />
       <div className="mb-6 flex flex-col gap-3 sm:flex-row sm:items-center sm:gap-6">
       <BackToCatalogue />
       <nav aria-label="Breadcrumb" className="text-sm text-fg-muted sm:border-l sm:border-line sm:pl-6">

@@ -5,7 +5,7 @@ import { Pagination } from "@/components/catalogue/Pagination";
 import { ProductGrid } from "@/components/catalogue/ProductGrid";
 import { ButtonLink } from "@/components/ui/Button";
 import { PageHeader } from "@/components/layout/PageHeader";
-import { getCategoryDetail, getCategoryOptions, getFilterFacets, getPublisherOptions, getTotalCount, parseQuery, queryProducts } from "@/lib/catalogue";
+import { getCategoryDetail, getCategoryOptions, getFilterFacets, getPublisherOptions, parseQuery, queryProducts } from "@/lib/catalogue";
 import { site } from "@/lib/site";
 
 export const metadata = { title: "Products" };
@@ -34,8 +34,7 @@ async function Catalogue({ searchParams }: { searchParams: SearchParams }) {
   // `query` is what was actually applied: unknown filters dropped, page clamped into range.
   const { items: results, query, page, pageSize, pageCount } = result;
   // Facets follow the applied category, so filters offer only values that exist in it.
-  const [total, categories, allPublishers, facets, category] = await Promise.all([
-    getTotalCount(),
+  const [categories, allPublishers, facets, category] = await Promise.all([
     getCategoryOptions(),
     getPublisherOptions(),
     getFilterFacets({ category: query.category }),
@@ -43,7 +42,7 @@ async function Catalogue({ searchParams }: { searchParams: SearchParams }) {
   ]);
   const publishers = query.category ? facets.publishers : allPublishers;
   const first = (page - 1) * pageSize + 1;
-  const range = pageCount > 1 ? `${first}–${first + results.length - 1} of ${result.total}` : `${result.total} of ${total}`;
+  const range = pageCount > 1 ? `${first}–${first + results.length - 1} of ${result.total}` : `${result.total}`; // "6 of 49" read as 49 matches; the count of what matches is all that is stated (audit U10)
   const categoryName = categories.find((c) => c.slug === query.category)?.name;
   const publisherName = publishers.find((p) => p.slug === query.publisher)?.name;
   const subcategoryName = facets.subcategories.find((s) => s.slug === query.subcategory)?.name;
@@ -57,6 +56,7 @@ async function Catalogue({ searchParams }: { searchParams: SearchParams }) {
       </p>
       {results.length > 0 ? (
         <>
+          <h2 className="sr-only">Results</h2>
           <ProductGrid products={results} />
           <Pagination query={query} page={page} pageCount={pageCount} />
         </>

@@ -144,7 +144,7 @@ export function ProductImportForm({ canPrice }: { canPrice: boolean }) {
     const url = URL.createObjectURL(new Blob([templateCsv()], { type: "text/csv;charset=utf-8" }));
     const a = document.createElement("a");
     a.href = url;
-    a.download = "licensehub-product-import-template.csv";
+    a.download = "tresbizz-product-import-template.csv";
     a.click();
     URL.revokeObjectURL(url);
   }

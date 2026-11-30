@@ -45,7 +45,7 @@ export function checkRefundAmount(amountCents: unknown, refundable: number): Ref
 export type RevealedKeyPolicy = "deny" | "allow";
 export const parseRevealedKeyPolicy = (raw: string | undefined): RevealedKeyPolicy => (raw === "allow" ? "allow" : "deny");
 
-/** Start of the reason on a refund LicenseHub requests by itself for money that arrived after its order had failed or been cancelled. */
+/** Start of the reason on a refund Tresbizz requests by itself for money that arrived after its order had failed or been cancelled. */
 export const LATE_CAPTURE_REFUND_REASON = "late capture";
 
 /**
@@ -59,7 +59,7 @@ export type LateCaptureRefundProblem = "unknown_outcome" | "rejected" | "failed_
 
 /**
  * The text an operator reads in Admin > Exceptions (which shows only the summary). It never says the customer was refunded, and for an
- * unknown outcome it tells them to look at the provider BEFORE any retry or manual refund. The retry it recommends is LicenseHub's own: it
+ * unknown outcome it tells them to look at the provider BEFORE any retry or manual refund. The retry it recommends is Tresbizz's own: it
  * reuses the refund's id, and the Stripe adapter first looks for a refund Stripe already holds for that id (carried in its metadata, among
  * the latest 100 refunds of the payment), so it cannot pay twice even after Stripe's idempotency keys (kept at least 24 hours) are gone.
  * A refund made by hand at the provider is detected (a provider case: an alert and a refund hold, repositories/providerCases.ts) but NOT booked in

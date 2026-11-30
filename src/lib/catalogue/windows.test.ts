@@ -106,7 +106,7 @@ test("reference products carry no price, stock or discount and cannot be purchas
   assert.deepEqual(await repo.getDeals(10), []);
 });
 
-test("a record claiming stock without a LicenseHub price is still treated as a reference product", () => {
+test("a record claiming stock without a Tresbizz price is still treated as a reference product", () => {
   const claim = { priceCents: null, priceBasis: null, availability: { status: "in-stock" as const, quantity: null, text: null, delivery: null } };
   assert.equal(isOrderable(claim), false);
   assert.equal(effectiveAvailability(claim), "unknown");
@@ -133,7 +133,7 @@ test("a publisher reference price is not a selling price when sorting", async ()
   const mixed = windows.slice(0, 6).map((p, i): Product => (i === 0 ? { ...p, priceCents: 100, priceBasis: "publisher-reference" } : i === 1 ? { ...p, priceCents: 9000, priceBasis: "licensehub", availability: { status: "in-stock", quantity: null, text: null, delivery: null } } : p));
   const small = createInMemoryRepository({ ...data, products: mixed });
   const items = (await small.queryProducts(q({ sort: "price-asc" }))).items;
-  assert.equal(items[0].id, mixed[1].id); // the LicenseHub price outranks the cheaper publisher reference price
+  assert.equal(items[0].id, mixed[1].id); // the Tresbizz price outranks the cheaper publisher reference price
 });
 
 test("search finds Windows products by name, edition, family, subcategory, platform, architecture and in any word order", async () => {

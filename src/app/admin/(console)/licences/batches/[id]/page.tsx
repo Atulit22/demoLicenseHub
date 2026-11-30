@@ -41,7 +41,7 @@ async function Content({ params }: { params: IdParams }) {
                 { label: "Purchase reference", value: b.purchaseReference ?? <NotStated /> },
                 { label: "Source file", value: b.sourceName ?? <NotStated /> },
                 { label: "Rows in the file", value: b.rowsTotal ?? <NotStated /> },
-                { label: "Imported", value: b.keyCount },
+                { label: "Keys imported", value: b.keyCount },
                 { label: "Duplicate", value: b.rowsDuplicate ?? <NotStated /> },
                 { label: "Invalid", value: b.rowsInvalid ?? <NotStated /> },
                 { label: "Cost per key", value: b.acquisitionCostCents !== null && b.currency ? formatMoney(b.acquisitionCostCents, b.currency) : <NotStated /> },

@@ -1,5 +1,5 @@
 /**
- * The LicenseHub logo as an SVG group, for printing onto artwork (the product boxes). It is the same mark as the
+ * The Tresbizz logo as an SVG group, for printing onto artwork (the product boxes). It is the same mark as the
  * site header (SiteHeader.tsx): a rounded #3d5184 square holding the Lucide "key-round" glyph, the brand spectrum
  * along its foot, and the wordmark underneath. Being SVG content it lives inside whatever surface it is drawn on,
  * so on a 3D box it follows the box face's perspective. `x` is the right edge and `y` the top, in the parent's units.
@@ -29,7 +29,7 @@ export function LicenseHubMark({ x, y, size = 16, id, wordmark = true }: { x: nu
       <rect x={left + k} y={y + size - 1.4 * k} width={size - 2 * k} height={1.4 * k} fill={`url(#${spectrum})`} />
       {wordmark && (
         <text x={x} y={y + size + 8 * k} textAnchor="end" fontSize={6.5 * k} fontWeight="700" fill="#fff" fontFamily="var(--font-plex-sans), sans-serif">
-          License<tspan fill="#ffc266">Hub</tspan>
+          Tres<tspan fill="#ffc266">bizz</tspan>
         </text>
       )}
     </g>

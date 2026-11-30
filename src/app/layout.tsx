@@ -17,12 +17,14 @@ const plexSerif = IBM_Plex_Serif({
   subsets: ["latin", "latin-ext"],
   weight: ["400", "500", "600"],
   display: "swap",
+  preload: false, // not needed for first paint: only the Sans files are preloaded (audit U18)
 });
 const plexMono = IBM_Plex_Mono({
   variable: "--font-plex-mono",
   subsets: ["latin"],
   weight: ["400", "500"],
   display: "swap",
+  preload: false,
 });
 
 const siteUrl = process.env.NEXT_PUBLIC_SITE_URL?.trim();
@@ -37,7 +39,7 @@ export const metadata: Metadata = {
 // administration application has its own shell in admin/(console)/layout.tsx, so neither inherits the other's chrome.
 export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
-    <html lang="en" className={`${plexSans.variable} ${plexMono.variable} ${plexSerif.variable} h-full antialiased`}>
+    <html lang="en-GB" className={`${plexSans.variable} ${plexMono.variable} ${plexSerif.variable} h-full antialiased`}>
       <body className="flex min-h-full flex-col bg-bg font-sans text-fg">{children}</body>
     </html>
   );

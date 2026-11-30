@@ -57,7 +57,7 @@
     "availability": {
       "status": "unknown",
       "quantity": null,
-      "text": "Publisher reference listing. Supply and pricing from LicenseHub have not been confirmed.",
+      "text": "Publisher reference listing. Supply and pricing from Tresbizz have not been confirmed.",
       "delivery": null
     },
     "images": [],
@@ -100,7 +100,7 @@
         "url": null,
         "verified": false,
         "checkedAt": null,
-        "note": "None. No LicenseHub price, stock, supplier, SKU or delivery terms exist for this record."
+        "note": "None. No Tresbizz price, stock, supplier, SKU or delivery terms exist for this record."
       },
       "images": {
         "source": null,
@@ -169,7 +169,7 @@
     "availability": {
       "status": "unknown",
       "quantity": null,
-      "text": "Publisher reference listing. Supply and pricing from LicenseHub have not been confirmed.",
+      "text": "Publisher reference listing. Supply and pricing from Tresbizz have not been confirmed.",
       "delivery": null
     },
     "images": [],
@@ -214,7 +214,7 @@
         "url": null,
         "verified": false,
         "checkedAt": null,
-        "note": "None. No LicenseHub price, stock, supplier, SKU or delivery terms exist for this record."
+        "note": "None. No Tresbizz price, stock, supplier, SKU or delivery terms exist for this record."
       },
       "images": {
         "source": null,
@@ -243,7 +243,7 @@
     "edition": "Pro",
     "kind": "licence",
     "shortDescription": "Windows 11 Pro licence listed as a multidevice licence.",
-    "description": "The multidevice variant of Windows 11 Pro. The number of devices it covers is not stated in the reference listing and has not been confirmed. Licence terms, eligibility and delivery have not been confirmed for LicenseHub.",
+    "description": "The multidevice variant of Windows 11 Pro. The number of devices it covers is not stated in the reference listing and has not been confirmed. Licence terms, eligibility and delivery have not been confirmed for Tresbizz.",
     "features": [
       "Windows 11 Pro edition",
       "Listed as a multidevice licence"
@@ -280,7 +280,7 @@
     "availability": {
       "status": "unknown",
       "quantity": null,
-      "text": "Publisher reference listing. Supply and pricing from LicenseHub have not been confirmed.",
+      "text": "Publisher reference listing. Supply and pricing from Tresbizz have not been confirmed.",
       "delivery": null
     },
     "images": [],
@@ -321,7 +321,7 @@
         "url": null,
         "verified": false,
         "checkedAt": null,
-        "note": "None. No LicenseHub price, stock, supplier, SKU or delivery terms exist for this record."
+        "note": "None. No Tresbizz price, stock, supplier, SKU or delivery terms exist for this record."
       },
       "images": {
         "source": null,
@@ -350,7 +350,7 @@
     "edition": "Pro",
     "kind": "upgrade",
     "shortDescription": "Licence that upgrades an existing Windows 11 installation to the Pro edition.",
-    "description": "An upgrade licence for a PC that already runs a lower edition of Windows 11, moving it to Windows 11 Pro. It is not a full operating-system licence. Licence terms, eligibility and delivery have not been confirmed for LicenseHub.",
+    "description": "An upgrade licence for a PC that already runs a lower edition of Windows 11, moving it to Windows 11 Pro. It is not a full operating-system licence. Licence terms, eligibility and delivery have not been confirmed for Tresbizz.",
     "features": [
       "Moves an existing Windows 11 installation to Pro",
       "Gains the Pro management and security features"
@@ -387,7 +387,7 @@
     "availability": {
       "status": "unknown",
       "quantity": null,
-      "text": "Publisher reference listing. Supply and pricing from LicenseHub have not been confirmed.",
+      "text": "Publisher reference listing. Supply and pricing from Tresbizz have not been confirmed.",
       "delivery": null
     },
     "images": [],
@@ -428,7 +428,7 @@
         "url": null,
         "verified": false,
         "checkedAt": null,
-        "note": "None. No LicenseHub price, stock, supplier, SKU or delivery terms exist for this record."
+        "note": "None. No Tresbizz price, stock, supplier, SKU or delivery terms exist for this record."
       },
       "images": {
         "source": null,
@@ -457,7 +457,7 @@
     "edition": "Enterprise",
     "kind": "licence",
     "shortDescription": "Windows 11 for organisations that need advanced security and device management.",
-    "description": "Windows 11 Enterprise is the edition for organisations, with the Pro features plus additional security, management and virtualisation capabilities. Enterprise licensing is normally governed by Microsoft volume-licensing terms. Licence terms, eligibility and delivery have not been confirmed for LicenseHub.",
+    "description": "Windows 11 Enterprise is the edition for organisations, with the Pro features plus additional security, management and virtualisation capabilities. Enterprise licensing is normally governed by Microsoft volume-licensing terms. Licence terms, eligibility and delivery have not been confirmed for Tresbizz.",
     "features": [
       "Everything in Windows 11 Pro",
       "Additional security and management capabilities",
@@ -495,7 +495,7 @@
     "availability": {
       "status": "unknown",
       "quantity": null,
-      "text": "Publisher reference listing. Supply and pricing from LicenseHub have not been confirmed.",
+      "text": "Publisher reference listing. Supply and pricing from Tresbizz have not been confirmed.",
       "delivery": null
     },
     "images": [],
@@ -536,7 +536,7 @@
         "url": null,
         "verified": false,
         "checkedAt": null,
-        "note": "None. No LicenseHub price, stock, supplier, SKU or delivery terms exist for this record."
+        "note": "None. No Tresbizz price, stock, supplier, SKU or delivery terms exist for this record."
       },
       "images": {
         "source": null,
@@ -565,7 +565,7 @@
     "edition": "Pro",
     "kind": "bundle",
     "shortDescription": "Bundle of a Windows 11 Pro licence and an Office 2021 Professional Plus licence.",
-    "description": "A bundle pairing Windows 11 Pro with Office 2021 Professional Plus. Bundles combine software from more than one publisher; the publisher shown is the publisher of the Windows component. Licence terms, eligibility and delivery have not been confirmed for LicenseHub.",
+    "description": "A bundle pairing Windows 11 Pro with Office 2021 Professional Plus. Bundles combine software from more than one publisher; the publisher shown is the publisher of the Windows component. Licence terms, eligibility and delivery have not been confirmed for Tresbizz.",
     "features": [
       "Operating system and office suite in one listing"
     ],
@@ -604,7 +604,7 @@
     "availability": {
       "status": "unknown",
       "quantity": null,
-      "text": "Publisher reference listing. Supply and pricing from LicenseHub have not been confirmed.",
+      "text": "Publisher reference listing. Supply and pricing from Tresbizz have not been confirmed.",
       "delivery": null
     },
     "images": [],
@@ -645,7 +645,7 @@
         "url": null,
         "verified": false,
         "checkedAt": null,
-        "note": "None. No LicenseHub price, stock, supplier, SKU or delivery terms exist for this record."
+        "note": "None. No Tresbizz price, stock, supplier, SKU or delivery terms exist for this record."
       },
       "images": {
         "source": null,
@@ -674,7 +674,7 @@
     "edition": "Pro",
     "kind": "bundle",
     "shortDescription": "Bundle of a Windows 11 Pro licence and Avast Premium Security.",
-    "description": "A bundle pairing Windows 11 Pro with the Avast Premium Security antivirus product. The security product's term and device count are not stated in the reference listing. Bundles combine software from more than one publisher; the publisher shown is the publisher of the Windows component. Licence terms, eligibility and delivery have not been confirmed for LicenseHub.",
+    "description": "A bundle pairing Windows 11 Pro with the Avast Premium Security antivirus product. The security product's term and device count are not stated in the reference listing. Bundles combine software from more than one publisher; the publisher shown is the publisher of the Windows component. Licence terms, eligibility and delivery have not been confirmed for Tresbizz.",
     "features": [
       "Operating system and security software in one listing"
     ],
@@ -713,7 +713,7 @@
     "availability": {
       "status": "unknown",
       "quantity": null,
-      "text": "Publisher reference listing. Supply and pricing from LicenseHub have not been confirmed.",
+      "text": "Publisher reference listing. Supply and pricing from Tresbizz have not been confirmed.",
       "delivery": null
     },
     "images": [],
@@ -754,7 +754,7 @@
         "url": null,
         "verified": false,
         "checkedAt": null,
-        "note": "None. No LicenseHub price, stock, supplier, SKU or delivery terms exist for this record."
+        "note": "None. No Tresbizz price, stock, supplier, SKU or delivery terms exist for this record."
       },
       "images": {
         "source": null,
@@ -783,7 +783,7 @@
     "edition": "Pro",
     "kind": "licence",
     "shortDescription": "Windows 10 for professional and small-business PCs; 32-bit and 64-bit media.",
-    "description": "Windows 10 Pro adds business features such as BitLocker, domain join, Group Policy and Remote Desktop host to Windows 10 Home. The listing covers both 32-bit and 64-bit versions. Microsoft's support for Windows 10 ended on 14 October 2025; check Microsoft's lifecycle page for the current position. Licence terms, eligibility and delivery have not been confirmed for LicenseHub.",
+    "description": "Windows 10 Pro adds business features such as BitLocker, domain join, Group Policy and Remote Desktop host to Windows 10 Home. The listing covers both 32-bit and 64-bit versions. Microsoft's support for Windows 10 ended on 14 October 2025; check Microsoft's lifecycle page for the current position. Licence terms, eligibility and delivery have not been confirmed for Tresbizz.",
     "features": [
       "BitLocker drive encryption",
       "Domain join and Group Policy",
@@ -818,7 +818,7 @@
     "availability": {
       "status": "unknown",
       "quantity": null,
-      "text": "Publisher reference listing. Supply and pricing from LicenseHub have not been confirmed.",
+      "text": "Publisher reference listing. Supply and pricing from Tresbizz have not been confirmed.",
       "delivery": null
     },
     "images": [],
@@ -862,7 +862,7 @@
         "url": null,
         "verified": false,
         "checkedAt": null,
-        "note": "None. No LicenseHub price, stock, supplier, SKU or delivery terms exist for this record."
+        "note": "None. No Tresbizz price, stock, supplier, SKU or delivery terms exist for this record."
       },
       "images": {
         "source": null,
@@ -891,7 +891,7 @@
     "edition": "Home",
     "kind": "licence",
     "shortDescription": "Windows 10 for home PCs, 64-bit, delivered electronically.",
-    "description": "Windows 10 Home is the consumer edition of Windows 10. This listing is the 64-bit electronic-software-delivery (ESD) licence. Microsoft's support for Windows 10 ended on 14 October 2025; check Microsoft's lifecycle page for the current position. Licence terms, eligibility and delivery have not been confirmed for LicenseHub.",
+    "description": "Windows 10 Home is the consumer edition of Windows 10. This listing is the 64-bit electronic-software-delivery (ESD) licence. Microsoft's support for Windows 10 ended on 14 October 2025; check Microsoft's lifecycle page for the current position. Licence terms, eligibility and delivery have not been confirmed for Tresbizz.",
     "features": [
       "Start menu and Microsoft Edge",
       "Windows Hello on supported hardware",
@@ -925,7 +925,7 @@
     "availability": {
       "status": "unknown",
       "quantity": null,
-      "text": "Publisher reference listing. Supply and pricing from LicenseHub have not been confirmed.",
+      "text": "Publisher reference listing. Supply and pricing from Tresbizz have not been confirmed.",
       "delivery": null
     },
     "images": [],
@@ -971,7 +971,7 @@
         "url": null,
         "verified": false,
         "checkedAt": null,
-        "note": "None. No LicenseHub price, stock, supplier, SKU or delivery terms exist for this record."
+        "note": "None. No Tresbizz price, stock, supplier, SKU or delivery terms exist for this record."
       },
       "images": {
         "source": null,
@@ -1000,7 +1000,7 @@
     "edition": "Pro",
     "kind": "upgrade",
     "shortDescription": "Licence that upgrades an existing Windows 10 installation to the Pro edition.",
-    "description": "An upgrade licence for a PC that already runs a lower edition of Windows 10, moving it to Windows 10 Pro. It is not a full operating-system licence. Microsoft's support for Windows 10 ended on 14 October 2025; check Microsoft's lifecycle page for the current position. Licence terms, eligibility and delivery have not been confirmed for LicenseHub.",
+    "description": "An upgrade licence for a PC that already runs a lower edition of Windows 10, moving it to Windows 10 Pro. It is not a full operating-system licence. Microsoft's support for Windows 10 ended on 14 October 2025; check Microsoft's lifecycle page for the current position. Licence terms, eligibility and delivery have not been confirmed for Tresbizz.",
     "features": [
       "Moves an existing Windows 10 installation to Pro"
     ],
@@ -1032,7 +1032,7 @@
     "availability": {
       "status": "unknown",
       "quantity": null,
-      "text": "Publisher reference listing. Supply and pricing from LicenseHub have not been confirmed.",
+      "text": "Publisher reference listing. Supply and pricing from Tresbizz have not been confirmed.",
       "delivery": null
     },
     "images": [],
@@ -1073,7 +1073,7 @@
         "url": null,
         "verified": false,
         "checkedAt": null,
-        "note": "None. No LicenseHub price, stock, supplier, SKU or delivery terms exist for this record."
+        "note": "None. No Tresbizz price, stock, supplier, SKU or delivery terms exist for this record."
       },
       "images": {
         "source": null,
@@ -1102,7 +1102,7 @@
     "edition": "Pro",
     "kind": "bundle",
     "shortDescription": "Bundle of a Windows 10 Pro licence and an Office 2019 Professional Plus licence.",
-    "description": "A bundle pairing Windows 10 Pro with Office 2019 Professional Plus. Bundles combine software from more than one publisher; the publisher shown is the publisher of the Windows component. Licence terms, eligibility and delivery have not been confirmed for LicenseHub.",
+    "description": "A bundle pairing Windows 10 Pro with Office 2019 Professional Plus. Bundles combine software from more than one publisher; the publisher shown is the publisher of the Windows component. Licence terms, eligibility and delivery have not been confirmed for Tresbizz.",
     "features": [
       "Operating system and office suite in one listing"
     ],
@@ -1137,7 +1137,7 @@
     "availability": {
       "status": "unknown",
       "quantity": null,
-      "text": "Publisher reference listing. Supply and pricing from LicenseHub have not been confirmed.",
+      "text": "Publisher reference listing. Supply and pricing from Tresbizz have not been confirmed.",
       "delivery": null
     },
     "images": [],
@@ -1178,7 +1178,7 @@
         "url": null,
         "verified": false,
         "checkedAt": null,
-        "note": "None. No LicenseHub price, stock, supplier, SKU or delivery terms exist for this record."
+        "note": "None. No Tresbizz price, stock, supplier, SKU or delivery terms exist for this record."
       },
       "images": {
         "source": null,
@@ -1207,7 +1207,7 @@
     "edition": "Home",
     "kind": "bundle",
     "shortDescription": "Bundle of a Windows 10 Home licence and McAfee Total Protection for 1 device for 1 year.",
-    "description": "A bundle pairing Windows 10 Home with McAfee Total Protection for one device and one year. The one-device, one-year term applies to the security product. Bundles combine software from more than one publisher; the publisher shown is the publisher of the Windows component. Licence terms, eligibility and delivery have not been confirmed for LicenseHub.",
+    "description": "A bundle pairing Windows 10 Home with McAfee Total Protection for one device and one year. The one-device, one-year term applies to the security product. Bundles combine software from more than one publisher; the publisher shown is the publisher of the Windows component. Licence terms, eligibility and delivery have not been confirmed for Tresbizz.",
     "features": [
       "Operating system and security software in one listing"
     ],
@@ -1242,7 +1242,7 @@
     "availability": {
       "status": "unknown",
       "quantity": null,
-      "text": "Publisher reference listing. Supply and pricing from LicenseHub have not been confirmed.",
+      "text": "Publisher reference listing. Supply and pricing from Tresbizz have not been confirmed.",
       "delivery": null
     },
     "images": [],
@@ -1283,7 +1283,7 @@
         "url": null,
         "verified": false,
         "checkedAt": null,
-        "note": "None. No LicenseHub price, stock, supplier, SKU or delivery terms exist for this record."
+        "note": "None. No Tresbizz price, stock, supplier, SKU or delivery terms exist for this record."
       },
       "images": {
         "source": null,
@@ -1312,7 +1312,7 @@
     "edition": "Home",
     "kind": "bundle",
     "shortDescription": "Bundle of Office 2016 Professional, Windows 10 Home and McAfee Total Protection.",
-    "description": "A three-part bundle: Office 2016 Professional, Windows 10 Home and McAfee Total Protection. The security product's term and device count are not stated in the reference listing. Bundles combine software from more than one publisher; the publisher shown is the publisher of the Windows component. Licence terms, eligibility and delivery have not been confirmed for LicenseHub.",
+    "description": "A three-part bundle: Office 2016 Professional, Windows 10 Home and McAfee Total Protection. The security product's term and device count are not stated in the reference listing. Bundles combine software from more than one publisher; the publisher shown is the publisher of the Windows component. Licence terms, eligibility and delivery have not been confirmed for Tresbizz.",
     "features": [
       "Office suite, operating system and security software in one listing"
     ],
@@ -1348,7 +1348,7 @@
     "availability": {
       "status": "unknown",
       "quantity": null,
-      "text": "Publisher reference listing. Supply and pricing from LicenseHub have not been confirmed.",
+      "text": "Publisher reference listing. Supply and pricing from Tresbizz have not been confirmed.",
       "delivery": null
     },
     "images": [],
@@ -1389,7 +1389,7 @@
         "url": null,
         "verified": false,
         "checkedAt": null,
-        "note": "None. No LicenseHub price, stock, supplier, SKU or delivery terms exist for this record."
+        "note": "None. No Tresbizz price, stock, supplier, SKU or delivery terms exist for this record."
       },
       "images": {
         "source": null,
@@ -1418,7 +1418,7 @@
     "edition": "IoT Enterprise",
     "kind": "licence",
     "shortDescription": "Windows 10 edition for embedded and fixed-function devices.",
-    "description": "Windows 10 IoT Enterprise is the Windows 10 edition built for embedded, fixed-function and specialised devices rather than general-purpose PCs. Its support and servicing terms differ from Windows 10 Home and Pro; consult Microsoft's lifecycle page. Licence terms, eligibility and delivery have not been confirmed for LicenseHub.",
+    "description": "Windows 10 IoT Enterprise is the Windows 10 edition built for embedded, fixed-function and specialised devices rather than general-purpose PCs. Its support and servicing terms differ from Windows 10 Home and Pro; consult Microsoft's lifecycle page. Licence terms, eligibility and delivery have not been confirmed for Tresbizz.",
     "features": [
       "Aimed at embedded and fixed-function devices",
       "Based on Windows 10 Enterprise"
@@ -1445,7 +1445,7 @@
     "availability": {
       "status": "unknown",
       "quantity": null,
-      "text": "Publisher reference listing. Supply and pricing from LicenseHub have not been confirmed.",
+      "text": "Publisher reference listing. Supply and pricing from Tresbizz have not been confirmed.",
       "delivery": null
     },
     "images": [],
@@ -1479,7 +1479,7 @@
         "url": null,
         "verified": false,
         "checkedAt": null,
-        "note": "None. No LicenseHub price, stock, supplier, SKU or delivery terms exist for this record."
+        "note": "None. No Tresbizz price, stock, supplier, SKU or delivery terms exist for this record."
       },
       "images": {
         "source": null,
@@ -1508,7 +1508,7 @@
     "edition": "Pro",
     "kind": "licence",
     "shortDescription": "Windows 8.1 for professional use; 32-bit and 64-bit media.",
-    "description": "Windows 8.1 Pro adds BitLocker, domain join and Remote Desktop host to Windows 8.1. The listing covers both 32-bit and 64-bit versions. Microsoft ended support for Windows 8.1 on 10 January 2023. Licence terms, eligibility and delivery have not been confirmed for LicenseHub.",
+    "description": "Windows 8.1 Pro adds BitLocker, domain join and Remote Desktop host to Windows 8.1. The listing covers both 32-bit and 64-bit versions. Microsoft ended support for Windows 8.1 on 10 January 2023. Licence terms, eligibility and delivery have not been confirmed for Tresbizz.",
     "features": [
       "BitLocker drive encryption",
       "Domain join",
@@ -1537,7 +1537,7 @@
     "availability": {
       "status": "unknown",
       "quantity": null,
-      "text": "Publisher reference listing. Supply and pricing from LicenseHub have not been confirmed.",
+      "text": "Publisher reference listing. Supply and pricing from Tresbizz have not been confirmed.",
       "delivery": null
     },
     "images": [],
@@ -1571,7 +1571,7 @@
         "url": null,
         "verified": false,
         "checkedAt": null,
-        "note": "None. No LicenseHub price, stock, supplier, SKU or delivery terms exist for this record."
+        "note": "None. No Tresbizz price, stock, supplier, SKU or delivery terms exist for this record."
       },
       "images": {
         "source": null,
@@ -1600,7 +1600,7 @@
     "edition": "Pro",
     "kind": "licence",
     "shortDescription": "Windows 7 Professional; 32-bit and 64-bit media.",
-    "description": "Windows 7 Professional adds domain join, Remote Desktop host and backup features to Windows 7 Home Premium. The listing covers both 32-bit and 64-bit versions. Microsoft ended support for Windows 7 on 14 January 2020. Licence terms, eligibility and delivery have not been confirmed for LicenseHub.",
+    "description": "Windows 7 Professional adds domain join, Remote Desktop host and backup features to Windows 7 Home Premium. The listing covers both 32-bit and 64-bit versions. Microsoft ended support for Windows 7 on 14 January 2020. Licence terms, eligibility and delivery have not been confirmed for Tresbizz.",
     "features": [
       "Domain join",
       "Remote Desktop host",
@@ -1632,7 +1632,7 @@
     "availability": {
       "status": "unknown",
       "quantity": null,
-      "text": "Publisher reference listing. Supply and pricing from LicenseHub have not been confirmed.",
+      "text": "Publisher reference listing. Supply and pricing from Tresbizz have not been confirmed.",
       "delivery": null
     },
     "images": [],
@@ -1674,7 +1674,7 @@
         "url": null,
         "verified": false,
         "checkedAt": null,
-        "note": "None. No LicenseHub price, stock, supplier, SKU or delivery terms exist for this record."
+        "note": "None. No Tresbizz price, stock, supplier, SKU or delivery terms exist for this record."
       },
       "images": {
         "source": null,
@@ -1703,7 +1703,7 @@
     "edition": "Home Premium",
     "kind": "licence",
     "shortDescription": "Windows 7 Home Premium; 32-bit and 64-bit media.",
-    "description": "Windows 7 Home Premium is the mainstream consumer edition of Windows 7, with Aero, media features and home networking. The listing covers both 32-bit and 64-bit versions. Microsoft ended support for Windows 7 on 14 January 2020. Licence terms, eligibility and delivery have not been confirmed for LicenseHub.",
+    "description": "Windows 7 Home Premium is the mainstream consumer edition of Windows 7, with Aero, media features and home networking. The listing covers both 32-bit and 64-bit versions. Microsoft ended support for Windows 7 on 14 January 2020. Licence terms, eligibility and delivery have not been confirmed for Tresbizz.",
     "features": [
       "Aero desktop experience",
       "Windows Media Center",
@@ -1735,7 +1735,7 @@
     "availability": {
       "status": "unknown",
       "quantity": null,
-      "text": "Publisher reference listing. Supply and pricing from LicenseHub have not been confirmed.",
+      "text": "Publisher reference listing. Supply and pricing from Tresbizz have not been confirmed.",
       "delivery": null
     },
     "images": [],
@@ -1776,7 +1776,7 @@
         "url": null,
         "verified": false,
         "checkedAt": null,
-        "note": "None. No LicenseHub price, stock, supplier, SKU or delivery terms exist for this record."
+        "note": "None. No Tresbizz price, stock, supplier, SKU or delivery terms exist for this record."
       },
       "images": {
         "source": null,
@@ -1805,7 +1805,7 @@
     "edition": "Ultimate",
     "kind": "licence",
     "shortDescription": "Windows 7 Ultimate; 32-bit and 64-bit media.",
-    "description": "Windows 7 Ultimate is the most complete edition of Windows 7, combining the Professional features with BitLocker and language packs. The listing covers both 32-bit and 64-bit versions. Microsoft ended support for Windows 7 on 14 January 2020. Licence terms, eligibility and delivery have not been confirmed for LicenseHub.",
+    "description": "Windows 7 Ultimate is the most complete edition of Windows 7, combining the Professional features with BitLocker and language packs. The listing covers both 32-bit and 64-bit versions. Microsoft ended support for Windows 7 on 14 January 2020. Licence terms, eligibility and delivery have not been confirmed for Tresbizz.",
     "features": [
       "Everything in Windows 7 Professional",
       "BitLocker drive encryption",
@@ -1837,7 +1837,7 @@
     "availability": {
       "status": "unknown",
       "quantity": null,
-      "text": "Publisher reference listing. Supply and pricing from LicenseHub have not been confirmed.",
+      "text": "Publisher reference listing. Supply and pricing from Tresbizz have not been confirmed.",
       "delivery": null
     },
     "images": [],
@@ -1878,7 +1878,7 @@
         "url": null,
         "verified": false,
         "checkedAt": null,
-        "note": "None. No LicenseHub price, stock, supplier, SKU or delivery terms exist for this record."
+        "note": "None. No Tresbizz price, stock, supplier, SKU or delivery terms exist for this record."
       },
       "images": {
         "source": null,
@@ -1936,7 +1936,7 @@
     "availability": {
       "status": "unknown",
       "quantity": null,
-      "text": "Publisher reference listing. Supply and pricing from LicenseHub have not been confirmed.",
+      "text": "Publisher reference listing. Supply and pricing from Tresbizz have not been confirmed.",
       "delivery": null
     },
     "images": [],
@@ -1967,7 +1967,7 @@
         "url": null,
         "verified": false,
         "checkedAt": null,
-        "note": "None. No LicenseHub price, stock, supplier, SKU or delivery terms exist for this record."
+        "note": "None. No Tresbizz price, stock, supplier, SKU or delivery terms exist for this record."
       },
       "images": {
         "source": null,
@@ -2028,7 +2028,7 @@
     "availability": {
       "status": "unknown",
       "quantity": null,
-      "text": "Publisher reference listing. Supply and pricing from LicenseHub have not been confirmed.",
+      "text": "Publisher reference listing. Supply and pricing from Tresbizz have not been confirmed.",
       "delivery": null
     },
     "images": [],
@@ -2062,7 +2062,7 @@
         "url": null,
         "verified": false,
         "checkedAt": null,
-        "note": "None. No LicenseHub price, stock, supplier, SKU or delivery terms exist for this record."
+        "note": "None. No Tresbizz price, stock, supplier, SKU or delivery terms exist for this record."
       },
       "images": {
         "source": null,
@@ -2123,7 +2123,7 @@
     "availability": {
       "status": "unknown",
       "quantity": null,
-      "text": "Publisher reference listing. Supply and pricing from LicenseHub have not been confirmed.",
+      "text": "Publisher reference listing. Supply and pricing from Tresbizz have not been confirmed.",
       "delivery": null
     },
     "images": [],
@@ -2157,7 +2157,7 @@
         "url": null,
         "verified": false,
         "checkedAt": null,
-        "note": "None. No LicenseHub price, stock, supplier, SKU or delivery terms exist for this record."
+        "note": "None. No Tresbizz price, stock, supplier, SKU or delivery terms exist for this record."
       },
       "images": {
         "source": null,
@@ -2219,7 +2219,7 @@
     "availability": {
       "status": "unknown",
       "quantity": null,
-      "text": "Publisher reference listing. Supply and pricing from LicenseHub have not been confirmed.",
+      "text": "Publisher reference listing. Supply and pricing from Tresbizz have not been confirmed.",
       "delivery": null
     },
     "images": [],
@@ -2254,7 +2254,7 @@
         "url": null,
         "verified": false,
         "checkedAt": null,
-        "note": "None. No LicenseHub price, stock, supplier, SKU or delivery terms exist for this record."
+        "note": "None. No Tresbizz price, stock, supplier, SKU or delivery terms exist for this record."
       },
       "images": {
         "source": null,
@@ -2316,7 +2316,7 @@
     "availability": {
       "status": "unknown",
       "quantity": null,
-      "text": "Publisher reference listing. Supply and pricing from LicenseHub have not been confirmed.",
+      "text": "Publisher reference listing. Supply and pricing from Tresbizz have not been confirmed.",
       "delivery": null
     },
     "images": [],
@@ -2349,7 +2349,7 @@
         "url": null,
         "verified": false,
         "checkedAt": null,
-        "note": "None. No LicenseHub price, stock, supplier, SKU or delivery terms exist for this record."
+        "note": "None. No Tresbizz price, stock, supplier, SKU or delivery terms exist for this record."
       },
       "images": {
         "source": null,
@@ -2411,7 +2411,7 @@
     "availability": {
       "status": "unknown",
       "quantity": null,
-      "text": "Publisher reference listing. Supply and pricing from LicenseHub have not been confirmed.",
+      "text": "Publisher reference listing. Supply and pricing from Tresbizz have not been confirmed.",
       "delivery": null
     },
     "images": [],
@@ -2444,7 +2444,7 @@
         "url": null,
         "verified": false,
         "checkedAt": null,
-        "note": "None. No LicenseHub price, stock, supplier, SKU or delivery terms exist for this record."
+        "note": "None. No Tresbizz price, stock, supplier, SKU or delivery terms exist for this record."
       },
       "images": {
         "source": null,
@@ -2503,7 +2503,7 @@
     "availability": {
       "status": "unknown",
       "quantity": null,
-      "text": "Publisher reference listing. Supply and pricing from LicenseHub have not been confirmed.",
+      "text": "Publisher reference listing. Supply and pricing from Tresbizz have not been confirmed.",
       "delivery": null
     },
     "images": [],
@@ -2539,7 +2539,7 @@
         "url": null,
         "verified": false,
         "checkedAt": null,
-        "note": "None. No LicenseHub price, stock, supplier, SKU or delivery terms exist for this record."
+        "note": "None. No Tresbizz price, stock, supplier, SKU or delivery terms exist for this record."
       },
       "images": {
         "source": null,
@@ -2598,7 +2598,7 @@
     "availability": {
       "status": "unknown",
       "quantity": null,
-      "text": "Publisher reference listing. Supply and pricing from LicenseHub have not been confirmed.",
+      "text": "Publisher reference listing. Supply and pricing from Tresbizz have not been confirmed.",
       "delivery": null
     },
     "images": [],
@@ -2632,7 +2632,7 @@
         "url": null,
         "verified": false,
         "checkedAt": null,
-        "note": "None. No LicenseHub price, stock, supplier, SKU or delivery terms exist for this record."
+        "note": "None. No Tresbizz price, stock, supplier, SKU or delivery terms exist for this record."
       },
       "images": {
         "source": null,
@@ -2691,7 +2691,7 @@
     "availability": {
       "status": "unknown",
       "quantity": null,
-      "text": "Publisher reference listing. Supply and pricing from LicenseHub have not been confirmed.",
+      "text": "Publisher reference listing. Supply and pricing from Tresbizz have not been confirmed.",
       "delivery": null
     },
     "images": [],
@@ -2726,7 +2726,7 @@
         "url": null,
         "verified": false,
         "checkedAt": null,
-        "note": "None. No LicenseHub price, stock, supplier, SKU or delivery terms exist for this record."
+        "note": "None. No Tresbizz price, stock, supplier, SKU or delivery terms exist for this record."
       },
       "images": {
         "source": null,
@@ -2785,7 +2785,7 @@
     "availability": {
       "status": "unknown",
       "quantity": null,
-      "text": "Publisher reference listing. Supply and pricing from LicenseHub have not been confirmed.",
+      "text": "Publisher reference listing. Supply and pricing from Tresbizz have not been confirmed.",
       "delivery": null
     },
     "images": [],
@@ -2818,7 +2818,7 @@
         "url": null,
         "verified": false,
         "checkedAt": null,
-        "note": "None. No LicenseHub price, stock, supplier, SKU or delivery terms exist for this record."
+        "note": "None. No Tresbizz price, stock, supplier, SKU or delivery terms exist for this record."
       },
       "images": {
         "source": null,
@@ -2877,7 +2877,7 @@
     "availability": {
       "status": "unknown",
       "quantity": null,
-      "text": "Publisher reference listing. Supply and pricing from LicenseHub have not been confirmed.",
+      "text": "Publisher reference listing. Supply and pricing from Tresbizz have not been confirmed.",
       "delivery": null
     },
     "images": [],
@@ -2911,7 +2911,7 @@
         "url": null,
         "verified": false,
         "checkedAt": null,
-        "note": "None. No LicenseHub price, stock, supplier, SKU or delivery terms exist for this record."
+        "note": "None. No Tresbizz price, stock, supplier, SKU or delivery terms exist for this record."
       },
       "images": {
         "source": null,
@@ -2970,7 +2970,7 @@
     "availability": {
       "status": "unknown",
       "quantity": null,
-      "text": "Publisher reference listing. Supply and pricing from LicenseHub have not been confirmed.",
+      "text": "Publisher reference listing. Supply and pricing from Tresbizz have not been confirmed.",
       "delivery": null
     },
     "images": [],
@@ -3004,7 +3004,7 @@
         "url": null,
         "verified": false,
         "checkedAt": null,
-        "note": "None. No LicenseHub price, stock, supplier, SKU or delivery terms exist for this record."
+        "note": "None. No Tresbizz price, stock, supplier, SKU or delivery terms exist for this record."
       },
       "images": {
         "source": null,
@@ -3063,7 +3063,7 @@
     "availability": {
       "status": "unknown",
       "quantity": null,
-      "text": "Publisher reference listing. Supply and pricing from LicenseHub have not been confirmed.",
+      "text": "Publisher reference listing. Supply and pricing from Tresbizz have not been confirmed.",
       "delivery": null
     },
     "images": [],
@@ -3096,7 +3096,7 @@
         "url": null,
         "verified": false,
         "checkedAt": null,
-        "note": "None. No LicenseHub price, stock, supplier, SKU or delivery terms exist for this record."
+        "note": "None. No Tresbizz price, stock, supplier, SKU or delivery terms exist for this record."
       },
       "images": {
         "source": null,
@@ -3155,7 +3155,7 @@
     "availability": {
       "status": "unknown",
       "quantity": null,
-      "text": "Publisher reference listing. Supply and pricing from LicenseHub have not been confirmed.",
+      "text": "Publisher reference listing. Supply and pricing from Tresbizz have not been confirmed.",
       "delivery": null
     },
     "images": [],
@@ -3188,7 +3188,7 @@
         "url": null,
         "verified": false,
         "checkedAt": null,
-        "note": "None. No LicenseHub price, stock, supplier, SKU or delivery terms exist for this record."
+        "note": "None. No Tresbizz price, stock, supplier, SKU or delivery terms exist for this record."
       },
       "images": {
         "source": null,
@@ -3247,7 +3247,7 @@
     "availability": {
       "status": "unknown",
       "quantity": null,
-      "text": "Publisher reference listing. Supply and pricing from LicenseHub have not been confirmed.",
+      "text": "Publisher reference listing. Supply and pricing from Tresbizz have not been confirmed.",
       "delivery": null
     },
     "images": [],
@@ -3281,7 +3281,7 @@
         "url": null,
         "verified": false,
         "checkedAt": null,
-        "note": "None. No LicenseHub price, stock, supplier, SKU or delivery terms exist for this record."
+        "note": "None. No Tresbizz price, stock, supplier, SKU or delivery terms exist for this record."
       },
       "images": {
         "source": null,
@@ -3340,7 +3340,7 @@
     "availability": {
       "status": "unknown",
       "quantity": null,
-      "text": "Publisher reference listing. Supply and pricing from LicenseHub have not been confirmed.",
+      "text": "Publisher reference listing. Supply and pricing from Tresbizz have not been confirmed.",
       "delivery": null
     },
     "images": [],
@@ -3381,7 +3381,7 @@
         "url": null,
         "verified": false,
         "checkedAt": null,
-        "note": "None. No LicenseHub price, stock, supplier, SKU or delivery terms exist for this record."
+        "note": "None. No Tresbizz price, stock, supplier, SKU or delivery terms exist for this record."
       },
       "images": {
         "source": null,
@@ -3440,7 +3440,7 @@
     "availability": {
       "status": "unknown",
       "quantity": null,
-      "text": "Publisher reference listing. Supply and pricing from LicenseHub have not been confirmed.",
+      "text": "Publisher reference listing. Supply and pricing from Tresbizz have not been confirmed.",
       "delivery": null
     },
     "images": [],
@@ -3474,7 +3474,7 @@
         "url": null,
         "verified": false,
         "checkedAt": null,
-        "note": "None. No LicenseHub price, stock, supplier, SKU or delivery terms exist for this record."
+        "note": "None. No Tresbizz price, stock, supplier, SKU or delivery terms exist for this record."
       },
       "images": {
         "source": null,
@@ -3533,7 +3533,7 @@
     "availability": {
       "status": "unknown",
       "quantity": null,
-      "text": "Publisher reference listing. Supply and pricing from LicenseHub have not been confirmed.",
+      "text": "Publisher reference listing. Supply and pricing from Tresbizz have not been confirmed.",
       "delivery": null
     },
     "images": [],
@@ -3567,7 +3567,7 @@
         "url": null,
         "verified": false,
         "checkedAt": null,
-        "note": "None. No LicenseHub price, stock, supplier, SKU or delivery terms exist for this record."
+        "note": "None. No Tresbizz price, stock, supplier, SKU or delivery terms exist for this record."
       },
       "images": {
         "source": null,
@@ -3626,7 +3626,7 @@
     "availability": {
       "status": "unknown",
       "quantity": null,
-      "text": "Publisher reference listing. Supply and pricing from LicenseHub have not been confirmed.",
+      "text": "Publisher reference listing. Supply and pricing from Tresbizz have not been confirmed.",
       "delivery": null
     },
     "images": [],
@@ -3661,7 +3661,7 @@
         "url": null,
         "verified": false,
         "checkedAt": null,
-        "note": "None. No LicenseHub price, stock, supplier, SKU or delivery terms exist for this record."
+        "note": "None. No Tresbizz price, stock, supplier, SKU or delivery terms exist for this record."
       },
       "images": {
         "source": null,
@@ -3719,7 +3719,7 @@
     "availability": {
       "status": "unknown",
       "quantity": null,
-      "text": "Publisher reference listing. Supply and pricing from LicenseHub have not been confirmed.",
+      "text": "Publisher reference listing. Supply and pricing from Tresbizz have not been confirmed.",
       "delivery": null
     },
     "images": [],
@@ -3753,7 +3753,7 @@
         "url": null,
         "verified": false,
         "checkedAt": null,
-        "note": "None. No LicenseHub price, stock, supplier, SKU or delivery terms exist for this record."
+        "note": "None. No Tresbizz price, stock, supplier, SKU or delivery terms exist for this record."
       },
       "images": {
         "source": null,
@@ -3810,7 +3810,7 @@
     "availability": {
       "status": "unknown",
       "quantity": null,
-      "text": "Publisher reference listing. Supply and pricing from LicenseHub have not been confirmed.",
+      "text": "Publisher reference listing. Supply and pricing from Tresbizz have not been confirmed.",
       "delivery": null
     },
     "images": [],
@@ -3846,7 +3846,7 @@
         "url": null,
         "verified": false,
         "checkedAt": null,
-        "note": "None. No LicenseHub price, stock, supplier, SKU or delivery terms exist for this record."
+        "note": "None. No Tresbizz price, stock, supplier, SKU or delivery terms exist for this record."
       },
       "images": {
         "source": null,
@@ -3904,7 +3904,7 @@
     "availability": {
       "status": "unknown",
       "quantity": null,
-      "text": "Publisher reference listing. Supply and pricing from LicenseHub have not been confirmed.",
+      "text": "Publisher reference listing. Supply and pricing from Tresbizz have not been confirmed.",
       "delivery": null
     },
     "images": [],
@@ -3938,7 +3938,7 @@
         "url": null,
         "verified": false,
         "checkedAt": null,
-        "note": "None. No LicenseHub price, stock, supplier, SKU or delivery terms exist for this record."
+        "note": "None. No Tresbizz price, stock, supplier, SKU or delivery terms exist for this record."
       },
       "images": {
         "source": null,
@@ -3997,7 +3997,7 @@
     "availability": {
       "status": "unknown",
       "quantity": null,
-      "text": "Publisher reference listing. Supply and pricing from LicenseHub have not been confirmed.",
+      "text": "Publisher reference listing. Supply and pricing from Tresbizz have not been confirmed.",
       "delivery": null
     },
     "images": [],
@@ -4030,7 +4030,7 @@
         "url": null,
         "verified": false,
         "checkedAt": null,
-        "note": "None. No LicenseHub price, stock, supplier, SKU or delivery terms exist for this record."
+        "note": "None. No Tresbizz price, stock, supplier, SKU or delivery terms exist for this record."
       },
       "images": {
         "source": null,
@@ -4090,7 +4090,7 @@
     "availability": {
       "status": "unknown",
       "quantity": null,
-      "text": "Publisher reference listing. Supply and pricing from LicenseHub have not been confirmed.",
+      "text": "Publisher reference listing. Supply and pricing from Tresbizz have not been confirmed.",
       "delivery": null
     },
     "images": [],
@@ -4123,7 +4123,7 @@
         "url": null,
         "verified": false,
         "checkedAt": null,
-        "note": "None. No LicenseHub price, stock, supplier, SKU or delivery terms exist for this record."
+        "note": "None. No Tresbizz price, stock, supplier, SKU or delivery terms exist for this record."
       },
       "images": {
         "source": null,
@@ -4181,7 +4181,7 @@
     "availability": {
       "status": "unknown",
       "quantity": null,
-      "text": "Publisher reference listing. Supply and pricing from LicenseHub have not been confirmed.",
+      "text": "Publisher reference listing. Supply and pricing from Tresbizz have not been confirmed.",
       "delivery": null
     },
     "images": [],
@@ -4214,7 +4214,7 @@
         "url": null,
         "verified": false,
         "checkedAt": null,
-        "note": "None. No LicenseHub price, stock, supplier, SKU or delivery terms exist for this record."
+        "note": "None. No Tresbizz price, stock, supplier, SKU or delivery terms exist for this record."
       },
       "images": {
         "source": null,
@@ -4274,7 +4274,7 @@
     "availability": {
       "status": "unknown",
       "quantity": null,
-      "text": "Publisher reference listing. Supply and pricing from LicenseHub have not been confirmed.",
+      "text": "Publisher reference listing. Supply and pricing from Tresbizz have not been confirmed.",
       "delivery": null
     },
     "images": [],
@@ -4310,7 +4310,7 @@
         "url": null,
         "verified": false,
         "checkedAt": null,
-        "note": "None. No LicenseHub price, stock, supplier, SKU or delivery terms exist for this record."
+        "note": "None. No Tresbizz price, stock, supplier, SKU or delivery terms exist for this record."
       },
       "images": {
         "source": null,
@@ -4370,7 +4370,7 @@
     "availability": {
       "status": "unknown",
       "quantity": null,
-      "text": "Publisher reference listing. Supply and pricing from LicenseHub have not been confirmed.",
+      "text": "Publisher reference listing. Supply and pricing from Tresbizz have not been confirmed.",
       "delivery": null
     },
     "images": [],
@@ -4406,7 +4406,7 @@
         "url": null,
         "verified": false,
         "checkedAt": null,
-        "note": "None. No LicenseHub price, stock, supplier, SKU or delivery terms exist for this record."
+        "note": "None. No Tresbizz price, stock, supplier, SKU or delivery terms exist for this record."
       },
       "images": {
         "source": null,
@@ -4466,7 +4466,7 @@
     "availability": {
       "status": "unknown",
       "quantity": null,
-      "text": "Publisher reference listing. Supply and pricing from LicenseHub have not been confirmed.",
+      "text": "Publisher reference listing. Supply and pricing from Tresbizz have not been confirmed.",
       "delivery": null
     },
     "images": [],
@@ -4502,7 +4502,7 @@
         "url": null,
         "verified": false,
         "checkedAt": null,
-        "note": "None. No LicenseHub price, stock, supplier, SKU or delivery terms exist for this record."
+        "note": "None. No Tresbizz price, stock, supplier, SKU or delivery terms exist for this record."
       },
       "images": {
         "source": null,
@@ -4562,7 +4562,7 @@
     "availability": {
       "status": "unknown",
       "quantity": null,
-      "text": "Publisher reference listing. Supply and pricing from LicenseHub have not been confirmed.",
+      "text": "Publisher reference listing. Supply and pricing from Tresbizz have not been confirmed.",
       "delivery": null
     },
     "images": [],
@@ -4597,7 +4597,7 @@
         "url": null,
         "verified": false,
         "checkedAt": null,
-        "note": "None. No LicenseHub price, stock, supplier, SKU or delivery terms exist for this record."
+        "note": "None. No Tresbizz price, stock, supplier, SKU or delivery terms exist for this record."
       },
       "images": {
         "source": null,
@@ -4657,7 +4657,7 @@
     "availability": {
       "status": "unknown",
       "quantity": null,
-      "text": "Publisher reference listing. Supply and pricing from LicenseHub have not been confirmed.",
+      "text": "Publisher reference listing. Supply and pricing from Tresbizz have not been confirmed.",
       "delivery": null
     },
     "images": [],
@@ -4692,7 +4692,7 @@
         "url": null,
         "verified": false,
         "checkedAt": null,
-        "note": "None. No LicenseHub price, stock, supplier, SKU or delivery terms exist for this record."
+        "note": "None. No Tresbizz price, stock, supplier, SKU or delivery terms exist for this record."
       },
       "images": {
         "source": null,
@@ -4752,7 +4752,7 @@
     "availability": {
       "status": "unknown",
       "quantity": null,
-      "text": "Publisher reference listing. Supply and pricing from LicenseHub have not been confirmed.",
+      "text": "Publisher reference listing. Supply and pricing from Tresbizz have not been confirmed.",
       "delivery": null
     },
     "images": [],
@@ -4787,7 +4787,7 @@
         "url": null,
         "verified": false,
         "checkedAt": null,
-        "note": "None. No LicenseHub price, stock, supplier, SKU or delivery terms exist for this record."
+        "note": "None. No Tresbizz price, stock, supplier, SKU or delivery terms exist for this record."
       },
       "images": {
         "source": null,
@@ -4847,7 +4847,7 @@
     "availability": {
       "status": "unknown",
       "quantity": null,
-      "text": "Publisher reference listing. Supply and pricing from LicenseHub have not been confirmed.",
+      "text": "Publisher reference listing. Supply and pricing from Tresbizz have not been confirmed.",
       "delivery": null
     },
     "images": [],
@@ -4882,7 +4882,7 @@
         "url": null,
         "verified": false,
         "checkedAt": null,
-        "note": "None. No LicenseHub price, stock, supplier, SKU or delivery terms exist for this record."
+        "note": "None. No Tresbizz price, stock, supplier, SKU or delivery terms exist for this record."
       },
       "images": {
         "source": null,
@@ -4942,7 +4942,7 @@
     "availability": {
       "status": "unknown",
       "quantity": null,
-      "text": "Publisher reference listing. Supply and pricing from LicenseHub have not been confirmed.",
+      "text": "Publisher reference listing. Supply and pricing from Tresbizz have not been confirmed.",
       "delivery": null
     },
     "images": [],
@@ -4977,7 +4977,7 @@
         "url": null,
         "verified": false,
         "checkedAt": null,
-        "note": "None. No LicenseHub price, stock, supplier, SKU or delivery terms exist for this record."
+        "note": "None. No Tresbizz price, stock, supplier, SKU or delivery terms exist for this record."
       },
       "images": {
         "source": null,
@@ -5037,7 +5037,7 @@
     "availability": {
       "status": "unknown",
       "quantity": null,
-      "text": "Publisher reference listing. Supply and pricing from LicenseHub have not been confirmed.",
+      "text": "Publisher reference listing. Supply and pricing from Tresbizz have not been confirmed.",
       "delivery": null
     },
     "images": [],
@@ -5072,7 +5072,7 @@
         "url": null,
         "verified": false,
         "checkedAt": null,
-        "note": "None. No LicenseHub price, stock, supplier, SKU or delivery terms exist for this record."
+        "note": "None. No Tresbizz price, stock, supplier, SKU or delivery terms exist for this record."
       },
       "images": {
         "source": null,
@@ -5132,7 +5132,7 @@
     "availability": {
       "status": "unknown",
       "quantity": null,
-      "text": "Publisher reference listing. Supply and pricing from LicenseHub have not been confirmed.",
+      "text": "Publisher reference listing. Supply and pricing from Tresbizz have not been confirmed.",
       "delivery": null
     },
     "images": [],
@@ -5168,7 +5168,7 @@
         "url": null,
         "verified": false,
         "checkedAt": null,
-        "note": "None. No LicenseHub price, stock, supplier, SKU or delivery terms exist for this record."
+        "note": "None. No Tresbizz price, stock, supplier, SKU or delivery terms exist for this record."
       },
       "images": {
         "source": null,
@@ -5227,7 +5227,7 @@
     "availability": {
       "status": "unknown",
       "quantity": null,
-      "text": "Publisher reference listing. Supply and pricing from LicenseHub have not been confirmed.",
+      "text": "Publisher reference listing. Supply and pricing from Tresbizz have not been confirmed.",
       "delivery": null
     },
     "images": [],
@@ -5271,7 +5271,7 @@
         "url": null,
         "verified": false,
         "checkedAt": null,
-        "note": "None. No LicenseHub price, stock, supplier, SKU or delivery terms exist for this record."
+        "note": "None. No Tresbizz price, stock, supplier, SKU or delivery terms exist for this record."
       },
       "images": {
         "source": null,

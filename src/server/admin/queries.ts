@@ -363,7 +363,7 @@ export async function exceptions(ctx: ReadCtx, sp: SearchInput) {
   return { list: await listExceptions(ctx.db, { status: oneOf(sp, "status", ["open", "resolved"] as const) }, pageOf(sp)) };
 }
 
-/** Commerce > Exceptions > Provider cases: refunds and disputes at the provider that LicenseHub did not make, open first, with the state of their alert email. */
+/** Commerce > Exceptions > Provider cases: refunds and disputes at the provider that Tresbizz did not make, open first, with the state of their alert email. */
 export async function providerCases(ctx: ReadCtx, sp: SearchInput) {
   requirePermission(ctx.session, "payments:read");
   return { list: await listProviderCases(ctx.db, { status: oneOf(sp, "status", ["open", "resolved"] as const) }, pageOf(sp)) };

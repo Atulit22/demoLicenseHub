@@ -10,7 +10,7 @@ const SLUG_HINT = "Lower-case letters, digits and hyphens. A slug is part of web
  * Create or edit a publisher or category (they have the same shape). On create the slug is asked for once;
  * after that it is shown, not editable, because addresses and imports refer to it.
  */
-export function NamedForm({ kind, mode, endpoint, initial, readOnly, redirectTo }: { kind: "publisher" | "category"; mode: "create" | "edit"; endpoint: string; initial?: { slug: string; name: string; description: string | null }; readOnly?: boolean; redirectTo?: (id: string) => string }) {
+export function NamedForm({ kind, mode, endpoint, initial, readOnly, redirectBase }: { kind: "publisher" | "category"; mode: "create" | "edit"; endpoint: string; initial?: { slug: string; name: string; description: string | null }; readOnly?: boolean; /** After a create, go to `${redirectBase}/<new id>`. A plain string, not a function: this component is rendered by Server Components, which cannot pass functions to a client component. */ redirectBase?: string }) {
   const router = useRouter();
   const { state, run, busy } = useSaver();
   async function submit(e: FormEvent<HTMLFormElement>) {
@@ -21,11 +21,11 @@ export function NamedForm({ kind, mode, endpoint, initial, readOnly, redirectTo 
     const form = e.currentTarget;
     await run(() => call<{ id: string }>(endpoint, { method: mode === "create" ? "POST" : "PATCH", body }), {
       saved: mode === "create" ? `The ${kind} was created.` : "Saved.",
-      refresh: mode === "edit" || !redirectTo,
+      refresh: mode === "edit" || !redirectBase,
       onSaved: (data) => {
         if (mode === "create") {
           form.reset();
-          if (redirectTo) router.push(redirectTo(data.id));
+          if (redirectBase) router.push(`${redirectBase}/${data.id}`);
         }
       },
     });

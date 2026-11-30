@@ -1,10 +1,10 @@
 // Builds data/catalogue/approved/*.json: the publisher-reference catalogue the storefront serves until
-// LicenseHub's authorised supplier catalogue is imported (see data/catalogue/README.md).
+// Tresbizz's authorised supplier catalogue is imported (see data/catalogue/README.md).
 //
 // What this data is, and is not:
 //   - Real products from real publishers. Names, platforms and licence concepts follow what each publisher
 //     publishes; descriptions are original wording, not copied.
-//   - NOT a LicenseHub offer. Nothing here is marked purchasable (availability is "unknown"), and no price
+//   - NOT a Tresbizz offer. Nothing here is marked purchasable (availability is "unknown"), and no price
 //     is set: publisher price pages could not be read reliably, and a price is never guessed.
 //   - Every field that could not be established stays null / empty (SKUs, region, term, requirements).
 //

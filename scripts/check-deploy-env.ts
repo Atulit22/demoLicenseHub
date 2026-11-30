@@ -42,7 +42,7 @@ if (file !== undefined) {
 
 const findings = checkEnv(env, mode as Mode, { expectedSiteUrl: flag("--site-url") });
 const n = summarise(findings);
-console.log(`LicenseHub deployment environment check, ${mode} mode, from ${source}.\nNo value is printed. Nothing was changed.\n`);
+console.log(`Tresbizz deployment environment check, ${mode} mode, from ${source}.\nNo value is printed. Nothing was changed.\n`);
 console.log(formatFindings(findings));
 console.log(`\n${n.pass} PASS, ${n.warning} WARNING, ${n.fail} FAIL`);
 console.log(n.fail ? "RESULT: FAIL: fix every FAIL line before deploying." : n.warning ? "RESULT: no FAIL. Read each WARNING and decide; a PASS list is not proof the services work (docs/NETLIFY.md section 8)." : "RESULT: PASS");

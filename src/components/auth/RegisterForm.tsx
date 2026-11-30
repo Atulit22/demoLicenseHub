@@ -21,7 +21,7 @@ export function RegisterForm() {
     setBusy(true);
     setErrors([]);
     const cartToken = getCartToken();
-    const res = await api("/api/auth/register", { method: "POST", body: { name: form.get("name"), email: form.get("email"), password: form.get("password") }, headers: cartToken ? { "x-cart-token": cartToken } : undefined });
+    const res = await api("/api/auth/register", { method: "POST", body: { name: form.get("name"), email: form.get("email"), password: form.get("password"), website: form.get("website") ?? "" }, headers: cartToken ? { "x-cart-token": cartToken } : undefined });
     if (res.ok) clearCartToken();
     if (!res.ok) {
       setErrors(errorText(res.error, res.status));
@@ -38,12 +38,30 @@ export function RegisterForm() {
       <Field label="Full name" name="name" autoComplete="name" required autoFocus maxLength={100} />
       <Field label="Email address" name="email" type="email" autoComplete="email" required spellCheck={false} />
       <PasswordField label="Password" name="password" autoComplete="new-password" required minLength={12} maxLength={128} hint={PASSWORD_HINT} />
+      {/* Honeypot (audit S3): hidden from people and assistive technology, tempting to form-filling bots. The server refuses a request that fills it. */}
+      <div aria-hidden="true" className="absolute -left-[9999px] h-0 w-0 overflow-hidden">
+        <label>
+          Leave this field empty
+          <input type="text" name="website" tabIndex={-1} autoComplete="off" defaultValue="" />
+        </label>
+      </div>
       <Button type="submit" size="lg" disabled={busy} className="w-full">
         {busy ? "Creating account…" : "Create account"}
       </Button>
+      <p className="text-xs text-fg-muted">
+        By creating an account you agree to the{" "}
+        <Link href="/terms" className="text-primary underline underline-offset-2 hover:no-underline">
+          Terms of Sale
+        </Link>{" "}
+        and confirm you have read the{" "}
+        <Link href="/privacy" className="text-primary underline underline-offset-2 hover:no-underline">
+          Privacy notice
+        </Link>
+        .
+      </p>
       <p className="text-sm text-fg-muted">
         Already registered?{" "}
-        <Link href="/login" className="text-primary hover:underline">
+        <Link href="/login" className="text-primary underline underline-offset-2 hover:no-underline">
           Sign in
         </Link>
       </p>

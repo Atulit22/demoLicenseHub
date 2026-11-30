@@ -103,7 +103,7 @@ export function ProductEditor({ productId, origin, initial, readOnly, canApprove
           <div className="grid gap-3 sm:grid-cols-2">
             <TextInput label="Name" name="name" required maxLength={200} defaultValue={initial.name} />
             <TextInput label="Variant label" name="variantLabel" maxLength={120} defaultValue={initial.variantLabel ?? ""} hint="For example “1 device” or “Family”. Leave empty if there is none." />
-            <TextInput label="SKU" name="sku" maxLength={64} defaultValue={initial.sku ?? ""} spellCheck={false} hint="Empty until a supplier or LicenseHub assigns one. Never guessed." />
+            <TextInput label="SKU" name="sku" maxLength={64} defaultValue={initial.sku ?? ""} spellCheck={false} hint="Empty until a supplier or Tresbizz assigns one. Never guessed." />
             <TextInput label="Platforms" name="platforms" defaultValue={initial.platforms.join(", ")} hint="Comma-separated, for example Windows, macOS." />
           </div>
         </section>
@@ -163,7 +163,7 @@ const AVAILABILITY = [
   { value: "unavailable", label: "Unavailable" },
 ];
 
-/** LicenseHub's own availability. Marking something available is only offered where the domain rules would allow it. */
+/** Tresbizz's own availability. Marking something available is only offered where the domain rules would allow it. */
 export function AvailabilityForm({ productId, current, canSetAvailable, readOnly }: { productId: string; current: string; canSetAvailable: boolean; readOnly: boolean }) {
   const { state, run, busy } = useSaver();
   async function submit(e: FormEvent<HTMLFormElement>) {
@@ -175,7 +175,7 @@ export function AvailabilityForm({ productId, current, canSetAvailable, readOnly
     <form onSubmit={submit} className="space-y-3" noValidate>
       <div className="max-w-xs">
         <SelectInput
-          label="LicenseHub availability"
+          label="Tresbizz availability"
           name="availability"
           defaultValue={current}
           disabled={readOnly || busy}
@@ -244,8 +244,8 @@ function PriceRow({ productId, value, origin, readOnly, isNew }: { productId: st
           </div>
         )}
         <TextInput label="Publisher reference price" name="reference" inputMode="decimal" defaultValue={centsToInput(value.referencePriceCents)} error={errors.reference} disabled={readOnly} hint="The publisher’s list price. Information only; never charged." />
-        <TextInput label="LicenseHub selling price" name="selling" inputMode="decimal" defaultValue={centsToInput(value.sellingPriceCents)} error={errors.selling} disabled={readOnly || noLicensehubPrice} hint={noLicensehubPrice ? "Not available for a reference product." : "What LicenseHub charges. The only price an order can use."} />
-        <TextInput label="LicenseHub list (“was”) price" name="list" inputMode="decimal" defaultValue={centsToInput(value.listPriceCents)} error={errors.list} disabled={readOnly || noLicensehubPrice} hint="Only for a genuine reduction; higher than the selling price." />
+        <TextInput label="Tresbizz selling price" name="selling" inputMode="decimal" defaultValue={centsToInput(value.sellingPriceCents)} error={errors.selling} disabled={readOnly || noLicensehubPrice} hint={noLicensehubPrice ? "Not available for a reference product." : "What Tresbizz charges. The only price an order can use."} />
+        <TextInput label="Tresbizz list (“was”) price" name="list" inputMode="decimal" defaultValue={centsToInput(value.listPriceCents)} error={errors.list} disabled={readOnly || noLicensehubPrice} hint="Only for a genuine reduction; higher than the selling price." />
         <Check label="Amounts include VAT" name="taxInclusive" defaultChecked={value.taxInclusive} disabled={readOnly} hint="How the amounts were published. The tax rules decide the rest." className="self-end pb-1" />
       </div>
       {!readOnly && (

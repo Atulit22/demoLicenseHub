@@ -28,7 +28,7 @@ export interface ConfigReport {
   encryption: { licenceKeyEncryption: SettingState };
   sessions: { secureCookies: boolean };
   /**
-   * Whether anyone is emailed about provider refunds/disputes LicenseHub cannot reconcile (OPS_ALERT_EMAIL). Without it the case is still
+   * Whether anyone is emailed about provider refunds/disputes Tresbizz cannot reconcile (OPS_ALERT_EMAIL). Without it the case is still
    * recorded, the payment is still held and the Exceptions page still shows it, but nothing is sent. "Configured" says nothing about delivery:
    * mail delivery itself is `email.delivery`, and each case shows the state of its own message.
    */

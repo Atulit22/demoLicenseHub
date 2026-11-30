@@ -56,7 +56,7 @@ export interface CatalogueRepository {
 
 const byName = (a: ProductView, b: ProductView) => a.name.localeCompare(b.name);
 const AVAILABILITY_RANK: Record<string, number> = { "in-stock": 0, "low-stock": 1, "out-of-stock": 2, unavailable: 3, unknown: 4 };
-// Prices compare on LicenseHub selling prices only; a publisher reference price never counts.
+// Prices compare on Tresbizz selling prices only; a publisher reference price never counts.
 const price = (v: ProductView) => sellingPrice(v);
 const SORTERS: Record<Sort, (a: ProductView, b: ProductView) => number> = {
   featured: (a, b) => Number(b.featured) - Number(a.featured),

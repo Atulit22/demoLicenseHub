@@ -7,7 +7,7 @@ import type { ProductView } from "@/types/catalogue";
 /**
  * A 3D software box for one catalogue product: front face, visible spine and top face in real CSS 3D (perspective
  * plus preserve-3d), so every face, including the printed artwork, shares one perspective. The front face is a
- * single SVG: gradient, glyph, publisher, product name, edition ribbon and the LicenseHub logo at its top-right
+ * single SVG: gradient, glyph, publisher, product name, edition ribbon and the Tresbizz logo at its top-right
  * corner are all painted on that surface, not layered over it as HTML. What is printed comes from the product
  * itself (see lib/catalogue/boxArt.ts); an authorised `product.image` replaces the glyph.
  *

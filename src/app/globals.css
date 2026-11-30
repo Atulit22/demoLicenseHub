@@ -28,7 +28,7 @@
   --on-dark-muted: #a6a7ad;
 
   /*
-   * LicenseHub brand spectrum, one continuous run: orange → ember → magenta → deep channel → blue.
+   * Tresbizz brand spectrum, one continuous run: orange → ember → magenta → deep channel → blue.
    * Orange is the commerce/action colour, blue the link/trust colour; the rest are supporting accents.
    */
   --tb-orange: #f29400;
@@ -280,7 +280,7 @@
     background-size: 20px 20px;
   }
 
-  /* The LicenseHub spectrum is a brand accent only: thin rules, the wordmark, small markers. */
+  /* The Tresbizz spectrum is a brand accent only: thin rules, the wordmark, small markers. */
   .brand-gradient-bg,
   .header-gradient-bg {
     background: var(--tb-spectrum);

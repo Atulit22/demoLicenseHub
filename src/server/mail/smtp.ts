@@ -2,7 +2,7 @@
 // or changing the provider is configuration, not code.
 //
 //   SMTP_URL   smtps://USER:PASSWORD@smtp.example.com:465   (or smtp://...:587 for STARTTLS)
-//   MAIL_FROM  "LicenseHub <no-reply@your-domain>"          (a sender on a domain verified with the provider: SPF, DKIM, DMARC)
+//   MAIL_FROM  "Tresbizz <no-reply@your-domain>"          (a sender on a domain verified with the provider: SPF, DKIM, DMARC)
 //
 // Both must be set; otherwise the unconfigured / development transports in transport.ts and auth/email.ts stay in force.
 // Two paths share the transport: the transactional outbox (order and support emails, retried by the send-emails job) and the token emails
@@ -70,16 +70,16 @@ export function createSmtpEmailSender(c: SmtpConfig, siteUrl: string, t: Pick<Tr
   return {
     delivers: true,
     async sendVerificationEmail(m: EmailMessage) {
-      await send(m.to, linkMail("Confirm your email address", `Hello${m.name ? ` ${m.name}` : ""}, please confirm your email address for your LicenseHub account.`, "Confirm my email address", `${base}/verify-email#token=${encodeURIComponent(m.token)}`, m.expiresAt, ignored));
+      await send(m.to, linkMail("Confirm your email address", `Hello${m.name ? ` ${m.name}` : ""}, please confirm your email address for your Tresbizz account.`, "Confirm my email address", `${base}/verify-email#token=${encodeURIComponent(m.token)}`, m.expiresAt, ignored));
     },
     async sendPasswordResetEmail(m: EmailMessage) {
-      await send(m.to, linkMail("Reset your password", "Someone (hopefully you) asked to reset the password of your LicenseHub account.", "Choose a new password", `${base}/reset-password#token=${encodeURIComponent(m.token)}`, m.expiresAt, ignored));
+      await send(m.to, linkMail("Reset your password", "Someone (hopefully you) asked to reset the password of your Tresbizz account.", "Choose a new password", `${base}/reset-password#token=${encodeURIComponent(m.token)}`, m.expiresAt, ignored));
     },
     async sendAdminPasswordResetEmail(m: EmailMessage) {
-      await send(m.to, linkMail("Reset your LicenseHub admin password", "A password reset was requested for your LicenseHub administrator account.", "Choose a new password", `${base}/admin/reset-password#token=${encodeURIComponent(m.token)}`, m.expiresAt, ignored));
+      await send(m.to, linkMail("Reset your Tresbizz admin password", "A password reset was requested for your Tresbizz administrator account.", "Choose a new password", `${base}/admin/reset-password#token=${encodeURIComponent(m.token)}`, m.expiresAt, ignored));
     },
     async sendAdminInvitationEmail(m: AdminInvitationMessage) {
-      await send(m.to, linkMail("You have been invited to the LicenseHub console", `${m.invitedBy} invited you to the LicenseHub administration console as ${m.role === "super_admin" ? "a super administrator" : "an administrator"}.`, "Accept the invitation", `${base}/admin/accept-invite#token=${encodeURIComponent(m.token)}`, m.expiresAt, "If you were not expecting this invitation, ignore this email."));
+      await send(m.to, linkMail("You have been invited to the Tresbizz console", `${m.invitedBy} invited you to the Tresbizz administration console as ${m.role === "super_admin" ? "a super administrator" : "an administrator"}.`, "Accept the invitation", `${base}/admin/accept-invite#token=${encodeURIComponent(m.token)}`, m.expiresAt, "If you were not expecting this invitation, ignore this email."));
     },
   };
 }

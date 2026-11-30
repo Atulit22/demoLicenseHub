@@ -5,7 +5,7 @@
 import { NO_RELATIONS, type FieldProvenance, type Product, type ProductKind, type ProductProvenance, type ProductRelations, type LicenceType } from "../../../src/types/catalogue.ts";
 
 export const IMPORTED_AT = "2026-10-26T00:00:00.000Z";
-export const UNCONFIRMED = "Publisher reference listing. Supply and pricing from LicenseHub have not been confirmed.";
+export const UNCONFIRMED = "Publisher reference listing. Supply and pricing from Tresbizz have not been confirmed.";
 
 export interface Spec {
   id: string;
@@ -42,7 +42,7 @@ export interface Spec {
   requirementsSource?: FieldProvenance;
 }
 
-export const NO_COMMERCIAL: FieldProvenance = { source: null, url: null, verified: false, checkedAt: null, note: "None. No LicenseHub price, stock, supplier, SKU or delivery terms exist for this record." };
+export const NO_COMMERCIAL: FieldProvenance = { source: null, url: null, verified: false, checkedAt: null, note: "None. No Tresbizz price, stock, supplier, SKU or delivery terms exist for this record." };
 export const NO_IMAGES: FieldProvenance = { source: null, url: null, verified: false, checkedAt: null, note: "No authorised image. The storefront draws category artwork." };
 
 export function build(s: Spec): Product {

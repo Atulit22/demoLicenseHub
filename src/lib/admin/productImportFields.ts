@@ -30,7 +30,7 @@ export const PRODUCT_FIELDS: readonly FieldSpec[] = [
   { field: "licenceType", column: "licence_type", label: "Licence type", required: false, hint: "perpetual, subscription or second_hand.", aliases: ["licence_type", "license_type", "licence", "license", "type"] },
   { field: "termMonths", column: "term_months", label: "Term (months)", required: false, hint: "A whole number from 1 to 600.", aliases: ["term_months", "term", "duration_months", "months"] },
   { field: "region", column: "region", label: "Region", required: false, hint: "EU, DACH, UK, US, APAC or WW.", aliases: ["region", "market"] },
-  { field: "sellingPrice", column: "selling_price", label: "Selling price", required: false, hint: "What LicenseHub charges, such as 49.90. Needs a currency, and the pricing permission.", aliases: ["selling_price", "price", "sale_price"] },
+  { field: "sellingPrice", column: "selling_price", label: "Selling price", required: false, hint: "What Tresbizz charges, such as 49.90. Needs a currency, and the pricing permission.", aliases: ["selling_price", "price", "sale_price"] },
   { field: "listPrice", column: "list_price", label: "List price", required: false, hint: "The price shown struck through. Above the selling price.", aliases: ["list_price", "compare_at_price", "rrp"] },
   { field: "currency", column: "currency", label: "Currency", required: false, hint: "A three-letter code such as EUR.", aliases: ["currency", "currency_code"] },
   { field: "taxInclusive", column: "tax_inclusive", label: "Prices include tax", required: false, hint: "true or false (default false).", aliases: ["tax_inclusive", "price_includes_tax", "tax_included"] },

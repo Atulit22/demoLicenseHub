@@ -23,7 +23,7 @@ async function Content({ searchParams }: { searchParams: SP }) {
     <>
       <PageHead
         title="Supplier mappings"
-        description="Each supplier SKU, and the LicenseHub product it is mapped to. A product is authorised for resale only through a mapped supplier that is active and has a confirmed agreement; this screen cannot override that."
+        description="Each supplier SKU, and the Tresbizz product it is mapped to. A product is authorised for resale only through a mapped supplier that is active and has a confirmed agreement; this screen cannot override that."
         actions={canMap ? <Link href="/admin/supplier-mappings/new" className="inline-flex h-9 items-center rounded-store-sm bg-action px-3 text-[13px] font-semibold text-on-action hover:bg-action-hover">New mapping</Link> : undefined}
       />
       {await guard("supplier:read", async (ctx) => {
@@ -46,7 +46,7 @@ async function Content({ searchParams }: { searchParams: SP }) {
                 <table className={tableClass}>
                   <caption className="sr-only">Supplier mappings, {list.total} in total</caption>
                   <thead>
-                    <tr><Th>Supplier</Th><Th>Supplier SKU</Th><Th>LicenseHub product</Th><Th>Mapping</Th><Th>Authorisation</Th><Th>Supplier availability</Th><Th align="right">Cost</Th><Th>Last observed</Th></tr>
+                    <tr><Th>Supplier</Th><Th>Supplier SKU</Th><Th>Tresbizz product</Th><Th>Mapping</Th><Th>Authorisation</Th><Th>Supplier availability</Th><Th align="right">Cost</Th><Th>Last observed</Th></tr>
                   </thead>
                   <tbody>
                     {list.items.map((m) => (

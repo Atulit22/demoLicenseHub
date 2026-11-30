@@ -28,7 +28,7 @@ const GOOD: Record<string, string> = {
   PAYMENT_WEBHOOK_SECRET: WH,
   TAX_RULES_JSON: JSON.stringify([{ id: "t-gb-std", country: "GB", taxClass: "standard", rateBps: 0 }]),
   SMTP_URL: SMTP,
-  MAIL_FROM: "LicenseHub <orders@licensehub.shop>",
+  MAIL_FROM: "Tresbizz <orders@licensehub.shop>",
   OPS_ALERT_EMAIL: "ops@licensehub.shop",
 };
 // Built from parts: the architecture test forbids any NEXT_PUBLIC_ name in src other than the site URL, even in a test.

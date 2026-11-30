@@ -552,7 +552,7 @@ export async function updateProduct(client: PrismaClient, actor: AuditActor, id:
   }
 }
 
-/** Sets LicenseHub's availability for a variant, only as far as the domain allows (admin/rules.ts). */
+/** Sets Tresbizz's availability for a variant, only as far as the domain allows (admin/rules.ts). */
 export function setProductAvailability(client: PrismaClient, actor: AuditActor, id: string, next: Availability) {
   return inTransaction(client, async (tx) => {
     const row = await tx.productVariant.findUnique({ where: { id }, select: variantSelect });
@@ -567,7 +567,7 @@ export function setProductAvailability(client: PrismaClient, actor: AuditActor, 
 }
 
 /**
- * Writes the price row of one currency. The selling price is LicenseHub's (`priceBasis` is set here, never taken from the
+ * Writes the price row of one currency. The selling price is Tresbizz's (`priceBasis` is set here, never taken from the
  * client). An all-empty price clears the row. The previous amounts go into the audit record, so a change is never silent.
  */
 export function setProductPrice(client: PrismaClient, actor: AuditActor, id: string, input: PriceInput, now: Date) {
@@ -719,7 +719,7 @@ export async function createProduct(client: PrismaClient, actor: AuditActor, inp
           status: "draft",
           origin: "commercial",
           availability: "unknown",
-          sourceName: "LicenseHub administration",
+          sourceName: "Tresbizz administration",
         },
         select: { id: true, slug: true, name: true },
       });
@@ -747,7 +747,7 @@ export async function duplicateProduct(client: PrismaClient, actor: AuditActor, 
     let slug = `${src.slug}-copy`.slice(0, 80);
     for (let n = 2; await tx.productVariant.findUnique({ where: { slug }, select: { id: true } }); n++) slug = `${src.slug.slice(0, 70)}-copy-${n}`;
     const row = await tx.productVariant.create({
-      data: { ...src, slug, variantLabel: src.variantLabel ? `${src.variantLabel} (copy)` : "Copy", catalogueProductId: `admin-${randomUUID()}`, status: "draft", origin: "commercial", availability: "unknown", sourceName: "LicenseHub administration" },
+      data: { ...src, slug, variantLabel: src.variantLabel ? `${src.variantLabel} (copy)` : "Copy", catalogueProductId: `admin-${randomUUID()}`, status: "draft", origin: "commercial", availability: "unknown", sourceName: "Tresbizz administration" },
       select: { id: true, slug: true, name: true },
     });
     await appendAudit(tx, actor, { action: "product.duplicate", entityType: "ProductVariant", entityId: row.id, metadata: { copiedFrom: id, slug: row.slug } });
@@ -781,7 +781,7 @@ export function promoteProduct(client: PrismaClient, actor: AuditActor, id: stri
 
 /**
  * Commercial -> reference again, allowed only while nothing depends on the product being commercial: no order has ever
- * included it, it holds no licence keys, sits in no cart, has no supplier mapping and carries no LicenseHub price.
+ * included it, it holds no licence keys, sits in no cart, has no supplier mapping and carries no Tresbizz price.
  * Otherwise it is refused with the reason (discontinue it instead). The record returns to inactive reference information.
  */
 export function demoteProduct(client: PrismaClient, actor: AuditActor, id: string, confirm: string) {
@@ -797,7 +797,7 @@ export function demoteProduct(client: PrismaClient, actor: AuditActor, id: strin
       tx.supplierProduct.count({ where: { variantId: id } }),
       tx.variantPrice.count({ where: { variantId: id, sellingPriceCents: { not: null } } }),
     ]);
-    const blockers = [orders && `${orders} order line(s)`, keys && `${keys} licence key(s)`, carts && `${carts} cart line(s)`, mappings && `${mappings} supplier mapping(s)`, prices && "a LicenseHub price"].filter(Boolean);
+    const blockers = [orders && `${orders} order line(s)`, keys && `${keys} licence key(s)`, carts && `${carts} cart line(s)`, mappings && `${mappings} supplier mapping(s)`, prices && "a Tresbizz price"].filter(Boolean);
     if (blockers.length) throw new AdminRuleError("in_use", `It cannot go back to reference: it still has ${blockers.join(", ")}. Discontinue it instead.`);
     await tx.productVariant.update({ where: { id }, data: { origin: "reference", status: "inactive", availability: "unknown" }, select: { id: true } });
     await appendAudit(tx, actor, { action: "product.demote", entityType: "ProductVariant", entityId: id, metadata: { slug: cur.slug, from: { origin: cur.origin, status: cur.status }, to: { origin: "reference", status: "inactive" } } });

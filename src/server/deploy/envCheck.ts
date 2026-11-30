@@ -206,7 +206,7 @@ export function checkEnv(env: Env, mode: Mode, options: { expectedSiteUrl?: stri
 
   // ---- 10. the rest ----
   const ops = parseOpsAlertEmails(env.OPS_ALERT_EMAIL);
-  if (!val(env.OPS_ALERT_EMAIL)) add("WARNING", "OPS_ALERT_EMAIL", "not set: nobody is emailed about refunds or disputes made outside LicenseHub (the Admin > Exceptions entry still exists)");
+  if (!val(env.OPS_ALERT_EMAIL)) add("WARNING", "OPS_ALERT_EMAIL", "not set: nobody is emailed about refunds or disputes made outside Tresbizz (the Admin > Exceptions entry still exists)");
   else add(ops.invalid || ops.emails.length === 0 ? "FAIL" : "PASS", "OPS_ALERT_EMAIL", ops.invalid || ops.emails.length === 0 ? "contains an invalid address or more than 5 addresses" : "valid");
 
   if (val(env.ADMIN_MFA_REQUIRED) === "false") add(production ? "FAIL" : "WARNING", "ADMIN_MFA_REQUIRED", "two-step verification is switched off for administrators");

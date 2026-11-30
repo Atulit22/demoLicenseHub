@@ -222,7 +222,7 @@ export async function staffReply(client: PrismaClient, actor: AuditActor, input:
   return inTransaction(client, async (tx) => {
     const t = await tx.supportTicket.findUnique({ where: { id: input.ticketId }, select: { id: true, number: true, subject: true, status: true, customer: { select: { email: true } } } });
     if (!t) throw new AdminRuleError("not_found", "The ticket was not found.");
-    await tx.supportMessage.create({ data: { ticketId: t.id, author: "staff", authorName: "LicenseHub support", adminId: actor.adminId, body: input.body, internal: input.internal, createdAt: input.now } });
+    await tx.supportMessage.create({ data: { ticketId: t.id, author: "staff", authorName: "Tresbizz support", adminId: actor.adminId, body: input.body, internal: input.internal, createdAt: input.now } });
     const status = input.status ?? (input.internal ? t.status : "answered");
     await tx.supportTicket.update({ where: { id: t.id }, data: { status, lastActivityAt: input.internal ? undefined : input.now } });
     await appendAudit(tx, actor, { action: "support.reply", entityType: "SupportTicket", entityId: t.id, metadata: { number: t.number, internal: input.internal, status, length: input.body.length } });
@@ -259,7 +259,7 @@ export async function decideRefundRequest(client: PrismaClient, actor: AuditActo
     if (cur.status !== "pending") throw new AdminRuleError("conflict", `This refund request was already ${cur.status}.`);
     const status = input.decision === "approve" ? "approved" : "declined";
     await tx.refundRequest.update({ where: { id: rr.id }, data: { status, decisionNote: input.note, decidedAt: input.now, decidedByEmail: actor.adminEmail, refundId: input.refundId } });
-    await tx.supportMessage.create({ data: { ticketId: cur.ticket.id, author: "staff", authorName: "LicenseHub support", adminId: actor.adminId, body: input.note, internal: false, createdAt: input.now } });
+    await tx.supportMessage.create({ data: { ticketId: cur.ticket.id, author: "staff", authorName: "Tresbizz support", adminId: actor.adminId, body: input.note, internal: false, createdAt: input.now } });
     await tx.supportTicket.update({ where: { id: cur.ticket.id }, data: { status: "answered", lastActivityAt: input.now } });
     await appendAudit(tx, actor, { action: "refund_request.decide", entityType: "RefundRequest", entityId: rr.id, metadata: { ticket: cur.ticket.number, orderNumber: cur.order.orderNumber, decision: status, refundId: input.refundId } });
     const mail = refundRequestDecidedEmail({ number: cur.ticket.number, orderNumber: cur.order.orderNumber, approved: status === "approved", note: input.note }, input.siteUrl);

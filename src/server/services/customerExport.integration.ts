@@ -66,7 +66,7 @@ test("the export holds the customer's own data, nobody else's, and no key, secre
 
   const res = await exportAs(alice.as);
   assert.equal(res.status, 200);
-  assert.match(res.headers.get("content-disposition") ?? "", /^attachment; filename="licensehub-data-\d{4}-\d{2}-\d{2}\.json"$/);
+  assert.match(res.headers.get("content-disposition") ?? "", /^attachment; filename="tresbizz-data-\d{4}-\d{2}-\d{2}\.json"$/);
   assert.equal(res.headers.get("cache-control"), "no-store");
   const text = await res.text();
   const data = JSON.parse(text);

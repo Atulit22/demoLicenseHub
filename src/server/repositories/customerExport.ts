@@ -1,4 +1,4 @@
-// Customer data export (roadmap T7, mechanics only): everything LicenseHub holds ABOUT the signed-in customer, as one JSON document.
+// Customer data export (roadmap T7, mechanics only): everything Tresbizz holds ABOUT the signed-in customer, as one JSON document.
 //
 // Every query is scoped to the customer's own id and uses an explicit `select`, so nothing outside this list can leak in by a schema change.
 // Deliberately NOT included:

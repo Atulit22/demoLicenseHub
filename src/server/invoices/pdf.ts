@@ -51,7 +51,7 @@ function wrap(text: string, font: PDFFont, size: number, width: number): string[
 export async function renderInvoicePdf(doc: InvoiceDocument): Promise<Uint8Array> {
   const pdf = await PDFDocument.create();
   pdf.setTitle(`Invoice ${doc.number}`);
-  pdf.setCreator("LicenseHub");
+  pdf.setCreator("Tresbizz");
   const font = await pdf.embedFont(StandardFonts.Helvetica);
   const bold = await pdf.embedFont(StandardFonts.HelveticaBold);
   let page: PDFPage = pdf.addPage(A4);
@@ -152,7 +152,7 @@ export async function renderInvoicePdf(doc: InvoiceDocument): Promise<Uint8Array
   y -= 16;
   ensure(60);
   const notes = [
-    "Licence keys are delivered digitally to your LicenseHub account and are not printed on this invoice.",
+    "Licence keys are delivered digitally to your Tresbizz account and are not printed on this invoice.",
     ...(refunded ? [`Refunds totalling ${money(refunded, cur)} have been made against this invoice.`] : []),
     ...(s.invoiceFooter ? [s.invoiceFooter] : []),
   ];

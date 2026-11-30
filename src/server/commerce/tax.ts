@@ -1,6 +1,6 @@
 // Tax abstraction. There is NO built-in rate: the rules come from configuration, and with none configured
 // every calculation reports "unconfigured" instead of guessing. Nothing here is a statement of any country's
-// VAT or a claim of tax compliance; the information LicenseHub must supply is listed in
+// VAT or a claim of tax compliance; the information Tresbizz must supply is listed in
 // docs/PRODUCTION-COMMERCE-CHECKLIST.md.
 
 import { assertCents, percentOf } from "./money";

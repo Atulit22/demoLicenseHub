@@ -23,7 +23,7 @@ async function Content({ searchParams }: { searchParams: SP }) {
     <>
       <PageHead
         title="Publishers"
-        description="The software companies whose products the catalogue lists. Listing a publisher does not mean LicenseHub is an authorised reseller of its products."
+        description="The software companies whose products the catalogue lists. Listing a publisher does not mean Tresbizz is an authorised reseller of its products."
         actions={canCreate ? <Link href="/admin/publishers/new" className="inline-flex h-9 items-center rounded-store-sm bg-action px-3 text-[13px] font-semibold text-on-action hover:bg-action-hover">New publisher</Link> : undefined}
       />
       {await guard("catalogue:read", async (ctx) => {

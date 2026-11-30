@@ -26,7 +26,7 @@ test("the served catalogue is the real-product dataset", () => {
   assert.ok(data.products.length >= 50 && data.products.length <= 60);
   assert.deepEqual(data.publishers.map((p) => p.slug).sort(), ["adobe", "autodesk", "jetbrains", "microsoft"]);
   const text = JSON.stringify(data);
-  assert.equal(/demo(soft|forge|shield|cloud|pixel|vault|code|works)|tresbizz|sample data/i.test(text), false);
+  assert.equal(/demo(soft|forge|shield|cloud|pixel|vault|code|works)|sample data|license ?hub/i.test(text), false);
 });
 
 test("every record has a publisher source URL and an import time, and no invented commercial facts", () => {
@@ -46,7 +46,7 @@ test("every record has a publisher source URL and an import time, and no invente
   }
 });
 
-test("nothing in the catalogue can be bought, so no product is ever sold without LicenseHub supply and price", async () => {
+test("nothing in the catalogue can be bought, so no product is ever sold without Tresbizz supply and price", async () => {
   const views = await repo.getProductsByIds(data.products.map((p) => p.id));
   assert.equal(views.length, data.products.length);
   assert.ok(views.every((v) => !toBasketProduct(v).purchasable));
@@ -144,13 +144,13 @@ test("real product ids work in the basket, wishlist and compare stores; the bask
   assert.equal(views[2].variantLabel, "Monthly subscription");
 });
 
-test("a LicenseHub-priced, in-stock record is purchasable; the same record without supply is not", async () => {
+test("a Tresbizz-priced, in-stock record is purchasable; the same record without supply is not", async () => {
   const live = { ...data.products[1], priceCents: 19999, priceBasis: "licensehub" as const, availability: { status: "in-stock" as const, quantity: null, text: null, delivery: null } };
   const publisherOnly = { ...live, id: "ref-only", slug: "ref-only", priceBasis: "publisher-reference" as const };
   const small = createInMemoryRepository({ ...data, products: [live, publisherOnly] });
   const [a, b] = await small.getProductsByIds([live.id, publisherOnly.id]);
   assert.equal(toBasketProduct(a).purchasable, true);
-  assert.equal(toBasketProduct(b).purchasable, false); // a publisher reference price is never a LicenseHub offer
+  assert.equal(toBasketProduct(b).purchasable, false); // a publisher reference price is never a Tresbizz offer
   assert.equal(toBasketProduct(a).priceCents, 19999);
 });
 

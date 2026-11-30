@@ -50,7 +50,7 @@ async function Content() {
         )}
 
         <div className="grid grid-cols-2 gap-3 lg:grid-cols-5">
-          <StatCard label="Revenue" value={revenue && revenue.length ? revenue.map((r) => formatMoney(r.totalCents, r.currency)).join(" · ") : null} note={revenue ? "Paid orders" : "Needs orders access"} />
+          <StatCard label="Revenue" value={revenue && revenue.length ? revenue.map((r) => formatMoney(r.totalCents, r.currency)).join(" · ") : null} note={revenue ? "Paid orders, net of confirmed refunds" : "Needs orders access"} />
           <StatCard label="Orders" value={can(ctx, "orders:read") ? (c.commerce.orders || null) : null} href={link("orders:read", "/admin/orders")} />
           <StatCard label="Customers" value={c.customers.registered || null} href={link("customers:read", "/admin/customers")} />
           <StatCard label="Products" value={c.catalogue.total || null} note={`${c.catalogue.commercial} commercial`} href={link("catalogue:read", "/admin/products")} />
@@ -91,7 +91,7 @@ async function Content() {
               </Panel>
             )}
             {recentOrders && (
-              <Panel title="Recent orders" description={revenue && revenue.length ? "Paid revenue: " + revenue.map((r) => formatMoney(r.totalCents, r.currency)).join(" · ") : "No paid orders yet."} flush actions={<Link href="/admin/orders" className="text-xs text-primary hover:underline">All orders</Link>}>
+              <Panel title="Recent orders" description={revenue && revenue.length ? "Revenue, net of confirmed refunds: " + revenue.map((r) => formatMoney(r.totalCents, r.currency)).join(" · ") : "No paid orders yet."} flush actions={<Link href="/admin/orders" className="text-xs text-primary hover:underline">All orders</Link>}>
                 {recentOrders.length === 0 ? (
                   <p className="px-4 py-3 text-[13px] text-fg-muted">No orders yet.</p>
                 ) : (

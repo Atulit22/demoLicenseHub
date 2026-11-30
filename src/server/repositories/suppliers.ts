@@ -1,6 +1,6 @@
 // Supplier repository: suppliers, their SKUs and mappings, cost history and availability history. These are
 // administrator operations; no public route calls them (see docs/PERSISTENCE.md, "Admin boundary"). Nothing
-// here invents a supplier: the tables are empty until LicenseHub's real suppliers are entered.
+// here invents a supplier: the tables are empty until Tresbizz's real suppliers are entered.
 
 import type { Db } from "../db/prisma";
 import { costAt, type Margin, margin } from "../commerce/variant";

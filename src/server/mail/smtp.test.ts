@@ -7,7 +7,7 @@ const fakeTransporter = () => {
   const sent: Sent[] = [];
   return { sent, t: { sendMail: async (m: Sent) => (sent.push(m), { messageId: m.messageId ?? "<x@y>" }) } as never };
 };
-const C = { url: "smtps://u:p@smtp.example.test:465", from: "LicenseHub <no-reply@example.test>" };
+const C = { url: "smtps://u:p@smtp.example.test:465", from: "Tresbizz <no-reply@example.test>" };
 
 test("SMTP is configured only with both a smtp(s) URL and a sender", () => {
   assert.equal(smtpConfig({}), null);
@@ -89,13 +89,13 @@ const decodeQp = (s: string) => s.replace(/=\r?\n/g, "").replace(/=([0-9A-F]{2})
 test("wire level: an outbox message and a password-reset email are really delivered over SMTP with the right headers and fragment link", async () => {
   const sink = await smtpSink();
   try {
-    const cfg = { url: `smtp://127.0.0.1:${sink.port}`, from: "LicenseHub <no-reply@example.test>" };
+    const cfg = { url: `smtp://127.0.0.1:${sink.port}`, from: "Tresbizz <no-reply@example.test>" };
     const out = await createSmtpTransport(cfg).send({ messageKey: "out_wire1", to: "buyer@example.test", subject: "Your order", text: "Thanks for your order", html: null });
     assert.equal(out.providerMessageId, "<out_wire1@example.test>");
     await createSmtpEmailSender(cfg, "https://shop.example.test").sendPasswordResetEmail({ to: "buyer@example.test", name: null, token: "tok+/=1", expiresAt: new Date(Date.now() + 3_600_000) });
     assert.equal(sink.messages.length, 2);
     const [order, reset] = sink.messages;
-    assert.match(order, /^From: LicenseHub <no-reply@example\.test>/m);
+    assert.match(order, /^From: Tresbizz <no-reply@example\.test>/m);
     assert.match(order, /^To: buyer@example\.test/m);
     assert.match(order, /^Subject: Your order/m);
     assert.match(order, /^Message-ID: <out_wire1@example\.test>/m, "the outbox id is the Message-ID");
@@ -112,7 +112,7 @@ test("wire level: a refused recipient (550) makes send() throw, so the outbox re
   const sink = await smtpSink();
   sink.rejectRecipient = true;
   try {
-    await assert.rejects(createSmtpTransport({ url: `smtp://127.0.0.1:${sink.port}`, from: "LicenseHub <no-reply@example.test>" }).send({ messageKey: "out_wire2", to: "nobody@example.test", subject: "S", text: "T", html: null }), /550|no such mailbox|Recipient/i);
+    await assert.rejects(createSmtpTransport({ url: `smtp://127.0.0.1:${sink.port}`, from: "Tresbizz <no-reply@example.test>" }).send({ messageKey: "out_wire2", to: "nobody@example.test", subject: "S", text: "T", html: null }), /550|no such mailbox|Recipient/i);
     assert.equal(sink.messages.length, 0);
   } finally {
     await sink.close();
@@ -123,5 +123,5 @@ test("wire level: a refused connection throws (provider down) rather than report
   const sink = await smtpSink();
   const port = sink.port;
   await sink.close();
-  await assert.rejects(createSmtpTransport({ url: `smtp://127.0.0.1:${port}`, from: "LicenseHub <no-reply@example.test>" }).send({ messageKey: "out_wire3", to: "a@example.test", subject: "S", text: "T", html: null }));
+  await assert.rejects(createSmtpTransport({ url: `smtp://127.0.0.1:${port}`, from: "Tresbizz <no-reply@example.test>" }).send({ messageKey: "out_wire3", to: "a@example.test", subject: "S", text: "T", html: null }));
 });

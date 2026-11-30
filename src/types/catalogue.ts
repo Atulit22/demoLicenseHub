@@ -157,13 +157,13 @@ export interface Product {
   users: number | null;
 
   /**
-   * LicenseHub selling price, EUR, integer cents, excluding VAT. Already reflects any sale.
+   * Tresbizz selling price, EUR, integer cents, excluding VAT. Already reflects any sale.
    * null = no price is known; the product is listed without one and cannot be bought.
    */
   priceCents: number | null;
   /**
-   * Whose price `priceCents` is. "licensehub" = a LicenseHub commercial price; "publisher-reference" =
-   * the publisher's published list price kept for development, never a LicenseHub offer; null = unpriced.
+   * Whose price `priceCents` is. "licensehub" = a Tresbizz commercial price; "publisher-reference" =
+   * the publisher's published list price kept for development, never a Tresbizz offer; null = unpriced.
    * Supplier cost and margin will join here when the commercial catalogue exists.
    */
   priceBasis: "licensehub" | "publisher-reference" | null;

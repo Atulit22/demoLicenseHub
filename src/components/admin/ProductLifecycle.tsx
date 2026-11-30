@@ -30,7 +30,7 @@ export function PromotePanel({ id, slug }: { id: string; slug: string }) {
 }
 
 /**
- * Sets up selling keys LicenseHub holds itself: the internal "LicenseHub own stock" supplier and a mapping to this product.
+ * Sets up selling keys Tresbizz holds itself: the internal "Tresbizz own stock" supplier and a mapping to this product.
  * The statement below is recorded in the audit log under the administrator's name.
  */
 export function OwnStockPanel({ id }: { id: string }) {
@@ -42,8 +42,8 @@ export function OwnStockPanel({ id }: { id: string }) {
   }
   return (
     <form onSubmit={submit} className="space-y-3" noValidate>
-      <p className="text-[13px] text-fg-muted">Keys you hold yourself are recorded against an internal supplier, “LicenseHub own stock”. Setting it up maps this product to it, which is what allows the product to be sold once it has a price, keys and availability.</p>
-      <Check label="I confirm that LicenseHub is authorised to resell this product and that the written agreement is on file." checked={attested} onChange={(e) => setAttested(e.target.checked)} />
+      <p className="text-[13px] text-fg-muted">Keys you hold yourself are recorded against an internal supplier, “Tresbizz own stock”. Setting it up maps this product to it, which is what allows the product to be sold once it has a price, keys and availability.</p>
+      <Check label="I confirm that Tresbizz is authorised to resell this product and that the written agreement is on file." checked={attested} onChange={(e) => setAttested(e.target.checked)} />
       <div className="flex flex-wrap items-center gap-3">
         <SubmitButton busy={busy} disabled={!attested}>Set up own stock</SubmitButton>
         <SaveMessage state={state} />
@@ -62,7 +62,7 @@ export function DemotePanel({ id, slug }: { id: string; slug: string }) {
   }
   return (
     <form onSubmit={submit} className="space-y-3" noValidate>
-      <p className="text-[13px] text-fg-muted">Undo a promotion. Only possible while no order, licence key, cart line, supplier mapping or LicenseHub price depends on the product; otherwise discontinue it instead.</p>
+      <p className="text-[13px] text-fg-muted">Undo a promotion. Only possible while no order, licence key, cart line, supplier mapping or Tresbizz price depends on the product; otherwise discontinue it instead.</p>
       <TextInput label={`Type the slug (${slug}) to confirm`} value={confirm} onChange={(e) => setConfirm(e.target.value)} autoComplete="off" spellCheck={false} />
       <div className="flex flex-wrap items-center gap-3">
         <SubmitButton busy={busy} tone="danger" disabled={confirm !== slug}>Return to reference</SubmitButton>

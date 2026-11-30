@@ -74,7 +74,7 @@ export function AdminLoginForm({ next }: { next: string }) {
   if (step.kind === "code") {
     return (
       <form onSubmit={submitCode} noValidate className="space-y-4" aria-label="Two-step verification">
-        <p className="text-[13px] text-fg-muted">{useRecovery ? "Enter one of your recovery codes. Each works once." : "Open your authenticator app and enter the 6-digit code for LicenseHub."}</p>
+        <p className="text-[13px] text-fg-muted">{useRecovery ? "Enter one of your recovery codes. Each works once." : "Open your authenticator app and enter the 6-digit code for Tresbizz."}</p>
         {alert}
         <div>
           <label htmlFor="admin-code" className="mb-1 block text-[13px] font-medium">{useRecovery ? "Recovery code" : "Authentication code"}</label>

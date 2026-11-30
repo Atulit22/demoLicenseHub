@@ -43,8 +43,8 @@ async function Content({ searchParams }: { searchParams: SP }) {
         {cases && (
           <Panel flush>
             <div className="space-y-2 p-4">
-              <h2 className="text-sm font-semibold text-fg">Provider cases: refunds and disputes LicenseHub did not make</h2>
-              <p className="text-[13px] text-fg-muted">Stripe reports these and LicenseHub cannot reconcile them. Nothing here changes an order, a licence or the refund ledger. While a case holds a payment, LicenseHub refuses to create or send refunds for it. Releasing the hold is your decision, with a reason, and is audited.</p>
+              <h2 className="text-sm font-semibold text-fg">Provider cases: refunds and disputes Tresbizz did not make</h2>
+              <p className="text-[13px] text-fg-muted">Stripe reports these and Tresbizz cannot reconcile them. Nothing here changes an order, a licence or the refund ledger. While a case holds a payment, Tresbizz refuses to create or send refunds for it. Releasing the hold is your decision, with a reason, and is audited.</p>
               {alerts.recipients !== "configured" && (
                 <Notice tone="warning">{alerts.recipients === "invalid" ? "OPS_ALERT_EMAIL contains an entry that is not an email address; that entry is ignored." : "No operator email address is configured (OPS_ALERT_EMAIL), so nothing is emailed about these cases. Watch this page."} Cases and holds are recorded either way.</Notice>
               )}

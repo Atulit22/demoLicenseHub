@@ -1,7 +1,7 @@
 // Seeds PostgreSQL from the approved catalogue JSON (the seed/import source) as REFERENCE-ONLY records. The storefront
 // then reads PostgreSQL, not the JSON:
 // origin "reference", status "inactive", availability "unknown", no prices, no stock, no SKUs, no suppliers,
-// no licence inventory. It does not pretend the reference products are LicenseHub inventory.
+// no licence inventory. It does not pretend the reference products are Tresbizz inventory.
 //
 //   npm run db:seed                 write to the database named by DATABASE_URL
 //   npm run db:seed -- --dry-run    print what would be written; needs no database

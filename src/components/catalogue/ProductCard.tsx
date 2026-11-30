@@ -14,7 +14,7 @@ import { ProductBox3D } from "./ProductBox3D";
 /**
  * Marketplace product card: a product-specific artwork scene on top, then publisher, name, facts and price.
  * The artwork carries the personality (each brand has its own palette); everything around it is the shared
- * LicenseHub surface, so a row of mixed brands still reads as one catalogue. Only facts the catalogue states
+ * Tresbizz surface, so a row of mixed brands still reads as one catalogue. Only facts the catalogue states
  * are shown: no reduction or "from" price unless the data supports it. A family card offers "Choose option"
  * because the variant is chosen on the product page. `feature` is a two-column-wide variant (wider artwork, description and highlights) used once in a grid.
  *

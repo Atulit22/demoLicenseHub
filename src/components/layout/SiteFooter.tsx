@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { footerGroups, site } from "@/lib/site";
+import { footerGroups, legalNav, site } from "@/lib/site";
 import { sellerLines, type SellerDetails } from "@/lib/sellerDetails";
 
 /** `seller`: the public details from Admin > Settings (see lib/sellerDetails.ts); null while they stream in. Unset fields are omitted. */
@@ -33,7 +33,7 @@ export function SiteFooter({ seller = null }: { seller?: SellerDetails | null })
             <ul className="space-y-2 text-sm text-on-dark-muted">
               {group.links.map((link) => (
                 <li key={link.href}>
-                  <Link href={link.href} className="hover:text-tb-orange hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-tb-orange">
+                  <Link href={link.href} className="inline-block py-1 hover:text-tb-orange hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-tb-orange">
                     {link.label}
                   </Link>
                 </li>
@@ -45,6 +45,17 @@ export function SiteFooter({ seller = null }: { seller?: SellerDetails | null })
       <div className="border-t border-white/10">
         <div className="store-container flex flex-wrap items-center justify-between gap-x-6 gap-y-1 py-4 text-xs text-slate-400">
           <p>© {site.name}</p>
+          <nav aria-label="Legal">
+            <ul className="flex flex-wrap gap-x-4">
+              {legalNav.map((l) => (
+                <li key={l.href}>
+                  <Link href={l.href} className="inline-block py-1 hover:text-tb-orange hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-tb-orange">
+                    {l.label}
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          </nav>
           {company.length > 0 && <p>{company.join(" · ")}</p>}
           <p>Prices exclude VAT. {site.vatNote}.</p>
           <p className="basis-full">{site.trademarkNotice}</p>

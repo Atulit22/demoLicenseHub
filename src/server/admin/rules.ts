@@ -93,10 +93,10 @@ export function parsePriceInput(body: Record<string, unknown>): Result<PriceInpu
   return ok({ currency: body.currency as string, referencePriceCents, sellingPriceCents, listPriceCents, taxInclusive: body.taxInclusive as boolean });
 }
 
-/** LicenseHub's own prices belong to commercial records only: a reference record stays unpriced. */
+/** Tresbizz's own prices belong to commercial records only: a reference record stays unpriced. */
 export function checkPriceChange(current: { origin: CatalogueOrigin }, input: PriceInput): void {
   if (current.origin !== "commercial" && (input.sellingPriceCents !== null || input.listPriceCents !== null)) {
-    throw new AdminRuleError("reference_only", "A reference product cannot have a LicenseHub price. Only the publisher's reference price can be recorded.");
+    throw new AdminRuleError("reference_only", "A reference product cannot have a Tresbizz price. Only the publisher's reference price can be recorded.");
   }
 }
 

@@ -9,7 +9,7 @@
 //             provider idempotency key (so a retry after a timeout cannot refund twice). The provider accepting it makes it
 //             "processing". It becomes "succeeded" only when the provider says so (a verified webhook, or a synchronous confirmation),
 //             and only then do the payment, the order and the licences change. No provider configured => the refund is recorded as
-//             failed ("provider_not_configured"): LicenseHub never pretends money moved.
+//             failed ("provider_not_configured"): Tresbizz never pretends money moved.
 //   events    a verified provider event completes or fails a refund. Replays are ignored (the (provider, event id) ledger plus the
 //             refund's own final state), and an amount or currency that does not match the refund is rejected.
 //
@@ -45,7 +45,7 @@ export type RefundFailure =
   | "payment_not_found" | "payment_not_refundable" | "invalid_item" | "exceeds_line_total" | "licence_revealed" | "revealed_ack_required"
   /** An earlier refund on this payment failed with an unknown outcome at the provider: retry THAT refund before asking for another. */
   | "refund_outcome_unknown"
-  /** The provider reported a refund or dispute for this payment that LicenseHub cannot reconcile (a ProviderCase): no refund is created or sent until an administrator releases the hold. */
+  /** The provider reported a refund or dispute for this payment that Tresbizz cannot reconcile (a ProviderCase): no refund is created or sent until an administrator releases the hold. */
   | "payment_on_hold"
   | RefundAmountError;
 

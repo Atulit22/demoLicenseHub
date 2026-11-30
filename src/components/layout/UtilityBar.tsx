@@ -5,12 +5,12 @@ import { CompareLink } from "@/components/compare/CompareCount";
 import { WishlistLink } from "@/components/wishlist/WishlistCount";
 import { mainNav, utilityNav } from "@/lib/site";
 
-const item = "inline-flex items-center gap-1.5 hover:text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-tb-orange";
+const item = "inline-flex items-center gap-1.5 py-1.5 hover:text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-tb-orange";
 
 /** Slim dark bar above the header: catalogue shortcuts on the left; lists, help, language/currency and account on the right. */
 export function UtilityBar() {
   return (
-    <div className="bg-dark-strip text-xs text-on-dark-muted">
+    <nav aria-label="Utility" className="bg-dark-strip text-xs text-on-dark-muted">
       <div className="store-container flex h-8 items-center justify-between gap-4">
         <ul className="flex min-w-0 items-center gap-4">
           {mainNav.map((l) => (
@@ -43,6 +43,6 @@ export function UtilityBar() {
           </li>
         </ul>
       </div>
-    </div>
+    </nav>
   );
 }

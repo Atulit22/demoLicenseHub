@@ -350,7 +350,7 @@ async function unmatched(db: Db, provider: string, event: ProviderEvent): Promis
     await raiseException(db, {
       type: "payment_unmatched",
       severity: "critical",
-      summary: "A signed provider event reports a PAID checkout, but no LicenseHub payment holds that provider reference and the event does not name a known payment attempt. Money may have been taken for nothing. The provider keeps retrying; if the reference is stored later this closes by itself, otherwise reconcile it by hand (docs/PAYMENTS-STRIPE.md, \"A payment with no provider reference\").",
+      summary: "A signed provider event reports a PAID checkout, but no Tresbizz payment holds that provider reference and the event does not name a known payment attempt. Money may have been taken for nothing. The provider keeps retrying; if the reference is stored later this closes by itself, otherwise reconcile it by hand (docs/PAYMENTS-STRIPE.md, \"A payment with no provider reference\").",
       detail: { provider: clip(provider, 40), providerPaymentId: clip(event.providerPaymentId), eventId: clip(event.id), amountCents: event.amountCents, currency: event.currency, event: event.paymentRef ? "names an attempt that does not exist" : "names no payment attempt", claimedPaymentId: clip(event.paymentRef?.paymentId), claimedOrderId: clip(event.paymentRef?.orderId) },
       dedupeKey: unmatchedKey(provider, event.providerPaymentId),
     }).catch((e: unknown) => log("error", "payment.unmatched_exception_failed", { error: e instanceof Error ? e.name : "unknown" }));

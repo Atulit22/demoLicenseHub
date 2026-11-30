@@ -44,7 +44,9 @@ export function toView(p: Product, d: Directories): ProductView {
     priceCents: p.priceCents,
     listPriceCents: p.listPriceCents,
     priceBasis: p.priceBasis,
-    availability: p.availability,
+    // The status and the delivery note are what the storefront shows. The exact unit count and the source's own wording are internal ("not shown
+    // to customers", types/catalogue.ts) and the UI never reads them, so they are not sent to the browser (audit A6).
+    availability: { status: p.availability.status, quantity: null, text: null, delivery: p.availability.delivery },
     featured: p.featured,
     image: renderableImage(primary, p.name),
   };

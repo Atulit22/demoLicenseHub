@@ -15,7 +15,7 @@ export type MappingStatus = "unmapped" | "mapped" | "rejected";
 export interface SupplierRef {
   id: string;
   type: SupplierType;
-  /** The written agreement that lets LicenseHub resell through this supplier is on file. */
+  /** The written agreement that lets Tresbizz resell through this supplier is on file. */
   agreementConfirmed: boolean;
   active: boolean;
 }

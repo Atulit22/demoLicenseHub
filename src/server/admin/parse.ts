@@ -560,7 +560,7 @@ export function parseOwnStock(body: unknown): Result<{ supplierSku: string | nul
   if (!r.ok) return r;
   const b = r.value;
   const errors = unknownKeys(b, ["attestation", "supplierSku"]);
-  if (b.attestation !== true) errors.push("attestation must be true: it confirms that LicenseHub is authorised to resell this product");
+  if (b.attestation !== true) errors.push("attestation must be true: it confirms that Tresbizz is authorised to resell this product");
   let supplierSku: string | null = null;
   if (b.supplierSku !== undefined && b.supplierSku !== null && b.supplierSku !== "") {
     const s = text(b, "supplierSku", errors, { max: 64, required: true });

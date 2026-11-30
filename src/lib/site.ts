@@ -1,23 +1,23 @@
 // Names, copy and navigation that may change; keep them out of JSX.
 
 export const site = {
-  brand: "LicenseHub",
-  name: "LicenseHub",
-  tagline: "Software licenses, simplified.",
+  brand: "Tresbizz",
+  name: "Tresbizz",
+  tagline: "Software licences, simplified.",
   description: "A software catalogue with the licence type, term and platform stated up front.",
   /**
-   * Shown wherever a product is listed but LicenseHub has not confirmed supply or a price. Listing a
-   * product here does not mean LicenseHub is an authorised reseller of it.
+   * Shown wherever a product is listed but Tresbizz has not confirmed supply or a price. Listing a
+   * product here does not mean Tresbizz is an authorised reseller of it.
    */
-  referenceNotice: "Listed for reference. LicenseHub has not confirmed supply or pricing for this product, so it cannot be ordered yet.",
-  trademarkNotice: "Product names and trademarks belong to their owners. A listing does not mean LicenseHub is an authorised reseller.",
+  referenceNotice: "Listed for reference. Tresbizz has not confirmed supply or pricing for this product, so it cannot be ordered yet.",
+  trademarkNotice: "Product names and trademarks belong to their owners. A listing does not mean Tresbizz is an authorised reseller.",
   /** Short price qualifier used next to prices. */
   priceNote: "excl. VAT",
   /** Shown wherever totals appear. The tax engine is a later phase, so no rate is shown. */
   vatNote: "VAT calculated at checkout",
   /**
    * Legal and contact details, shown in the footer only for the fields that are set. Left null on
-   * purpose: they come from LicenseHub, and nothing here may be invented.
+   * purpose: they come from Tresbizz, and nothing here may be invented.
    */
   company: {
     legalName: null as string | null,
@@ -54,6 +54,13 @@ export const footerGroups = [
       { label: "Basket", href: "/checkout" },
     ],
   },
+] as const;
+
+/** Legal pages, linked from the footer (audit U1). Each page says plainly when its approved text has not been supplied yet. */
+export const legalNav = [
+  { label: "Terms of Sale", href: "/terms" },
+  { label: "Privacy notice", href: "/privacy" },
+  { label: "Refunds and withdrawal", href: "/refunds" },
 ] as const;
 
 export const notYetAvailable = "Not available yet";

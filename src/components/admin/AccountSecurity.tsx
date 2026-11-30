@@ -216,7 +216,7 @@ function RecoveryCodes({ codes, heading, onDone }: { codes: string[]; heading: s
         </ul>
         <div className="flex flex-wrap items-center gap-3">
           <QuietButton onClick={copy}>{copied ? "Copied" : "Copy codes"}</QuietButton>
-          <a download="licensehub-recovery-codes.txt" href={`data:text/plain;charset=utf-8,${encodeURIComponent(`LicenseHub administrator recovery codes\nEach code works once.\n\n${text}\n`)}`} className="inline-flex h-9 items-center rounded-store-sm border border-line-strong bg-surface px-3 text-[13px] font-medium hover:bg-surface-muted">Download</a>
+          <a download="tresbizz-recovery-codes.txt" href={`data:text/plain;charset=utf-8,${encodeURIComponent(`Tresbizz administrator recovery codes\nEach code works once.\n\n${text}\n`)}`} className="inline-flex h-9 items-center rounded-store-sm border border-line-strong bg-surface px-3 text-[13px] font-medium hover:bg-surface-muted">Download</a>
         </div>
         <label className="flex items-start gap-2 text-[13px]">
           <input type="checkbox" checked={saved} onChange={(e) => setSaved(e.target.checked)} className="mt-0.5 size-4" />

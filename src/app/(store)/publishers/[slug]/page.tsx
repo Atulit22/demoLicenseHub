@@ -51,6 +51,7 @@ async function Publisher({ params, searchParams }: Props) {
         {entry.description} {entry.productCount} {entry.productCount === 1 ? "product" : "products"} in the catalogue. Prices {site.priceNote}.
       </PageHeader>
       <div className="space-y-5 pt-6">
+        <h2 className="sr-only">Products</h2>
         <ProductGrid products={result.items} />
         <Pagination query={result.query} page={result.page} pageCount={result.pageCount} basePath={`/publishers/${entry.slug}`} />
       </div>

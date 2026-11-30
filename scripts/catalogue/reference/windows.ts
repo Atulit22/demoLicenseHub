@@ -57,7 +57,7 @@ const REQ_10: Product["requirements"] = {
 };
 // Windows 7 (PROV_7).
 const REQ_7: Product["requirements"] = { general: [], minimum: ["1 GHz or faster 32-bit or 64-bit processor", "1 GB RAM (32-bit) or 2 GB RAM (64-bit)", "16 GB (32-bit) or 20 GB (64-bit) available disk space"], recommended: [] };
-const NOT_CONFIRMED = "Licence terms, eligibility and delivery have not been confirmed for LicenseHub.";
+const NOT_CONFIRMED = "Licence terms, eligibility and delivery have not been confirmed for Tresbizz.";
 const EOL_10 = "Microsoft's support for Windows 10 ended on 14 October 2025; check Microsoft's lifecycle page for the current position.";
 const BUNDLE_NOTE = "Bundles combine software from more than one publisher; the publisher shown is the publisher of the Windows component.";
 

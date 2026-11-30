@@ -10,7 +10,7 @@ import { looksLikeLegacyXls, looksLikeXlsx, readXlsx, SpreadsheetError } from ".
 export const MAX_IMPORT_ROWS = 5000;
 export const MAX_IMPORT_CHARS = 1_000_000;
 
-/** Printable ASCII, no spaces: the shape of every key format LicenseHub's suppliers use (dashes, dots, plus, equals, ...). */
+/** Printable ASCII, no spaces: the shape of every key format Tresbizz's suppliers use (dashes, dots, plus, equals, ...). */
 const KEY_RE = /^[\x21-\x7e]{6,200}$/;
 const REGIONS = ["EU", "DACH", "UK", "US", "APAC", "WW"];
 

@@ -41,14 +41,14 @@ test("update, reopened and unresolved wordings differ and never claim anything w
   assert.match(providerCaseAlertEmail({ ...alert, change: "reopened" }, null).text, /case you had resolved has changed/);
   const unresolved = providerCaseAlertEmail({ ...alert, kind: "refund", classification: "unresolved_refund", orderNumber: null, holdsPayment: false, dueBy: null }, null);
   assert.match(unresolved.text, /cannot yet be told apart/);
-  assert.match(unresolved.text, /could not be tied to one LicenseHub payment/);
+  assert.match(unresolved.text, /could not be tied to one Tresbizz payment/);
   assert.match(unresolved.text, /no refund hold was placed/);
   const external = providerCaseAlertEmail({ ...alert, kind: "refund", classification: "external_refund" }, null);
-  assert.match(external.text, /refund made outside LicenseHub/);
+  assert.match(external.text, /refund made outside Tresbizz/);
   for (const m of [unresolved, external]) assert.doesNotMatch(m.text, /\b(has been|was) (refunded|fixed|resolved)\b/i);
 });
 
-test("isActivityEvent tells the notices from LicenseHub's own events", () => {
+test("isActivityEvent tells the notices from Tresbizz's own events", () => {
   assert.equal(isActivityEvent({ id: "e", type: "refund.activity", objectId: "re_1", livemode: null, providerEventType: "refund.created" }), true);
   assert.equal(isActivityEvent({ id: "e", type: "dispute.activity", objectId: "du_1", livemode: false, providerEventType: "charge.dispute.created" }), true);
   assert.equal(isActivityEvent({ id: "e", type: "refund.succeeded", providerPaymentId: "cs", amountCents: 1, currency: "EUR" }), false);

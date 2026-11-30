@@ -5,7 +5,7 @@ import { publicSellerDetails, sellerLines } from "./sellerDetails";
 
 const SETTINGS = {
   legalName: "Example Trading Ltd",
-  tradingName: "LicenseHub",
+  tradingName: "Tresbizz",
   address: "1 High Street\nSometown\nAB1 2CD",
   registrationNo: "01234567",
   vatId: "GB123456789",

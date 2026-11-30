@@ -1,4 +1,4 @@
-// Supply-side administration persistence: suppliers, the mapping of a supplier's SKU to a LicenseHub product, the
+// Supply-side administration persistence: suppliers, the mapping of a supplier's SKU to a Tresbizz product, the
 // supplier cost history and the pricing overview that sets cost, selling price and publisher reference price side by
 // side without ever mixing them. Reads are paged; writes run with their audit record in one transaction.
 //
@@ -253,7 +253,7 @@ export interface PricingRow {
   price: PriceSet | null;
   priceState: PriceState;
   priceValidFrom: Date | null;
-  /** Source of the figures: LicenseHub's own price, the publisher's reference price, or neither. */
+  /** Source of the figures: Tresbizz's own price, the publisher's reference price, or neither. */
   priceSource: "licensehub" | "publisher_reference" | "none";
   /** Cheapest current cost across mapped suppliers, in the price's currency when it matches. */
   supplierCost: { costCents: number; currency: string; supplierName: string } | null;
@@ -301,10 +301,10 @@ export async function listPricing(db: Db, f: ProductFilter, page: PageRequest, s
 export const OWN_STOCK_SLUG = "licensehub-own-stock";
 
 /**
- * The smallest guided setup for selling keys LicenseHub holds itself: ensure the internal supplier "LicenseHub own stock"
+ * The smallest guided setup for selling keys Tresbizz holds itself: ensure the internal supplier "Tresbizz own stock"
  * exists (type internal), is active and has its agreement attested, then map this commercial product to it. The existing
  * resale rule (a mapped supplier product whose supplier is active with a confirmed agreement) is then satisfied by the
- * existing code; nothing here decides authorisation. `attestation` is the administrator's statement that LicenseHub may
+ * existing code; nothing here decides authorisation. `attestation` is the administrator's statement that Tresbizz may
  * resell this product; it is recorded in the audit log under their name. One transaction, so it is all or nothing.
  */
 export async function setUpOwnStock(client: PrismaClient, actor: AuditActor, variantId: string, input: { supplierSku: string | null }) {
@@ -315,7 +315,7 @@ export async function setUpOwnStock(client: PrismaClient, actor: AuditActor, var
 
     let supplier = await tx.supplier.findUnique({ where: { slug: OWN_STOCK_SLUG }, select: { id: true, type: true, active: true, agreementConfirmed: true } });
     if (!supplier) {
-      supplier = await tx.supplier.create({ data: { slug: OWN_STOCK_SLUG, name: "LicenseHub own stock", type: "internal", active: true, agreementConfirmed: true }, select: { id: true, type: true, active: true, agreementConfirmed: true } });
+      supplier = await tx.supplier.create({ data: { slug: OWN_STOCK_SLUG, name: "Tresbizz own stock", type: "internal", active: true, agreementConfirmed: true }, select: { id: true, type: true, active: true, agreementConfirmed: true } });
       await appendAudit(tx, actor, { action: "supplier.create", entityType: "Supplier", entityId: supplier.id, metadata: { slug: OWN_STOCK_SLUG, type: "internal" } });
       await appendAudit(tx, actor, { action: "supplier.agreement", entityType: "Supplier", entityId: supplier.id, metadata: { from: false, to: true, attestedBy: actor.adminEmail } });
     } else if (!supplier.active || !supplier.agreementConfirmed) {

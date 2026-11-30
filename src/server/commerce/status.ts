@@ -5,7 +5,7 @@
 export const PRODUCT_STATUSES = ["draft", "pending_review", "active", "inactive", "discontinued"] as const;
 export type ProductStatus = (typeof PRODUCT_STATUSES)[number];
 
-/** `reference` = publisher information only. `commercial` = a record LicenseHub has sourced and priced. */
+/** `reference` = publisher information only. `commercial` = a record Tresbizz has sourced and priced. */
 export const CATALOGUE_ORIGINS = ["reference", "commercial"] as const;
 export type CatalogueOrigin = (typeof CATALOGUE_ORIGINS)[number];
 

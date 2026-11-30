@@ -1,6 +1,6 @@
-// Refunds and disputes that LicenseHub did not make: detection, an operator record, and a refund hold, through the real handlers on a real,
+// Refunds and disputes that Tresbizz did not make: detection, an operator record, and a refund hold, through the real handlers on a real,
 // throw-away PostgreSQL (src/server/testing/testdb.ts: its own temp data directory, a free port, the real migration files; it never reads
-// DATABASE_URL). Stripe is STUBBED at fetch: no network, no keys, no real events. This proves LicenseHub's behaviour against Stripe's documented
+// DATABASE_URL). Stripe is STUBBED at fetch: no network, no keys, no real events. This proves Tresbizz's behaviour against Stripe's documented
 // shapes; it is NOT a Stripe test-mode verification (docs/PAYMENTS-STRIPE.md, "Stripe test-mode verification plan").
 //
 // Throughout: nothing here may change an order, a payment, a licence or the refund ledger because of an external event (`snapshot`).
@@ -206,7 +206,7 @@ test("a verified external full refund: ONE case holds the payment, one critical 
   const ex = await caseExceptions();
   assert.equal(ex.length, 1);
   assert.deepEqual([ex[0].type, ex[0].severity, ex[0].status, ex[0].orderId, ex[0].paymentId], ["provider_refund_external", "critical", "open", order.id, payment.id]);
-  assert.match(ex[0].summary, /NOT in LicenseHub's refund ledger/);
+  assert.match(ex[0].summary, /NOT in Tresbizz's refund ledger/);
   assert.match(ex[0].summary, /HOLD/);
   assert.equal(await t.db.adminAuditLog.count({ where: { action: "provider_case.open", entityId: c.id } }), 1);
   assert.equal(await snapshot(), before, "no licence, order, payment or refund-ledger change, and no customer email");
@@ -240,7 +240,7 @@ test("two cases for UNMATCHED payments racing to create the same case also end a
 
 // ---------- known versus external refunds ----------
 
-test("a refund LicenseHub made is NOT an alert: by provider id, by its own id in the metadata, and when the event beats the saved provider id", async () => {
+test("a refund Tresbizz made is NOT an alert: by provider id, by its own id in the metadata, and when the event beats the saved provider id", async () => {
   const { payment } = await paidOrder();
   const made = await refundAs(payment.id, 5_000);
   assert.equal(made.status, 201, JSON.stringify(await json(made)));
@@ -248,7 +248,7 @@ test("a refund LicenseHub made is NOT an alert: by provider id, by its own id in
   assert.deepEqual([row.status, row.providerRefundId?.startsWith("re_lh_")], ["processing", true]);
   const before = await snapshot();
 
-  // 1. the event carries no LicenseHub metadata (e.g. stripped), but the ledger holds that provider id
+  // 1. the event carries no Tresbizz metadata (e.g. stripped), but the ledger holds that provider id
   setRefund(row.providerRefundId!, { amount: 5_000 });
   assert.deepEqual([(await json(await deliver(refundEvt(row.providerRefundId!, "refund.created", { amount: 5_000 }), { env: OPS_ENV }))).outcome, (await json(await deliver(refundEvt(row.providerRefundId!, "refund.updated"), { env: OPS_ENV }))).reason], ["ignored", "known_refund"]);
 
@@ -260,7 +260,7 @@ test("a refund LicenseHub made is NOT an alert: by provider id, by its own id in
 
   assert.equal(await t.db.providerCase.count(), 0);
   assert.equal((await caseExceptions()).length, 0);
-  assert.equal(await t.db.emailOutbox.count({ where: { template: "provider_case_alert" } }), 0, "no alert for normal LicenseHub refunds, even with recipients configured");
+  assert.equal(await t.db.emailOutbox.count({ where: { template: "provider_case_alert" } }), 0, "no alert for normal Tresbizz refunds, even with recipients configured");
   assert.equal(await snapshot(), before);
 });
 
@@ -313,7 +313,7 @@ test("an external refund that FAILED or was cancelled before anyone saw it moved
   assert.deepEqual([c.providerStatus, c.status, c.holdsPayment], ["failed", "open", true], "a later event never closes or releases a case");
 });
 
-test("an external refund while a LicenseHub refund is in flight without a provider id cannot be told apart: recorded as UNRESOLVED, not claimed as external", async () => {
+test("an external refund while a Tresbizz refund is in flight without a provider id cannot be told apart: recorded as UNRESOLVED, not claimed as external", async () => {
   const { payment } = await paidOrder();
   world.refundMode = "timeout";
   assert.equal((await refundAs(payment.id, 4_000)).status, 201);
@@ -507,7 +507,7 @@ test("unknown objects: not at Stripe for this account, no checkout of ours, a ch
   await quiet(refundEvt("re_other_pi"), "not_ours"); // a payment intent with no checkout
   world.sessionsByIntent.pi_SHARED = [{ id: "cs_live_not_stored", payment_intent: "pi_SHARED", amount_total: 12_500, currency: "eur" }];
   setRefund("re_shared", { payment_intent: "pi_SHARED" });
-  await quiet(refundEvt("re_shared"), "not_ours"); // a checkout LicenseHub never stored (another application on the account)
+  await quiet(refundEvt("re_shared"), "not_ours"); // a checkout Tresbizz never stored (another application on the account)
   setRefund("re_no_ids", { payment_intent: null, charge: null });
   await quiet(refundEvt("re_no_ids"), "not_ours");
   world.charges.ch_nopi = { id: "ch_nopi", payment_intent: null };
@@ -533,7 +533,7 @@ test("inconsistent objects are UNRESOLVED, never matched by guess: wrong amount,
   setRefund("re_big", { amount: 99_999 });
   setDispute("du_cur", { currency: "usd" });
   for (const evt of [refundEvt("re_cur"), refundEvt("re_big"), disputeEvt("du_cur")]) assert.equal((await json(await deliver(evt))).matched, false);
-  // two LicenseHub payments linked to one provider payment intent
+  // two Tresbizz payments linked to one provider payment intent
   const b = await paidOrder("K2");
   world.sessionsByIntent[PI] = [world.sessionsByIntent[PI][0], { id: b.cs, object: "checkout.session", payment_intent: PI, amount_total: b.payment.amountCents, currency: "eur" }];
   setRefund("re_two", { amount: 100 });

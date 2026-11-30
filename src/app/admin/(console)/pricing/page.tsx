@@ -9,7 +9,7 @@ export const metadata = { title: "Pricing" };
 export default function PricingPage({ searchParams }: { searchParams: SP }) {
   return (
     <>
-      <PageHead title="Pricing" description="LicenseHub’s selling price, the publisher’s reference price and the supplier’s cost, side by side and never mixed. Amounts are whole cents; this list shows the default currency. Edit a price on the product’s page." />
+      <PageHead title="Pricing" description="Tresbizz’s selling price, the publisher’s reference price and the supplier’s cost, side by side and never mixed. Amounts are whole cents; this list shows the default currency. Edit a price on the product’s page." />
       <Suspense fallback={<TableSkeleton label="Loading prices" />}>
         <Content searchParams={searchParams} />
       </Suspense>
@@ -25,7 +25,7 @@ async function Content({ searchParams }: { searchParams: SP }) {
     const th = { base: sp, path: "/admin/pricing", current: sort, dir };
     return (
       <div className="space-y-4">
-        <Notice tone="info">VAT is not applied here. Whether an amount includes VAT is recorded as published; the tax rules, supplied by LicenseHub, decide the tax at checkout.</Notice>
+        <Notice tone="info">VAT is not applied here. Whether an amount includes VAT is recorded as published; the tax rules, supplied by Tresbizz, decide the tax at checkout.</Notice>
         <Panel flush>
           <FilterForm action="/admin/pricing" active={active}>
             <SearchField defaultValue={filter.q} placeholder="Name, SKU, publisher" />
@@ -67,11 +67,11 @@ async function Content({ searchParams }: { searchParams: SP }) {
                       <Td align="right">{r.supplierCost ? <span title={`From ${r.supplierCost.supplierName}`}>{formatMoney(r.supplierCost.costCents, r.supplierCost.currency)}</span> : <span className="text-fg-subtle">None</span>}</Td>
                       <Td align="right">{r.price?.sellingPriceCents != null ? formatMoney(r.price.sellingPriceCents, r.price.currency) : <span className="text-fg-subtle">None</span>}</Td>
                       <Td align="right">{r.price?.referencePriceCents != null ? formatMoney(r.price.referencePriceCents, r.price.currency) : <span className="text-fg-subtle">None</span>}</Td>
-                      <Td align="right">{r.margin ? <span title={`${formatMoney(r.margin.marginCents, r.price?.currency ?? "EUR")}`}>{formatBps(r.margin.marginBps)}</span> : <span className="text-fg-subtle" title="Needs a tax-exclusive LicenseHub selling price and a supplier cost in the same currency">n/a</span>}</Td>
+                      <Td align="right">{r.margin ? <span title={`${formatMoney(r.margin.marginCents, r.price?.currency ?? "EUR")}`}>{formatBps(r.margin.marginBps)}</span> : <span className="text-fg-subtle" title="Needs a tax-exclusive Tresbizz selling price and a supplier cost in the same currency">n/a</span>}</Td>
                       <Td mono>{r.price?.currency ?? "—"}</Td>
                       <Td>{r.price ? (r.price.taxInclusive ? "Incl. VAT" : "Excl. VAT") : "—"}<div className="text-xs text-fg-muted">{humanize(r.taxClass)} class</div></Td>
                       <Td className="whitespace-nowrap text-fg-muted">{r.priceValidFrom ? formatDate(r.priceValidFrom) : "—"}</Td>
-                      <Td>{r.priceSource === "licensehub" ? <Badge tone="info">LicenseHub</Badge> : r.priceSource === "publisher_reference" ? <Badge>Publisher reference</Badge> : <span className="text-fg-subtle">—</span>}</Td>
+                      <Td>{r.priceSource === "licensehub" ? <Badge tone="info">Tresbizz</Badge> : r.priceSource === "publisher_reference" ? <Badge>Publisher reference</Badge> : <span className="text-fg-subtle">—</span>}</Td>
                       <Td><StatusBadge value={r.status} /></Td>
                     </tr>
                   ))}

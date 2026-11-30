@@ -3,7 +3,7 @@
 // ./providers (stripe.ts for real money, fake.ts for development) and are chosen by providers/index.ts.
 //
 // Never stored or handled here: card numbers, CVV, or any raw payment credential. Card entry happens on
-// the provider's hosted page; LicenseHub only sees the provider's references and statuses.
+// the provider's hosted page; Tresbizz only sees the provider's references and statuses.
 
 import type { Currency } from "./money";
 import { setPaymentStatus, transitionOrder, type Order } from "./order";
@@ -35,7 +35,7 @@ export interface ProviderPaymentState {
 
 export type ProviderEventType = "payment.pending" | "payment.authorized" | "payment.paid" | "payment.failed" | "payment.refunded" | "refund.succeeded" | "refund.failed";
 
-/** A provider webhook after signature verification, in LicenseHub's own vocabulary. */
+/** A provider webhook after signature verification, in Tresbizz's own vocabulary. */
 export interface ProviderEvent {
   /** The provider's unique event id; the basis for replay protection. */
   id: string;
@@ -49,7 +49,7 @@ export interface ProviderEvent {
   providerRefundId?: string;
   failureCode?: string;
   /**
-   * Which local payment attempt the provider says this event is for, read from data LicenseHub itself put on the checkout (never from the
+   * Which local payment attempt the provider says this event is for, read from data Tresbizz itself put on the checkout (never from the
    * request). Present only on events that passed signature verification. It is a CLAIM to be proven (provider, order, amount, currency)
    * before any reference is attached; see repositories/payments.ts bindProviderReference.
    */
@@ -57,7 +57,7 @@ export interface ProviderEvent {
 }
 
 /**
- * A verified provider notification about a refund or a dispute that is NOT part of LicenseHub's refund flow (a refund LicenseHub made carries
+ * A verified provider notification about a refund or a dispute that is NOT part of Tresbizz's refund flow (a refund Tresbizz made carries
  * its own metadata and arrives as refund.succeeded / refund.failed). It names an object only: nothing in it is trusted as a pointer to a
  * local payment. The object is read back from the provider (resolveActivity) and matched from the provider's identifiers.
  */
@@ -91,7 +91,7 @@ export type ResolvedActivity =
       reason: string | null;
       /** Disputes: the evidence deadline. */
       dueBy: Date | null;
-      /** A refund's own LicenseHub marker (metadata), if any. It is a claim: it is only ever used to RECOGNISE a refund the ledger already holds. */
+      /** A refund's own Tresbizz marker (metadata), if any. It is a claim: it is only ever used to RECOGNISE a refund the ledger already holds. */
       licensehubRefundId: string | null;
       /** Every checkout the provider links to this payment intent (all pages read). Empty when the payment was not made through a checkout. */
       checkouts: { providerPaymentId: string; amountCents: number; currency: Currency; paymentIntentId: string | null }[];
@@ -105,7 +105,7 @@ export interface PaymentProvider {
   /** Must verify the signature over the RAW body and throw WebhookVerificationError when it does not match. */
   verifyWebhook(input: { rawBody: string; headers: Readonly<Record<string, string | undefined>> }): ProviderEvent | ProviderActivityEvent;
   /**
-   * Reads a refund or dispute back from the provider (its own API, with LicenseHub's credentials) and the checkout(s) behind it. Throws
+   * Reads a refund or dispute back from the provider (its own API, with Tresbizz's credentials) and the checkout(s) behind it. Throws
    * PaymentProviderError when the provider cannot be reached or answers with anything but "no such object": the caller must then NOT
    * acknowledge the event, so the provider retries it.
    */
@@ -133,7 +133,7 @@ export class WebhookVerificationError extends Error {
     this.name = "WebhookVerificationError";
   }
 }
-/** A correctly signed webhook this application has no use for (another event type, a refund made outside LicenseHub). Answered 200, changes nothing. */
+/** A correctly signed webhook this application has no use for (another event type, a refund made outside Tresbizz). Answered 200, changes nothing. */
 export class IgnoredWebhookEvent extends Error {
   readonly reason: string;
   constructor(reason: string) {

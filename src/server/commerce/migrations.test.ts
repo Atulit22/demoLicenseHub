@@ -63,7 +63,7 @@ test("variants: SKU and slug are unique when present; many variants may have no 
   await rejects(`INSERT INTO "ProductVariant"(id,"catalogueProductId","familyId",slug,name,"updatedAt") VALUES ('v3','v3','fam','var','dup', now())`, /ProductVariant_slug_key/);
 });
 
-test("carts: one line per variant, positive quantity, snapshot must be a LicenseHub price, one open cart per customer", async () => {
+test("carts: one line per variant, positive quantity, snapshot must be a Tresbizz price, one open cart per customer", async () => {
   await db.exec(`INSERT INTO "Cart"(id,"customerId",currency,"updatedAt") VALUES ('c1','cus','EUR', now())`);
   await db.exec(`INSERT INTO "CartItem"(id,"cartId","variantId",quantity,"unitPriceCents",currency,"priceBasis","updatedAt") VALUES ('i1','c1','var',1,100,'EUR','licensehub', now())`);
   await rejects(`INSERT INTO "CartItem"(id,"cartId","variantId",quantity,"unitPriceCents",currency,"priceBasis","updatedAt") VALUES ('i2','c1','var',1,100,'EUR','licensehub', now())`, /CartItem_cartId_variantId_key/);

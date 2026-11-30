@@ -11,7 +11,7 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   await connection();
   const base = (loadConfig(process.env).siteUrl ?? "http://localhost:3000").replace(/\/$/, "");
   const [slugs, publishers] = await Promise.all([getStaticProductSlugs(MAX_PRODUCTS), getPublisherEntries()]);
-  const pages = ["", "/products", "/categories", "/publishers", "/help"];
+  const pages = ["", "/products", "/categories", "/publishers", "/help", "/terms", "/privacy", "/refunds"];
   return [
     ...pages.map((p) => ({ url: `${base}${p}` })),
     ...slugs.map((s) => ({ url: `${base}/products/${encodeURIComponent(s)}` })),

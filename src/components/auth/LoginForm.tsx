@@ -42,12 +42,12 @@ export function LoginForm() {
         {busy ? "Signing in…" : "Sign in"}
       </Button>
       <p className="flex flex-wrap justify-between gap-2 text-sm">
-        <Link href="/forgot-password" className="text-primary hover:underline">
+        <Link href="/forgot-password" className="text-primary underline underline-offset-2 hover:no-underline">
           Forgot your password?
         </Link>
         <span className="text-fg-muted">
           New here?{" "}
-          <Link href="/register" className="text-primary hover:underline">
+          <Link href="/register" className="text-primary underline underline-offset-2 hover:no-underline">
             Create an account
           </Link>
         </span>

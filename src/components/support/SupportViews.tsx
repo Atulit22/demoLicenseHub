@@ -303,7 +303,7 @@ export function TicketThread({ id }: { id: string }) {
       <ol className="space-y-3">
         {t.messages.map((m) => (
           <li key={m.id} className={cx("rounded-store border px-4 py-3", m.author === "staff" ? "border-action/30 bg-action-soft/40" : "border-line bg-surface")}>
-            <p className="text-xs text-fg-muted"><span className="font-medium text-fg">{m.author === "staff" ? "LicenseHub support" : "You"}</span> · {when(m.createdAt)}</p>
+            <p className="text-xs text-fg-muted"><span className="font-medium text-fg">{m.author === "staff" ? "Tresbizz support" : "You"}</span> · {when(m.createdAt)}</p>
             <p className="mt-1 whitespace-pre-wrap break-words text-sm">{m.body}</p>
           </li>
         ))}

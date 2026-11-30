@@ -89,7 +89,7 @@ test("a valid CSV imports: products are commercial drafts exactly as the admin's
 
   const v = await t.db.productVariant.findMany({ orderBy: { slug: "asc" }, include: { family: true, prices: true } });
   assert.equal(v.length, 3);
-  assert.ok(v.every((x) => x.status === "draft" && x.origin === "commercial" && x.availability === "unknown" && x.importId === out.importId && x.sourceName === "LicenseHub administration"));
+  assert.ok(v.every((x) => x.status === "draft" && x.origin === "commercial" && x.availability === "unknown" && x.importId === out.importId && x.sourceName === "Tresbizz administration"));
   const suite = v.find((x) => x.slug === "import-suite")!;
   assert.deepEqual([suite.sku, suite.variantLabel, suite.licenceType, suite.region, suite.platforms, suite.family.publisherId, suite.family.categoryId], ["IMP-1", "1 device", "perpetual", "EU", ["Windows", "macOS"], pubId, catId]);
   assert.deepEqual(suite.prices.map((p) => [p.currency, p.sellingPriceCents, p.listPriceCents, p.priceBasis, p.taxInclusive]), [["EUR", 4990, 7990, "licensehub", false]]);

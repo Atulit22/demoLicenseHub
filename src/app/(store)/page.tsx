@@ -93,7 +93,7 @@ async function HomeContent() {
         <PublisherEditorial entries={publishers} />
       </Section>
 
-      {/* 7. Why LicenseHub (light), then the closing brand statement (dark) */}
+      {/* 7. Why Tresbizz (light), then the closing brand statement (dark) */}
       <HomeTrust />
       <BrandStatement />
     </>

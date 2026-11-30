@@ -37,7 +37,7 @@ async function Content({ params, searchParams }: { params: IdParams; searchParam
               {!canWrite && <p className="mt-3 text-xs text-fg-muted">Suppliers move money, so changing them needs the supplier permission.</p>}
             </Panel>
 
-            <Panel title="Supplier products" flush description="The supplier’s own SKUs and where they are mapped to a LicenseHub product.">
+            <Panel title="Supplier products" flush description="The supplier’s own SKUs and where they are mapped to a Tresbizz product.">
               {mappings.items.length === 0 ? (
                 <EmptyState title="No supplier products" action={can(ctx, "supplier:map") ? <Link href="/admin/supplier-mappings/new" className="text-[13px] text-primary hover:underline">Add a mapping</Link> : undefined}>
                   Nothing has been imported or mapped for this supplier.
@@ -47,7 +47,7 @@ async function Content({ params, searchParams }: { params: IdParams; searchParam
                   <TableWrap label="Supplier products">
                     <table className={tableClass}>
                       <thead>
-                        <tr><Th>Supplier SKU</Th><Th>LicenseHub product</Th><Th>Mapping</Th><Th>Authorisation</Th><Th align="right">Cost</Th></tr>
+                        <tr><Th>Supplier SKU</Th><Th>Tresbizz product</Th><Th>Mapping</Th><Th>Authorisation</Th><Th align="right">Cost</Th></tr>
                       </thead>
                       <tbody>
                         {mappings.items.map((m) => (
@@ -69,7 +69,7 @@ async function Content({ params, searchParams }: { params: IdParams; searchParam
           </div>
 
           <div className="space-y-4">
-            <Panel title="Resale agreement" description="Nothing sells through a supplier without a written agreement that allows LicenseHub to resell.">
+            <Panel title="Resale agreement" description="Nothing sells through a supplier without a written agreement that allows Tresbizz to resell.">
               <p className="mb-3 text-[13px]">{s.agreementConfirmed ? "A signed agreement is recorded as on file." : "No agreement is recorded as on file."}</p>
               <AgreementControl supplierId={s.id} confirmed={s.agreementConfirmed} readOnly={!canWrite} />
             </Panel>
