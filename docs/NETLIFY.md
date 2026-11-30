@@ -35,8 +35,40 @@ Limits that matter here:
 | Scheduled functions: **30 s**, production deploys only, UTC, no payload | The trigger gives up after 25 s and reports a failure; the job itself continues in the app function. Deploy previews and branch deploys never run the schedule. |
 | Edge-runtime SSR runs in the function region | Not used by this app. |
 | Netlify evaluates `headers`/redirects after middleware | `src/proxy.ts` (admin gate, one legacy redirect) and `next.config.ts` headers both exist. Verify the response headers on a deploy (section 8). |
-| Node.js middleware cannot use `fs` or C++ addons | `src/proxy.ts` uses neither. It does query the database (one indexed lookup, `repositories/productSlugExists.ts`) so an unknown product slug answers a real 404; Prisma 7 with `@prisma/adapter-pg` is pure JavaScript. **Unverified on Netlify**: on the first deploy check that a product page (200) and an unknown slug (404) both answer, and that logs show no proxy errors. The check fails open: if the database cannot be reached the request carries on to the page. If Netlify cannot run it, remove the `unknownProductSlug` branch in `src/proxy.ts`; the site then reverts to a branded not-found page with status 200 and `noindex`. |
+| Node.js middleware cannot use `fs` or C++ addons | `src/proxy.ts` uses neither. It queries the database once per product page (indexed lookup, `repositories/productSlugExists.ts`) so an unknown product slug answers a real HTTP 404; Prisma 7 with `@prisma/adapter-pg` is pure JavaScript. Netlify does not document `proxy.ts` or 404 handling, so this is **unverified on Netlify**: see "Unknown product slugs and a genuine HTTP 404" below for the investigation, the `npm run smoke` check to run after the first deploy, and the fallbacks. A 200 not-found page is not an accepted outcome. |
 | Dev-only code (`embedded-postgres`, `@electric-sql/pglite`) | devDependencies, used only by `npm run db:dev` and tests; not part of the runtime bundle. `/api/dev/*` answers 404 in production. |
+
+### Unknown product slugs and a genuine HTTP 404 (investigated 17 Nov 2026)
+
+**The problem.** The product page streams from inside `<Suspense>` (Cache Components). Next.js documents that a response which has started streaming keeps its `200` status, so
+`notFound()` inside the page can only render a not-found page with status 200 (a "soft 404"). A branded not-found page with 200 is **not accepted** for this project.
+Next.js's own documented remedy ("Status codes" in the loading.js docs, and the `notFound` docs) is to decide *before* the response body streams, in Proxy.
+
+**What Netlify documents** (docs.netlify.com, Next.js overview, read 17 Nov 2026): Next.js Middleware has "full support", implemented through Netlify Edge Functions, with two stated
+limitations for **Node.js middleware**: C++ addons and the filesystem are not supported; headers and redirects are evaluated *after* middleware; Cache Components has "full support";
+the runtime "actively maintain[s] the adapter to support all Next.js versions starting from 13.5". **The page does not name `proxy.ts` (the Next 16 name for middleware), does not name
+Next.js 16, and says nothing about 404 status codes.** Searching for Netlify-specific statements about `notFound()` under Cache Components found only old forum threads and a runtime
+commit; nothing authoritative. So the combination is **neither confirmed nor refuted by Netlify's documentation**.
+
+**What is implemented.** `src/proxy.ts` asks `productSlugExists` (one indexed query, `src/server/repositories/productSlugExists.ts`, same visibility rule as the catalogue) for every
+`/products/<slug>`; an unknown, hidden (draft, pending review, discontinued) or malformed slug is rewritten to a route that does not exist, so the site's branded not-found page is served
+with a real **404** and `noindex`. A retired slug (alias) of a visible product counts as existing because the page redirects it. Prisma 7 with `@prisma/adapter-pg` is pure JavaScript (no C++
+addon, no filesystem), which is what the Netlify limitation requires. The check **fails open**: if the database cannot be reached the request carries on to the page, so a database fault never
+turns a real product into a 404 (it then falls back to the soft 404, never to an outage).
+
+**Verified locally:** a production build served by `next start`: every product in the seeded catalogue answered the expected status over HTTP (visible 200, hidden 404); unknown and
+malformed slugs answered 404; a database outage did not break requests. Tests: `productSlugExists.integration.ts` (the check and the page agree on every seeded slug, hidden products,
+aliases, malformed and oversize slugs), `productPath.test.ts`, the administration browser suite (a draft answers 404, a live product 200, unknown and malformed 404) and `npm run smoke`.
+
+**NOT verified on Netlify.** After the first deploy run, from any machine:
+```
+npm run smoke -- https://<site> --product <a live product slug> --hidden <a draft product slug>
+```
+It must report the live product as 200 and the hidden, unknown and malformed slugs as 404, and the security headers present. If the unknown slug answers 200 there, Netlify is not running the
+proxy lookup (or cannot reach the database from it). **Platform limitation and fallbacks, in order:** (1) check the Netlify function logs for a proxy error and that `DATABASE_URL` is set for the
+*Functions* scope; (2) if Netlify's Node middleware cannot open a database connection, the alternative that stays on the same architecture is to move the lookup behind an internal route handler
+(`GET /api/internal/product-exists`) that the proxy calls with `fetch` (one extra function invocation per product page); (3) only if neither works is a 200 not-found page left, and that must
+be accepted explicitly by the owner: do not ship it silently.
 
 No feature of this app was found to be unsupported. That is a documentation finding, not a deployment test.
 

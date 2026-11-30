@@ -10,6 +10,7 @@ No application code was changed.
 | [03-delivery-plan.md](03-delivery-plan.md) | Readiness verdict, prioritised action plan, delivery checklist |
 | [04-ui-ux-review.md](04-ui-ux-review.md) | UI/UX walk-through from a licence buyer's view: trust and legal information, purchase details, forms, mobile, accessibility, SEO |
 | [06-api-database-exposure.md](06-api-database-exposure.md) | Can anything other than the frontend reach the APIs or database? Inventory of all 95 endpoints with their gates, each verified live as four kinds of caller, plus database hardening |
+| [07-closeout.md](07-closeout.md) | Every finding above re-checked against the current code: done, already done, external, or open, with the proof |
 | [05-security-abuse-protection.md](05-security-abuse-protection.md) | Bots, AI crawlers, DDoS, injection, script attacks, account abuse, licence fraud: what protects the app today and what is missing |
 
 The existing design docs in `docs/` stay the source of truth for each subsystem. The audit links to them rather than repeating them.
@@ -58,3 +59,4 @@ The before-fix run used the integration tests only; the after-fix run also exerc
 - 2026-10-31: UI/UX review (04) and security / abuse-protection review (05). Documentation only, no code changes.
 - 2026-10-31: axe-core accessibility audit and contrast measurement added to 04 (U20 resolved as a pass, U26–U30 added).
 - 2026-10-31: API and database exposure review (06), with re-runnable inventory and probe scripts in `tools/`. Documentation only. Next: B1 email provider, B2 legal content, M2 CSP, and the deploy items in [03-delivery-plan.md](03-delivery-plan.md). When a finding is fixed, mark it in 02 with the commit hash rather than deleting it.
+- 2026-11-16: closeout against the current code ([07-closeout.md](07-closeout.md)): legal pages, request-gate hardening (streamed body cap, cross-site refusal), cart-creation limit, registration honeypot, public-payload allow-list test (and removal of stock count and supplier wording from the public view), JSON-LD, canonical and OpenGraph tags, AI-crawler switch, accessibility and copy fixes. External items are listed there.

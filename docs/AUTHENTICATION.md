@@ -103,6 +103,12 @@ The merge is one transaction with both carts locked in id order; the anonymous c
 
 Every non-GET request must carry an `Origin` equal to `NEXT_PUBLIC_SITE_URL` (missing or different: `403 origin_not_allowed`) and `Content-Type: application/json` (so an HTML form cannot post). Session cookies are `SameSite=Lax` / `Strict`. No GET changes state. Tests cover login, logout, register, forgot/reset, verify, password change, profile, address and admin mutations with cross-origin, absent and look-alike origins. No CSRF library was needed. `NEXT_PUBLIC_SITE_URL` must be set correctly in every environment or all mutations are refused.
 
+**Cross-site browser requests are refused explicitly** (final audit A2): any request to a `route()` endpoint, read or write, that carries `Sec-Fetch-Site: cross-site` answers `403 cross_site_not_allowed` before authentication, so the read endpoints no longer depend only on the absence of CORS headers and `SameSite` cookies. Clients that send no such header (curl, server-to-server, scheduler calls) are not affected, and are still held to the Origin check on writes. A test fails if any source file sets an `Access-Control-Allow-*` header or a `SameSite=None` cookie.
+
+**Request bodies are capped while they are read** (final audit S6): `readJson` refuses a declared `Content-Length` over the cap before reading, and otherwise stops reading at the cap, so an oversized body is never buffered (default 16 KB; the import endpoints raise it deliberately).
+
+**Registration honeypot** (final audit S3): the register form carries a hidden `website` field. A request that fills it is refused with the same `400 invalid_request` as any bad body and creates no account. It is a cheap filter, not a CAPTCHA; a human-verification challenge (Turnstile or similar) needs an account with a provider and is listed in `docs/EXTERNAL-SETUP.md`.
+
 ## Security headers
 
 `next.config.ts` sets `X-Content-Type-Options`, `X-Frame-Options: DENY`, `Referrer-Policy`, `Permissions-Policy` and HSTS on all routes, and `no-referrer` + `no-store` on the token pages. A **report-only** Content-Security-Policy (`src/server/security/csp.ts`) is sent on every route, with reports to `POST /api/csp-report` (sanitised, logged, no database). It enforces nothing yet; switching to enforcing, and later to a nonce or hash policy that drops `'unsafe-inline'` for scripts, are separate steps (docs/SECURITY-AUDIT.md).

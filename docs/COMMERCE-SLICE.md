@@ -57,6 +57,7 @@ exceeded rule answers 429 with `Retry-After`. Override any default with `RATE_LI
 | `resendVerification` | 5 / hour | customer (account) | `POST /api/auth/resend-verification` |
 | `resendVerificationAddress` | 20 / hour | client address | `POST /api/auth/resend-verification` (checked after the account rule) |
 | `passwordChange` | 10 / hour | customer (account) | `POST /api/customer/password` (wrong-password guesses count) |
+| `cartCreate` | 100 / 10 min | client address | `POST /api/cart`, **only when it creates a new anonymous cart** (a caller who already owns a cart, or is signed in, is not counted). It adds a row for a caller who is nobody, so it is bounded: audit S10/A4 |
 | `payment` | 20 / 10 min | customer | `POST /api/payments` |
 | `reveal` | 30 / 10 min | customer | `POST /api/orders/<id>/licences/<assignmentId>/reveal` |
 | `orderCancel` | 10 / 10 min | customer | `POST /api/orders/<id>/cancel` |

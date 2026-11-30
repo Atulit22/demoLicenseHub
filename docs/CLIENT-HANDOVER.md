@@ -64,6 +64,8 @@ can read. Verified in the restore drill: a restored copy decrypts with the origi
 | Database, migrations, roles | `docs/DATABASE.md`, `prisma/roles.sql` |
 | Security status | `docs/SECURITY-AUDIT.md` |
 | Stripe set-up and edge cases | `docs/PAYMENTS-STRIPE.md` |
+| **Ordered external setup (Stripe, Postmark, Neon, Netlify, backups, monitoring)** | `docs/EXTERNAL-SETUP.md` |
+| **What is verified, unverified and blocked (the completion ledger)** | `docs/COMPLETION-LEDGER.md` |
 | Demo seed / reset | `docs/DEMO.md` |
 | Every environment variable | `.env.example` (the architecture test keeps it equal to what the code reads) |
 | What was run before staging, and the results | `docs/PRE_DEPLOYMENT_COMPLETION_REPORT.md` |

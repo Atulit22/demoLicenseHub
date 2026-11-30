@@ -67,6 +67,20 @@ the actors behind status changes and refunds. Tests: `customerExport.integration
 
 The owner chooses A, B or neither (B11). Recommendation in `docs/NEXT_DEVELOPMENT_PHASES.md`: B.
 
+## Final-audit follow-up (request gate, public payloads, abuse controls)
+
+Done in code after `docs/final-audit/` (see `docs/final-audit/07-closeout.md` for every finding and its status):
+
+| Finding | What changed | Proof |
+|---|---|---|
+| S6 body buffered before the size check | `readJson` streams with a hard cap (`security/body.ts`) | `commerce/gate.test.ts`: a declared 10 MB body pulls nothing; a 50 MB undeclared stream stops near the cap |
+| A2 reads not checked for same-site | `Sec-Fetch-Site: cross-site` is refused in `route()`; a test forbids CORS headers and `SameSite=None` in source | `gate.test.ts`, `abuseControls.integration.ts` |
+| A6 nothing pinned the public payload | allow-list test on the card and detail views; `availability.quantity` and `.text` (stock count, supplier wording) are no longer sent to the browser | `catalogue/exposure.test.ts` |
+| S10 / A4 anonymous cart creation unlimited | `cartCreate` limiter, 100 per 10 min per address, counted only when a new anonymous cart is created | `abuseControls.integration.ts` |
+| S3 no bot filter on registration | hidden honeypot field, refused as an invalid body | `abuseControls.integration.ts` |
+| S2 AI-crawler policy | `ROBOTS_BLOCK_AI_CRAWLERS=true` adds Disallow rules for known AI crawlers (off by default: a business decision) | `lib/robotsRules.test.ts` |
+| U23 structured data | `Product` JSON-LD, an `Offer` only for a LicenseHub-priced in-stock product, `<` escaped | `lib/seo.test.ts` |
+
 ## Residual risks after this phase
 
 | Risk | Severity | What closes it |

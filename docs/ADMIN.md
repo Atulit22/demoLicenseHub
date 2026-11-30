@@ -208,8 +208,23 @@ acting administrator's authority is re-read inside the lock; a role or status ch
   (that order's fulfilment fails visibly for a person to act on); the key page shows "expired". A customer sees "Valid until <date> UTC" or "Expired <date> UTC"
   next to a licence **only when a date was recorded**; no date is ever invented. Keys stocked without one behave exactly as before. A key a customer already
   holds is never revoked or hidden because its date passed. Database: `LicenceInventory.expiresAt` / `expiryRef` (both set or both empty, enforced by a check
-  constraint); migration `20261202000000_licence_expiry` is additive. **Open decision:** whether a customer may still *reveal* a key after its expiry
-  (today they may: they paid for it and it is theirs to read) and whether expiring-soon unsold stock should raise an alert.
+  constraint); migration `20261202000000_licence_expiry` is additive.
+  **Reveal rule (decided 17 Nov 2026).** The *first* reveal of a key whose recorded expiry has passed is **blocked**: the customer would be given a key that no
+  longer activates. The reveal answers 409 `licence_expired`, no key is returned, the attempt is logged (`LicenceAccessLog.action = reveal_blocked_expired`), and the
+  account page shows "This licence key has expired and cannot be shown" with a button, "Contact support about this expired key", that opens a licence-key report
+  (the one case where a never-shown key can be reported). A key the customer was **already shown** stays viewable after its expiry, as often as they ask.
+  Support then has three audited, permissioned ways out: **replace** it (Admin > Support > the report, `licences:manage`; the replacement is taken only from
+  *unexpired* stock, so it is refused when only expired stock remains), **withdraw** it and refund the order (refunds need `refunds:process`), or **correct the date**
+  when the supplier confirms it was wrong (the key page, "Correct expiry", `licences:manage`, supplier reference required): the customer can then reveal it.
+  There is no way to reveal an expired key without a recorded, attributed, audited administrator action. Migration `20261203000000_expiry_controls`.
+  **Expiring-stock alerts.** The `alertOperators` job (every 15 minutes) flags **unsold** keys (available, or a lapsed hold) whose *recorded* expiry falls within the
+  warning period or has already passed. The period is **Admin > Settings > "Warn about expiring stock"** (`expiryWarningDays`, whole days 1 to 365, default 30). It never
+  calculates or guesses a date: keys with no recorded expiry are ignored. Each key is announced **once per (warning period, recorded expiry date)** (table
+  `LicenceExpiryAlert`): repeated runs add nothing, while a corrected date or a changed warning period is a new period and announces again. One exception per product
+  appears on Admin > Exceptions (`licence_expiring`; *critical* when no other unsold key remains sellable beyond the period, otherwise *warning*) and one digest email goes
+  to `OPS_ALERT_EMAIL` with product, SKU, counts, earliest recorded expiry (UTC) and remaining stock; it never contains a key, ciphertext, fingerprint or customer detail.
+  The announcement is stored in the same transaction as the email and exception, so a failure leaves nothing marked announced and the next run retries. With no
+  operations mailbox configured the exceptions are still raised.
 * **Licence key detail and disable** (`/admin/licences/[id]`): shows safe metadata only (id, product, SKU, status, region, supplier and supplier SKU,
   stocked/changed times, how it was entered, reservation, order and assignment dates, and the audit history for anyone with `audit:read`). The
   encrypted key and its fingerprint are not selected by any admin query, and there is no admin way to view a key. **Disable** moves a key
@@ -269,13 +284,15 @@ Added after the final audit (docs/final-audit, "Missing Work Completeness Check"
 | **Forgot password** | `/admin/forgot-password`. Always the same answer; a link is produced only for an active administrator. 30-minute single-use token, stored hashed. A reset ends every session and does **not** switch two-step verification off. **Needs the email provider to reach anyone.** |
 | **Two-step verification** | TOTP (RFC 6238, the `otpauth` library) with an authenticator app, a QR code, and 10 single-use recovery codes (80 bits each, stored hashed). The secret is AES-GCM encrypted under a key derived (HKDF) from `ENCRYPTION_KEY`, so `ENCRYPTION_KEY` must be set before anyone can enrol. A TOTP code works once (the accepted time-step is stored). |
 | **Sign-in with two-step** | The password step returns a one-time challenge (5 minutes, 5 guesses) and **no session**. `POST /api/admin/auth/mfa` with a code or recovery code creates the session. |
-| **Mandatory?** | `ADMIN_MFA_REQUIRED` (`true` / `false`); unset means required when `NODE_ENV=production`. When required, an administrator who has not enrolled gets 403 `mfa_required` from every admin API except the account and enrolment ones, and the console redirects them to `/admin/account`. |
+| **Mandatory?** | **In production (`NODE_ENV=production`) it is always required: `ADMIN_MFA_REQUIRED=false` is ignored** (the app logs `config.admin_mfa_override_ignored` once, `deploy:check-env` fails it, and `loadConfig().adminMfaOverrideIgnored` is true). Outside production `ADMIN_MFA_REQUIRED=true` turns it on and unset or `false` leaves it optional, so development, tests and the browser suites need no authenticator. When required, an administrator who has not enrolled gets 403 `mfa_required` from every admin API except the account and enrolment ones, and the console redirects them to `/admin/account`. |
 | **Lost authenticator** | With recovery codes: sign in with one, then make a new set. Without: another super administrator uses **Reset two-step** on the Admin users page (reason required, audited, ends their sessions). If the only super administrator is locked out: `npm run admin:reset-mfa -- --email <address>` on a machine with database access. |
 | **Sessions** | My account lists your live sessions (browser and OS label, signed in, last active, expiry; never a token), ends one, or ends all the others. |
 
 Rate limits (each its own budget; override with `RATE_LIMITS`): `adminLogin` 20 per 15 min per address and `adminAccount` 10 per 15 min per **email** (so a rotated `X-Forwarded-For` cannot brute-force one account); `adminMfa` 10 per 15 min per address and per administrator; `adminReset` 5 per hour per address and per email (reset requests, invitation acceptance); `adminSecurity` 15 per hour per session (password, two-step and session actions).
 
-Audit actions: `admin.password.change`, `admin.password.reset`, `admin.mfa.enable`, `admin.mfa.disable`, `admin.mfa.reset`, `admin.mfa.recovery_used`, `admin.mfa.recovery_regenerate`, `admin.invite`, `admin.invite.revoke`, `admin.invite.accept`, `admin.session.revoke`. None carries a password, token, code or secret.
+Audit actions: `admin.password.change`, `admin.password.reset`, `admin.mfa.enable`, `admin.mfa.disable`, `admin.mfa.reset`, `admin.mfa.recovery_used`, `admin.mfa.recovery_regenerate`, `admin.invite`, `admin.invite.revoke`, `admin.invite.accept`, `admin.session.revoke`, and the sign-in events `admin.login` (with `method`: `password`, `totp` or `recovery`), `admin.login.failed` (with `reason`: `wrong_password`, `account_disabled`, `second_factor_invalid`, `second_factor_unavailable`) and `admin.logout`. None carries a password, token, code or secret.
+
+**Sign-in events** (`repositories/adminLifecycle.ts`): a successful sign-in is written in the same transaction as its session (no record, no session). With two-step on, the password step is not a sign-in; the event is written when the code is accepted. A refused sign-in is recorded only for an administrator that exists (an unknown address has nobody to attribute it to and is only logged, without the address); it stores the reason and a coarse client label ("Chrome on Windows"), never what was typed, and at most one row per administrator and reason per 5 minutes so a guessing run cannot flood an append-only table (the rate limiters already stop the guessing, and every failure is still logged). The failure record is best effort: it never changes the answer, which stays identical for every refusal. Sign-out records `admin.logout` only when a live administrator session was actually ended. Not recorded: a request refused by the rate limiter before it reaches sign-in, and client IP addresses (kept out of the immutable table on purpose).
 
 ## Running and testing
 
