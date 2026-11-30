@@ -30,9 +30,10 @@ export default function ProductsPage({ searchParams }: { searchParams: SearchPar
 
 async function Catalogue({ searchParams }: { searchParams: SearchParams }) {
   const params = await searchParams;
-  const result = await queryProducts(parseQuery(params));
+  const requested = parseQuery(params);
+  const result = await queryProducts(requested);
   // `query` is what was actually applied: unknown filters dropped, page clamped into range.
-  const { items: results, query, page, pageSize, pageCount } = result;
+  const { items: shown, query, page, pageSize, pageCount } = result;
   // Facets follow the applied category, so filters offer only values that exist in it.
   const [categories, allPublishers, facets, category] = await Promise.all([
     getCategoryOptions(),
@@ -41,8 +42,12 @@ async function Catalogue({ searchParams }: { searchParams: SearchParams }) {
     query.category ? getCategoryDetail(query.category) : null,
   ]);
   const publishers = query.category ? facets.publishers : allPublishers;
+  // The repository drops a publisher it does not know, which would list every product. A visitor who asked for one publisher must not be shown all of them:
+  // that is an empty result that says so.
+  const unknownPublisher = requested.publisher && !allPublishers.some((p) => p.slug === requested.publisher) ? requested.publisher : null;
+  const results = unknownPublisher ? [] : shown;
   const first = (page - 1) * pageSize + 1;
-  const range = pageCount > 1 ? `${first}–${first + results.length - 1} of ${result.total}` : `${result.total}`; // "6 of 49" read as 49 matches; the count of what matches is all that is stated (audit U10)
+  const range = unknownPublisher ? "0" : pageCount > 1 ? `${first}–${first + results.length - 1} of ${result.total}` : `${result.total}`; // "6 of 49" read as 49 matches; the count of what matches is all that is stated (audit U10)
   const categoryName = categories.find((c) => c.slug === query.category)?.name;
   const publisherName = publishers.find((p) => p.slug === query.publisher)?.name;
   const subcategoryName = facets.subcategories.find((s) => s.slug === query.subcategory)?.name;
@@ -62,8 +67,10 @@ async function Catalogue({ searchParams }: { searchParams: SearchParams }) {
         </>
       ) : (
         <div className="rounded-store border border-dashed border-line-strong bg-surface px-6 py-12 text-center">
-          <p className="font-medium">No products match these filters</p>
-          <p className="mt-1 text-sm text-fg-muted">Remove a filter or try a different search term.</p>
+          <p className="font-medium">{unknownPublisher ? "No products from this publisher yet" : "No products match these filters"}</p>
+          <p className="mt-1 text-sm text-fg-muted">
+            {unknownPublisher ? "We do not list a publisher with that name in the catalogue yet. Browse all products or pick a publisher from the filter." : "Remove a filter or try a different search term."}
+          </p>
           <ButtonLink href="/products" variant="outline" className="mt-5">
             Clear all filters
           </ButtonLink>

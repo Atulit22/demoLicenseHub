@@ -4,6 +4,7 @@
 
 import { currentConsent } from "../../lib/legal";
 import type { PrismaClient } from "../db/prisma";
+import { TEST_FIXTURE_CATEGORY_SLUG, TEST_FIXTURE_PUBLISHER_SLUG, TEST_FIXTURE_SOURCE } from "../repositories/fixtureVisibility";
 import type { ApiDeps, Session } from "../commerce/http";
 
 export const NOW = new Date("2030-01-15T10:00:00.000Z");
@@ -51,8 +52,8 @@ export interface VariantOptions {
 }
 
 async function base(db: PrismaClient) {
-  const publisher = await db.publisher.upsert({ where: { slug: "test-publisher" }, create: { slug: "test-publisher", name: "Test Publisher" }, update: {} });
-  const category = await db.category.upsert({ where: { slug: "test-category" }, create: { slug: "test-category", name: "Test Category" }, update: {} });
+  const publisher = await db.publisher.upsert({ where: { slug: TEST_FIXTURE_PUBLISHER_SLUG }, create: { slug: TEST_FIXTURE_PUBLISHER_SLUG, name: "Test Publisher" }, update: {} });
+  const category = await db.category.upsert({ where: { slug: TEST_FIXTURE_CATEGORY_SLUG }, create: { slug: TEST_FIXTURE_CATEGORY_SLUG, name: "Test Category" }, update: {} });
   return { publisher, category };
 }
 
@@ -78,7 +79,7 @@ export async function createVariant(db: PrismaClient, o: VariantOptions): Promis
       origin: o.origin ?? "commercial",
       availability: o.availability ?? "in_stock",
       stockQuantity: o.stockQuantity ?? null,
-      sourceName: "TEST FIXTURE ONLY",
+      sourceName: TEST_FIXTURE_SOURCE,
     },
   });
   if (o.priceCents !== null) {

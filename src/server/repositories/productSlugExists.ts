@@ -7,6 +7,7 @@
 
 import type { Prisma } from "../../../generated/prisma/client";
 import type { PrismaClient } from "../db/prisma";
+import { hideTestFixtures, TEST_FIXTURE_SOURCE } from "./fixtureVisibility";
 
 /** Keep identical to `VISIBLE_PRISMA` in storefrontCatalogue.ts (a test compares what both accept). */
 export const VISIBLE_VARIANT: Prisma.ProductVariantWhereInput = { OR: [{ origin: "reference", status: { in: ["active", "inactive"] } }, { origin: "commercial", status: "active" }] };
@@ -17,6 +18,6 @@ export const MAX_SLUG_LENGTH = 200;
 export async function productSlugExists(db: Pick<PrismaClient, "productVariant" | "productSlugAlias">, slug: string): Promise<boolean> {
   if (slug.length === 0 || slug.length > MAX_SLUG_LENGTH) return false;
   const alias = await db.productSlugAlias.findUnique({ where: { slug }, select: { variantId: true } });
-  const found = await db.productVariant.findFirst({ where: { AND: [VISIBLE_VARIANT, { OR: [{ slug }, ...(alias ? [{ id: alias.variantId }] : [])] }] }, select: { id: true } });
+  const found = await db.productVariant.findFirst({ where: { AND: [VISIBLE_VARIANT, ...(hideTestFixtures() ? [{ OR: [{ sourceName: null }, { sourceName: { not: TEST_FIXTURE_SOURCE } }] }] : []), { OR: [{ slug }, ...(alias ? [{ id: alias.variantId }] : [])] }] }, select: { id: true } });
   return found !== null;
 }

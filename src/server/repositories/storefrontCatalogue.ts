@@ -12,6 +12,7 @@
 // commercial product. A record is orderable only under commerce/variant.ts `orderability` (the one rule):
 // everything else is rendered "Not yet available to order".
 
+import { hideTestFixtures, TEST_FIXTURE_CATEGORY_SLUG, TEST_FIXTURE_PUBLISHER_SLUG, TEST_FIXTURE_SOURCE } from "./fixtureVisibility";
 import { comparePrice, sellingPrice } from "@/lib/format";
 import { PAGE_SIZE } from "@/lib/catalogue/pagination";
 import type { CatalogueRepository } from "@/lib/catalogue/repository";
@@ -43,7 +44,13 @@ const MAX_IDS = 100;
 
 // ---------- SQL building blocks (every value is a bound parameter; fragments are constants) ----------
 
-const VISIBLE = Prisma.sql`((v.origin = 'reference' AND v.status IN ('active', 'inactive')) OR (v.origin = 'commercial' AND v.status = 'active'))`;
+const VISIBLE_ALL = Prisma.sql`((v.origin = 'reference' AND v.status IN ('active', 'inactive')) OR (v.origin = 'commercial' AND v.status = 'active'))`;
+const VISIBLE_PUBLIC = Prisma.sql`(${VISIBLE_ALL} AND v."sourceName" IS DISTINCT FROM ${TEST_FIXTURE_SOURCE})`;
+/** Which variants the storefront shows: the approved ones, and (on the running site) never an integration-test fixture. */
+const visible = () => (hideTestFixtures() ? VISIBLE_PUBLIC : VISIBLE_ALL);
+/** Categories and publishers that exist only for tests are left out of every directory, filter and count on the running site. */
+const hiddenCategory = () => (hideTestFixtures() ? Prisma.sql`c.slug <> ${TEST_FIXTURE_CATEGORY_SLUG}` : Prisma.sql`TRUE`);
+const hiddenPublisher = () => (hideTestFixtures() ? Prisma.sql`pub.slug <> ${TEST_FIXTURE_PUBLISHER_SLUG}` : Prisma.sql`TRUE`);
 const FROM = Prisma.sql`FROM "ProductVariant" v
   JOIN "ProductFamily" f ON f.id = v."familyId"
   JOIN "Publisher" pub ON pub.id = f."publisherId"
@@ -109,7 +116,7 @@ function anyOf(matchers: readonly ShelfMatcher[]): Prisma.Sql {
 }
 
 function conditions(f: Filter): Prisma.Sql[] {
-  const c: Prisma.Sql[] = [VISIBLE];
+  const c: Prisma.Sql[] = [visible()];
   if (f.publisher) c.push(Prisma.sql`pub.slug = ${f.publisher}`);
   if (f.category) c.push(Prisma.sql`c.slug = ${f.category}`);
   if (f.subcategory) c.push(Prisma.sql`s.slug = ${f.subcategory}`);
@@ -262,7 +269,8 @@ async function viewsFor(db: Db, reps: { id: string; count: number }[], withFeatu
 }
 
 const isVisible = (r: { origin: string; status: string }) => (r.origin === "reference" && (r.status === "active" || r.status === "inactive")) || (r.origin === "commercial" && r.status === "active");
-const VISIBLE_PRISMA: Prisma.ProductVariantWhereInput = { OR: [{ origin: "reference", status: { in: ["active", "inactive"] } }, { origin: "commercial", status: "active" }] };
+const VISIBLE_PRISMA_ALL: Prisma.ProductVariantWhereInput = { OR: [{ origin: "reference", status: { in: ["active", "inactive"] } }, { origin: "commercial", status: "active" }] };
+const visiblePrisma = (): Prisma.ProductVariantWhereInput => (hideTestFixtures() ? { AND: [VISIBLE_PRISMA_ALL, { OR: [{ sourceName: null }, { sourceName: { not: TEST_FIXTURE_SOURCE } }] }] } : VISIBLE_PRISMA_ALL);
 
 function toSummary(v: ProductView): VariantSummary {
   return { id: v.id, slug: v.slug, sku: v.sku, name: v.name, variantLabel: v.variantLabel, licenceType: v.licenceType, termMonths: v.termMonths, devices: v.devices, users: v.users, region: v.region, platforms: v.platforms, priceCents: v.priceCents, listPriceCents: v.listPriceCents, availability: v.availability.status };
@@ -275,16 +283,16 @@ export function createStorefrontRepository(db: Db): CatalogueRepository {
   async function normalise(q: CatalogueQuery): Promise<CatalogueQuery> {
     const [pub, cats, plat, ed, arch] = await Promise.all([
       q.publisher ? db.publisher.findUnique({ where: { slug: q.publisher }, select: { slug: true } }) : null,
-      db.category.findMany({ select: { slug: true, subcategories: { select: { slug: true } } } }),
-      q.platform ? db.$queryRaw<unknown[]>(Prisma.sql`SELECT 1 FROM "ProductVariant" v WHERE ${q.platform} = ANY(v.platforms) AND ${VISIBLE} LIMIT 1`) : null,
-      q.edition ? db.productVariant.findFirst({ where: { edition: q.edition, AND: [VISIBLE_PRISMA] }, select: { id: true } }) : null,
-      q.architecture ? db.productVariant.findFirst({ where: { architecture: q.architecture, AND: [VISIBLE_PRISMA] }, select: { id: true } }) : null,
+      db.category.findMany({ where: hideTestFixtures() ? { slug: { not: TEST_FIXTURE_CATEGORY_SLUG } } : undefined, select: { slug: true, subcategories: { select: { slug: true } } } }),
+      q.platform ? db.$queryRaw<unknown[]>(Prisma.sql`SELECT 1 FROM "ProductVariant" v WHERE ${q.platform} = ANY(v.platforms) AND ${visible()} LIMIT 1`) : null,
+      q.edition ? db.productVariant.findFirst({ where: { edition: q.edition, AND: [visiblePrisma()] }, select: { id: true } }) : null,
+      q.architecture ? db.productVariant.findFirst({ where: { architecture: q.architecture, AND: [visiblePrisma()] }, select: { id: true } }) : null,
     ]);
     const category = cats.find((c) => c.slug === q.category)?.slug;
     const subOwner = cats.find((c) => c.subcategories.some((s) => s.slug === q.subcategory));
     return {
       ...q,
-      publisher: pub ? q.publisher : undefined,
+      publisher: pub && !(hideTestFixtures() && pub.slug === TEST_FIXTURE_PUBLISHER_SLUG) ? q.publisher : undefined,
       category,
       subcategory: q.subcategory && subOwner && (!category || category === subOwner.slug) ? q.subcategory : undefined,
       platform: plat && plat.length ? q.platform : undefined,
@@ -295,10 +303,10 @@ export function createStorefrontRepository(db: Db): CatalogueRepository {
 
   const detailExtras = async (r: Row, ks: KeyStock): Promise<Pick<ProductDetail, "variants" | "relations" | "suggestions">> => {
     const [siblings, rels] = await Promise.all([
-      hydrate(db, { familyId: r.familyId, id: { not: r.id }, AND: [VISIBLE_PRISMA] }, VARIANT_LIMIT),
+      hydrate(db, { familyId: r.familyId, id: { not: r.id }, AND: [visiblePrisma()] }, VARIANT_LIMIT),
       db.productRelation.findMany({
         relationLoadStrategy: "join",
-        where: { fromId: r.id, to: VISIBLE_PRISMA },
+        where: { fromId: r.id, to: visiblePrisma() },
         orderBy: [{ kind: "asc" }, { position: "asc" }],
         take: RELATION_LIMIT * 4,
         select: { kind: true, position: true, to: { select: viewSelect } },
@@ -339,7 +347,7 @@ export function createStorefrontRepository(db: Db): CatalogueRepository {
     async getProductsByIds(ids) {
       const unique = [...new Set(ids)].slice(0, MAX_IDS);
       if (unique.length === 0) return [];
-      const { rows, ks } = await hydrate(db, { catalogueProductId: { in: unique }, AND: [VISIBLE_PRISMA] }, MAX_IDS);
+      const { rows, ks } = await hydrate(db, { catalogueProductId: { in: unique }, AND: [visiblePrisma()] }, MAX_IDS);
       const byId = new Map(rows.map((r) => [r.catalogueProductId, rowToView(r, ks)]));
       return unique.flatMap((id) => byId.get(id) ?? []);
     },
@@ -348,7 +356,7 @@ export function createStorefrontRepository(db: Db): CatalogueRepository {
       const unique = [...new Set(slugs)].slice(0, MAX_IDS);
       const out: Record<string, ProductView> = {};
       if (unique.length === 0) return out;
-      const { rows, ks } = await hydrate(db, { AND: [VISIBLE_PRISMA, { OR: [{ slug: { in: unique } }, { slugAliases: { some: { slug: { in: unique } } } }] }] }, MAX_IDS * 2);
+      const { rows, ks } = await hydrate(db, { AND: [visiblePrisma(), { OR: [{ slug: { in: unique } }, { slugAliases: { some: { slug: { in: unique } } } }] }] }, MAX_IDS * 2);
       const aliases = await db.productSlugAlias.findMany({ where: { slug: { in: unique } }, select: { slug: true, variantId: true } });
       const byId = new Map(rows.map((r) => [r.id, r]));
       for (const r of rows) if (unique.includes(r.slug)) out[r.slug] = rowToView(r, ks);
@@ -358,7 +366,7 @@ export function createStorefrontRepository(db: Db): CatalogueRepository {
 
     async resolveSlug(slug) {
       const alias = await db.productSlugAlias.findUnique({ where: { slug }, select: { variantId: true } });
-      const { rows, ks } = await hydrate(db, { AND: [VISIBLE_PRISMA, { OR: [{ slug }, ...(alias ? [{ id: alias.variantId }] : [])] }] }, 2);
+      const { rows, ks } = await hydrate(db, { AND: [visiblePrisma(), { OR: [{ slug }, ...(alias ? [{ id: alias.variantId }] : [])] }] }, 2);
       const r = rows.find((x) => x.slug === slug) ?? rows.find((x) => x.id === alias?.variantId);
       if (!r) return null;
       const view = rowToView(r, ks);
@@ -398,7 +406,7 @@ export function createStorefrontRepository(db: Db): CatalogueRepository {
       const ids = await db.$queryRaw<{ id: string }[]>(Prisma.sql`
         WITH m AS (
           SELECT DISTINCT ON (v.region, v."licenceType", v."familyId") v.id, v.region, v."licenceType", v.featured, v.name
-          FROM "ProductVariant" v WHERE ${VISIBLE}
+          FROM "ProductVariant" v WHERE ${visible()}
           ORDER BY v.region, v."licenceType", v."familyId", v.featured DESC, v.name, v.id
         ), r AS (SELECT id, featured, name, row_number() OVER (PARTITION BY region, "licenceType" ORDER BY featured DESC, name, id) AS rn FROM m)
         SELECT id FROM r WHERE rn <= ${rows} ORDER BY featured DESC, name, id`);
@@ -424,16 +432,17 @@ export function createStorefrontRepository(db: Db): CatalogueRepository {
     async getCategoryEntries() {
       const rows = await db.$queryRaw<{ slug: string; name: string; description: string | null; n: bigint }[]>(Prisma.sql`
         SELECT c.slug, c.name, c.description, count(v.id) AS n FROM "Category" c
-        LEFT JOIN "ProductFamily" f ON f."categoryId" = c.id LEFT JOIN "ProductVariant" v ON v."familyId" = f.id AND ${VISIBLE}
+        LEFT JOIN "ProductFamily" f ON f."categoryId" = c.id LEFT JOIN "ProductVariant" v ON v."familyId" = f.id AND ${visible()}
+        WHERE ${hiddenCategory()}
         GROUP BY c.id ORDER BY c.position, c.name`);
       return rows.map((r): DirectoryEntry => ({ slug: r.slug, name: r.name, description: r.description ?? "", productCount: Number(r.n) }));
     },
 
     async getCategoryDetail(slug) {
       const c = await db.category.findUnique({ where: { slug }, select: { id: true, slug: true, name: true, description: true, subcategories: { orderBy: [{ position: "asc" }, { name: "asc" }], select: { id: true, slug: true, name: true } } } });
-      if (!c) return null;
+      if (!c || (hideTestFixtures() && c.slug === TEST_FIXTURE_CATEGORY_SLUG)) return null;
       const counts = await db.$queryRaw<{ sid: string | null; n: bigint }[]>(Prisma.sql`
-        SELECT f."subcategoryId" AS sid, count(DISTINCT f.id) AS n FROM "ProductFamily" f JOIN "ProductVariant" v ON v."familyId" = f.id AND ${VISIBLE}
+        SELECT f."subcategoryId" AS sid, count(DISTINCT f.id) AS n FROM "ProductFamily" f JOIN "ProductVariant" v ON v."familyId" = f.id AND ${visible()}
         WHERE f."categoryId" = ${c.id} GROUP BY f."subcategoryId"`);
       const bySub = new Map(counts.map((x) => [x.sid, Number(x.n)]));
       return {
@@ -449,7 +458,8 @@ export function createStorefrontRepository(db: Db): CatalogueRepository {
       const rows = await db.$queryRaw<{ slug: string; name: string; description: string | null; cslug: string | null; cname: string | null; n: bigint }[]>(Prisma.sql`
         SELECT pub.slug, pub.name, pub.description, c.slug AS cslug, c.name AS cname, count(v.id) AS n
         FROM "Publisher" pub LEFT JOIN "ProductFamily" f ON f."publisherId" = pub.id LEFT JOIN "Category" c ON c.id = f."categoryId"
-        LEFT JOIN "ProductVariant" v ON v."familyId" = f.id AND ${VISIBLE}
+        LEFT JOIN "ProductVariant" v ON v."familyId" = f.id AND ${visible()}
+        WHERE ${hiddenPublisher()} AND (c.id IS NULL OR ${hiddenCategory()})
         GROUP BY pub.id, c.id ORDER BY pub.position, pub.name, c.position, c.name`);
       const out = new Map<string, PublisherEntry>();
       for (const r of rows) {
@@ -465,12 +475,12 @@ export function createStorefrontRepository(db: Db): CatalogueRepository {
     },
 
     async getLicenceTypeCounts() {
-      const rows = await db.$queryRaw<{ t: string; n: bigint }[]>(Prisma.sql`SELECT v."licenceType"::text AS t, count(*) AS n FROM "ProductVariant" v WHERE ${VISIBLE} AND v."licenceType" IS NOT NULL GROUP BY 1`);
+      const rows = await db.$queryRaw<{ t: string; n: bigint }[]>(Prisma.sql`SELECT v."licenceType"::text AS t, count(*) AS n FROM "ProductVariant" v WHERE ${visible()} AND v."licenceType" IS NOT NULL GROUP BY 1`);
       return Object.fromEntries(rows.map((r) => [r.t.replace("_", "-"), Number(r.n)]));
     },
 
     async getFilterFacets(scope) {
-      const cond = and([VISIBLE, ...(scope?.category ? [Prisma.sql`c.slug = ${scope.category}`] : [])]);
+      const cond = and([visible(), ...(scope?.category ? [Prisma.sql`c.slug = ${scope.category}`] : [])]);
       const [regions, types, platforms, subs, editions, archs, pubs, avail] = await Promise.all([
         db.$queryRaw<{ x: string }[]>(Prisma.sql`SELECT DISTINCT v.region AS x ${FROM} WHERE ${cond} AND v.region IS NOT NULL`),
         db.$queryRaw<{ x: string }[]>(Prisma.sql`SELECT DISTINCT v."licenceType"::text AS x ${FROM} WHERE ${cond} AND v."licenceType" IS NOT NULL`),
@@ -502,7 +512,7 @@ export function createStorefrontRepository(db: Db): CatalogueRepository {
     },
 
     async getStaticSlugs(limit) {
-      return (await db.productVariant.findMany({ where: VISIBLE_PRISMA, orderBy: [{ featured: "desc" }, { name: "asc" }], take: limit, select: { slug: true } })).map((r) => r.slug);
+      return (await db.productVariant.findMany({ where: visiblePrisma(), orderBy: [{ featured: "desc" }, { name: "asc" }], take: limit, select: { slug: true } })).map((r) => r.slug);
     },
   };
 }

@@ -20,6 +20,8 @@ import { startTestDatabase, type TestDatabase } from "../testing/testdb";
 import { createVariant } from "../testing/fixtures";
 import { createProduct, setProductAvailability, setProductPrice, updateFamily, updateProduct } from "./adminCatalogue";
 import { seedReferenceCatalogue } from "./catalogueSeed";
+import { setHideTestFixtures } from "./fixtureVisibility";
+import { productSlugExists } from "./productSlugExists";
 import { createStorefrontRepository } from "./storefrontCatalogue";
 
 const ACTOR = { adminId: "test-admin", adminEmail: "ops@example.test", correlationId: null };
@@ -452,4 +454,35 @@ test("the storefront never carries licence key material: not in a card, a page, 
   ]);
   assert.ok(everything.includes("Leak Check")); // the product itself was returned...
   assert.equal(/SENTINEL|keyCiphertext|keyFingerprint|ciphertext|fingerprint/i.test(everything), false); // ...without any key material
+});
+
+test("on the running site the integration-test fixtures are invisible everywhere: products, categories, publishers, filters, counts and slug checks", async () => {
+  const v = await createVariant(t.db, { key: "hidden", priceCents: 1_900, name: "Hidden Fixture" });
+  const realCategories = (await repo.getCategoryEntries()).filter((c) => c.slug !== "test-category").map((c) => [c.slug, c.productCount]);
+  setHideTestFixtures(true);
+  try {
+    const slugs = (xs: { slug: string }[]) => xs.map((x) => x.slug);
+    assert.equal((await repo.queryProducts(q({ q: "hidden fixture" }))).total, 0);
+    assert.equal(await repo.resolveSlug("test-hidden"), null);
+    assert.deepEqual(await repo.getProductsByIds([v.publicId]), []);
+    assert.deepEqual(await repo.getProductsBySlugs(["test-hidden"]), {});
+    assert.equal(await productSlugExists(t.db, "test-hidden"), false);
+    assert.equal(slugs(await repo.getCategoryEntries()).includes("test-category"), false);
+    assert.equal(slugs(await repo.getPublisherEntries()).includes("test-publisher"), false);
+    assert.equal(await repo.getCategoryDetail("test-category"), null);
+    const facets = await repo.getFilterFacets();
+    assert.equal(slugs(facets.publishers).includes("test-publisher"), false);
+    assert.equal(facets.subcategories.some((s) => s.category === "test-category"), false);
+    // a hidden category or publisher in the URL is dropped like any unknown one; it never filters to the fixture
+    const hidden = await repo.queryProducts(q({ category: "test-category", publisher: "test-publisher" }));
+    assert.deepEqual([hidden.query.category, hidden.query.publisher], [undefined, undefined]);
+    assert.equal(hidden.items.some((x) => x.slug.startsWith("test-")), false);
+    // every real category and its count is untouched
+    assert.deepEqual((await repo.getCategoryEntries()).map((c) => [c.slug, c.productCount]), realCategories);
+  } finally {
+    setHideTestFixtures(null);
+  }
+  // with the switch off (as under node --test) the same fixture is readable, so the other tests can use it
+  assert.ok(await repo.resolveSlug("test-hidden"));
+  assert.equal(await productSlugExists(t.db, "test-hidden"), true);
 });
