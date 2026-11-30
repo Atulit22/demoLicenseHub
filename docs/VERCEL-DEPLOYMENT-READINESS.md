@@ -80,9 +80,25 @@ npm run db:status      # read-only: shows what is pending (expect 20261203000000
 npm run db:migrate     # applies it
 ```
 
-Neon note **[verify]**: use Neon's **direct** (non-pooled) connection string for `prisma migrate deploy`; use the pooled string for the running app only if you
-also set `DATABASE_POOL_MAX` conservatively. `prisma.config.ts` reads a single `DATABASE_URL`, so run migrations with the direct URL in your shell and keep the
-pooled one in Vercel.
+**Which Neon connection string goes where (verified against the code):**
+
+- **Running application (Vercel `DATABASE_URL`):** the Neon **pooled** string with `sslmode=require`. The app uses `@prisma/adapter-pg` (node-postgres) and its only
+  session-sensitive SQL is transaction-scoped (`pg_advisory_xact_lock`), which suits a transaction-mode pooler. Not exercised against Neon in this repo **[verify on first deploy]**.
+- **Migrations (`npm run db:migrate`, `db:status`):** the Neon **direct** (non-pooled) string. Prisma Migrate takes a session-level lock that a transaction pooler
+  can break **[general Prisma/Neon behaviour; verify]**.
+- There is **no `DIRECT_URL`** in this project: `prisma/schema.prisma` has an empty `datasource` block and `prisma.config.ts` reads one variable, `DATABASE_URL`.
+  So the two strings are never both configured. For a migration, set `DATABASE_URL` to the direct string **in your own shell only** (never in Vercel), run the command, then close the shell:
+
+```powershell
+# PowerShell, on your own machine. The prompt hides what you type; the value is never written to a file or shown.
+$s = Read-Host "Neon DIRECT connection string" -AsSecureString
+$env:DATABASE_URL = [Runtime.InteropServices.Marshal]::PtrToStringAuto([Runtime.InteropServices.Marshal]::SecureStringToBSTR($s))
+npm run db:status
+npm run db:migrate
+Remove-Item Env:DATABASE_URL
+```
+
+If a connection string was ever pasted into a chat, ticket or commit, treat it as exposed: reset the Neon role password in the Neon console first, then use the new string.
 
 ### Demo seed (do **not** run until you approve)
 
@@ -95,8 +111,22 @@ npm run db:seed-demo -- --database <neon-demo-db-name> --admin-email <you@...> -
 npm run db:seed-demo -- --database <neon-demo-db-name> --admin-email <you@...> --allow-remote
 ```
 
-It prints generated passwords **once**; store them in a password manager. All licence keys and the customer are synthetic. `npm run db:reset-demo` removes only demo data
+It prints generated passwords **once**; store them in a password manager. All licence keys and the customer are synthetic: this seed is for a **demonstration** site with commerce off, and
+must not be used to stock a store that sells to real customers. `npm run db:reset-demo` removes only demo data
 and refuses if real data exists. Do **not** use `db:dev`, `db:reset` or `db:fixtures` against Neon (they are for the local embedded database).
+
+### Initial administrator
+
+There is no public sign-up. If the demo seed was **not** used (it creates one super administrator), create exactly one with the supported script, from your own machine with the
+**direct** string in `DATABASE_URL` as above:
+
+```sh
+npm run admin:create -- --email <you@your-domain> --name "<Your Name>" --role super_admin
+```
+
+It shows the target host and database name (never the credentials), asks you to type the email to confirm, reads the password twice with echo off, stores only a scrypt hash and
+never prints the password. At first sign-in the administrator **must enrol an authenticator app** (MFA is always required in production); keep the recovery codes it shows once.
+Do not create more administrators than needed.
 
 ---
 
@@ -106,19 +136,19 @@ Names are taken from `.env.example`. **Do not paste values into chat, commits or
 
 | Variable | Demo value / rule |
 |---|---|
-| `DATABASE_URL` | Neon **demo** database. Required. |
-| `DATABASE_POOL_MAX` | Optional; keep small on serverless **[verify]**. |
-| `NEXT_PUBLIC_SITE_URL` | **Exactly** the origin people will open, `https://...`, no trailing slash, no path. `NEXT_PUBLIC_*` values are inlined **at build time**, so set it **before** the build and redeploy after any change. Preview URLs differ per deployment **[verify]**; set this for the Production environment to the stable demo domain. |
-| `ENCRYPTION_KEY` | 32 random bytes, base64, **generated fresh for the demo**: `node -e "console.log(require('crypto').randomBytes(32).toString('base64'))"`. Never share with production; losing it makes stored demo keys unreadable. The seed must use the same value. |
+| `DATABASE_URL` | Secret. Neon **pooled** string with `sslmode=require`, for the Neon database dedicated to this site. Required: the storefront reads the catalogue from it on every request and there is no file fallback. Production only. |
+| `DATABASE_POOL_MAX` | Config. Set **`3`** as the initial Vercel value (accepted range 1 to 50). The code only defaults to 3 when `AWS_LAMBDA_FUNCTION_NAME` or `NETLIFY` is set; whether Vercel sets the first is not verified, so set it explicitly. |
+| `NEXT_PUBLIC_SITE_URL` | Config. **Exactly** the production origin, `https://...`, no trailing slash, no path. It is inlined at **build time** in `src/app/layout.tsx` (metadata base), so set it **before** the build and redeploy after any change; the sitemap, robots and the origin check read it at request time. Every state-changing request, sign-in included, is refused unless its `Origin` matches this value. **Preview deployments are therefore effectively read-only**: their URL never matches, so sign-in and all writes fail there. Set all variables for Production only, and never point Preview at the production database or reuse its `ENCRYPTION_KEY`. |
+| `ENCRYPTION_KEY` | Secret. Must be standard Base64 that decodes to **exactly 32 bytes** (`deploy:check-env` also rejects placeholders and low-variety values). Generate locally and paste it straight into Vercel: `node -e "console.log(require('crypto').randomBytes(32).toString('base64'))"`. Unique per environment; it encrypts licence keys and the admin MFA secrets, so losing it makes stored data unreadable. The seed must use the same value. |
 | `COMMERCE_ENABLED` | Leave `false` until the demo is intentionally tested. |
 | `PAYMENT_PROVIDER`, `PAYMENT_SECRET_KEY`, `PAYMENT_WEBHOOK_SECRET` | Stripe **test** secret key (`sk_test_...`) and the signing secret of the **test-mode** webhook endpoint. Never a live key. |
 | `TAX_RULES_JSON` | A demo rule you choose. **Do not copy the local `.env.local` placeholder (a 0% rule marked "LOCAL DEV ONLY") to a hosted environment.** Required to open ordering. |
 | `SMTP_URL`, `MAIL_FROM` | A real sender on a verified domain, or leave unset while commerce is off. Demo mail must only go to reserved-domain or your own addresses. |
 | `OPS_ALERT_EMAIL`, `SUPPORT_ALERT_EMAIL` | Up to 5 comma-separated addresses; yours. |
-| `JOBS_SECRET` | 32+ characters: `node -e "console.log(require('crypto').randomBytes(32).toString('base64url'))"`. Empty means the jobs endpoint answers 503 and no job runs. |
-| `CRON_SECRET` | Only if you use Vercel Cron; must equal `JOBS_SECRET` (see section 6). |
-| `ADMIN_MFA_REQUIRED` | Leave empty. In production it is **always** required; `false` is ignored and logged. |
-| `TRUSTED_PROXY_HOPS` | Rate limiting trusts this many proxies on the right of `X-Forwarded-For`. `docs/NETLIFY.md` uses 1; **confirm for Vercel [verify]** (too low locks customers out, too high lets callers forge a bucket). |
+| `JOBS_SECRET` | Secret, 32+ characters, no whitespace, cryptographically random: `node -e "console.log(require('crypto').randomBytes(32).toString('base64url'))"`. Empty means the jobs endpoint answers 503 and no job runs. |
+| `CRON_SECRET` | Secret. Only if Vercel Cron is used: Vercel Cron sends `Authorization: Bearer $CRON_SECRET` and the GET handler reuses the `JOBS_SECRET` check, so the two values **must be identical**. Not needed for an external scheduler that sends `JOBS_SECRET` itself. |
+| `ADMIN_MFA_REQUIRED` | Leave **unset**. In production MFA is **always** required; `false` is ignored and logged. |
+| `TRUSTED_PROXY_HOPS` | Config. Rate limiting trusts this many proxies on the right of `X-Forwarded-For`; `deploy:check-env` FAILs when it is unset. Use **1** (one edge proxy) and **verify it on the live site**: Admin > Configuration shows how the limiter reads your own request (`matches_platform` is the good verdict). Too low locks customers out, too high lets callers forge their bucket. |
 | `ROBOTS_BLOCK_AI_CRAWLERS` | Optional `true`; a robots.txt request only, not enforcement. |
 | `RATE_LIMITS`, `PAYMENT_HOLD_MINUTES`, `REFUND_REVEALED_KEYS`, fraud caps | Defaults are fine for a demo; see `.env.example`. |
 
