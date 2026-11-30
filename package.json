@@ -41,7 +41,7 @@
     "@prisma/client": "^7.10.1",
     "dotenv": "^18.0.9",
     "lucide-react": "^1.61.0",
-    "next": "16.4.3",
+    "next": "16.4.6",
     "nodemailer": "10.2.1",
     "otpauth": "^9.5.2",
     "pdf-lib": "1.17.1",
@@ -60,7 +60,7 @@
     "axe-core": "^4.10.2",
     "embedded-postgres": "^18.4.0-beta.17",
     "eslint": "^9",
-    "eslint-config-next": "16.4.3",
+    "eslint-config-next": "16.4.6",
     "prisma": "^7.10.1",
     "tailwindcss": "^4",
     "typescript": "^5"
