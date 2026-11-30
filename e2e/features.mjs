@@ -162,9 +162,29 @@ async function main() {
     await a.waitFor(`document.querySelector('input[name=legalName]')`, 30000, "settings form");
     check((await a.text()).includes("Invoices are missing seller details"), "F7 the settings page warns that seller details are missing");
     await a.js(setValue("input[name=legalName]", "Example Test Trading Ltd"));
+    await a.js(setValue("input[name=expiryWarningDays]", "45"));
     await a.clickText("Save settings", "button");
     await a.waitFor(`document.body.innerText.includes('Settings saved.')`, 30000, "saved");
     eq((await one(`SELECT "legalName" FROM "BusinessSettings" WHERE id = 'default'`)).legalName, "Example Test Trading Ltd", "F7 the business settings were saved");
+    eq((await one(`SELECT "expiryWarningDays" AS d FROM "BusinessSettings" WHERE id = 'default'`)).d, 45, "F7 the expiring-stock warning period (days) is configurable and was saved");
+
+    // ---------------- F9 an expired key that was never shown cannot be shown: warning, support instructions, no key ----------------
+    // (the supplier's term is recorded as ended for the key of the F2 order, which the customer has not revealed)
+    const sold = await one(`SELECT l.id AS "inventoryId", a.id AS "assignmentId", l.status FROM "LicenceAssignment" a JOIN "LicenceInventory" l ON l.id = a."inventoryId" JOIN "OrderItem" i ON i.id = a."orderItemId" WHERE i."orderId" = $1`, [order.id]);
+    eq(sold.status, "assigned", "F9 the F2 order's key has not been shown to the customer");
+    await sql(`UPDATE "LicenceInventory" SET "expiresAt" = (now() AT TIME ZONE 'UTC') - interval '1 hour', "expiryRef" = 'E2E-SUPPLIER-REF' WHERE id = $1`, [sold.inventoryId]);
+    await b.goto(`${BASE}/account/orders`);
+    await b.waitFor(`document.body.innerText.includes('has expired and cannot be shown')`, 60000, "the expiry warning");
+    const card = await b.js(`(() => { const al = [...document.querySelectorAll('[role=alert]')].find((e) => e.textContent.includes('has expired and cannot be shown')); const li = al.closest('li'); const names = [...li.querySelectorAll('button')].map((x) => x.textContent.trim()); return { instructions: /replacement or a refund/.test(al.textContent), showButton: names.includes('Show licence key'), supportButton: names.includes('Contact support about this expired key') }; })()`);
+    eq(card, { instructions: true, showButton: false, supportButton: true }, "F9 the customer sees the expiry warning with support instructions, no Show-key button, and a way to contact support");
+    const blocked = await b.js(`fetch('/api/orders/${order.id}/licences/${sold.assignmentId}/reveal', { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' }).then(async (r) => ({ status: r.status, text: await r.text() }))`);
+    eq({ status: blocked.status, code: JSON.parse(blocked.text).error?.code, leaksKey: blocked.text.includes('licenceKey') }, { status: 409, code: "licence_expired", leaksKey: false }, "F9 revealing it is refused (409) and no key is returned");
+    check((await one(`SELECT count(*)::int AS n FROM "LicenceAccessLog" WHERE "assignmentId" = $1 AND action = 'reveal_blocked_expired'`, [sold.assignmentId])).n >= 1, "F9 the blocked attempt is recorded");
+    await b.clickText("Contact support about this expired key", "button");
+    await b.waitFor(`document.querySelector('textarea')`, 10000, "the support form");
+    await b.clickText("Send report", "button");
+    await b.waitFor(`document.body.innerText.includes('Problem reported (')`, 30000, "report sent");
+    eq((await one(`SELECT t.category, r.status FROM "LicenceReport" r JOIN "SupportTicket" t ON t.id = r."ticketId" WHERE r."assignmentId" = $1`, [sold.assignmentId])), { category: "licence_key", status: "open" }, "F9 the customer's request reached support as an open licence-key report");
 
     // ---------------- F8 narrow screens: no sideways scrolling ----------------
     await b.send("Emulation.setDeviceMetricsOverride", { width: 390, height: 844, deviceScaleFactor: 2, mobile: true });

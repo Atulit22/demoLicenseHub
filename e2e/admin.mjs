@@ -258,6 +258,71 @@ async function main() {
     check(!dangerous, "A7 the CSV has no cells starting with = + @ - (spreadsheet formula injection)");
     const outbox = await one(`SELECT count(*)::int AS n FROM "EmailOutbox"`).catch(() => ({ n: -1 }));
     check(outbox.n >= 0, "A7 the email outbox table is readable", canon(outbox));
+
+    // ---------------- A8 publishers and categories can be created in the UI (regression: both "New" pages used to crash) ----------------
+    for (const kind of ["publisher", "category"]) {
+      const plural = `${kind === "publisher" ? "publishers" : "categories"}`;
+      const slug = `e2e-${kind}-${Date.now()}`;
+      await a.goto(`${BASE}/admin/${plural}/new`);
+      await a.waitFor(`document.querySelector('main input[name=slug]') || /could not be loaded|Something went wrong/i.test(document.body.innerText)`, 60000, `${kind} form`);
+      check(!!(await a.js(`!!document.querySelector('main input[name=slug]')`)) && !/could not be loaded/i.test(await a.text()), `A8 /admin/${plural}/new renders its form instead of "This screen could not be loaded"`, (await a.text()).slice(0, 160));
+      await a.fill("main input[name=slug]", slug);
+      await a.fill("main input[name=name]", `E2E ${kind} ${slug.slice(-6)}`);
+      await a.click("main form button[type=submit]");
+      await a.waitFor(`location.pathname.startsWith('/admin/${plural}/') && location.pathname !== '/admin/${plural}/new'`, 30000, `${kind} created and opened`);
+      const row = await one(`SELECT id, name FROM "${kind === "publisher" ? "Publisher" : "Category"}" WHERE slug = $1`, [slug]);
+      check(!!row && (await a.url()) === `/admin/${plural}/${row.id}`, `A8 creating a ${kind} stores it and opens its page`, `${canon(row)} ${await a.url()}`);
+      eq((await one(`SELECT count(*)::int AS n FROM "AdminAuditLog" WHERE action = $1 AND "entityId" = $2`, [`${kind}.create`, row?.id]))?.n, 1, `A8 the ${kind} creation is audited`);
+      // the same slug again is refused with a message, not a crash
+      await a.goto(`${BASE}/admin/${plural}/new`);
+      await a.waitFor(`document.querySelector('main input[name=slug]')`, 60000, `${kind} form (second)`);
+      await a.fill("main input[name=slug]", slug);
+      await a.fill("main input[name=name]", "Duplicate");
+      await a.click("main form button[type=submit]");
+      await sleep(1500);
+      check((await a.url()).endsWith("/new") && !/could not be loaded/i.test(await a.text()), `A8 a duplicate ${kind} slug is refused on the form`, await a.url());
+    }
+
+    // ---------------- A9 the admin layout fits a phone: no sideways page scroll, no React key warning, top bar not clipped ----------------
+    const batch = await one(`SELECT id FROM "LicenceBatch" ORDER BY "createdAt" DESC LIMIT 1`);
+    must(!!batch, "A9 a licence batch exists to open (A5 imported one)");
+    // Layout can only be judged with the stylesheet. `next dev --webpack` (what this suite is documented to use) does not compile Tailwind
+    // (audit S1), so there every page is unstyled and a width check would say nothing about the app. Detect that and SKIP: a skip is never a pass.
+    await a.goto(`${BASE}/admin/products`);
+    const styled = await a.js(`(() => { const r = document.querySelector('[role=region]'); return !!r && getComputedStyle(r).overflowX === 'auto'; })()`);
+    if (!styled) console.log("SKIP  A9 layout checks: the stylesheet is not compiled in this server (webpack dev); run the suite against `next dev` (Turbopack) or `next start` to check layout");
+    for (const width of styled ? [390, 1280] : []) {
+      await a.send("Emulation.setDeviceMetricsOverride", { width, height: 900, deviceScaleFactor: 1, mobile: width < 600 });
+      for (const path of ["/admin", "/admin/products", "/admin/inventory", "/admin/licences", "/admin/licences/batches", `/admin/licences/batches/${batch.id}`]) {
+        a.logs.length = 0;
+        await a.goto(`${BASE}${path}`);
+        await sleep(1500);
+        const m = await a.js(`({ vw: document.documentElement.clientWidth, sw: document.documentElement.scrollWidth, broken: /could not be loaded/i.test(document.body.innerText) })`);
+        check(m.sw <= m.vw + 1 && !m.broken, `A9 ${path} at ${width}px has no sideways page scroll`, `viewport ${m.vw}, page ${m.sw}${m.broken ? ", error boundary shown" : ""}`);
+        const keyWarnings = a.logs.filter((l) => /same key|unique "key"/i.test(l));
+        check(keyWarnings.length === 0, `A9 ${path} at ${width}px logs no duplicate-key warning`, keyWarnings[0]?.slice(0, 160));
+      }
+    }
+    if (styled) {
+    await a.send("Emulation.setDeviceMetricsOverride", { width: 360, height: 800, deviceScaleFactor: 1, mobile: true });
+    await a.goto(`${BASE}/admin`);
+    await sleep(1200);
+    const bar = await a.js(`(() => { const h = document.querySelector('header'); const vw = document.documentElement.clientWidth; const right = Math.max(...[...h.querySelectorAll('button, a, span')].map((e) => e.getBoundingClientRect()).filter((r) => r.width > 0).map((r) => r.right)); return { right: Math.round(right), vw, height: Math.round(h.getBoundingClientRect().height) }; })()`);
+    check(bar.right <= bar.vw && bar.height <= 56, "A9 the top bar fits a 360px phone on one line, nothing clipped", canon(bar));
+    check(await a.js(`!!document.querySelector('header a[href="/admin/account"][title], header a[href="/admin/account"] .sr-only') && !!document.querySelector('header button[title="Sign out"]')`), "A9 the icon-only account and sign-out buttons keep an accessible name");
+    }
+    await a.send("Emulation.clearDeviceMetricsOverride");
+
+    // ---------------- A10 sign-in events are in the audit log (regression: only data changes used to be audited) ----------------
+    const events = Object.fromEntries((await sql(`SELECT action, count(*)::int AS n FROM "AdminAuditLog" WHERE action IN ('admin.login', 'admin.login.failed', 'admin.logout') GROUP BY action`)).map((r) => [r.action, r.n]));
+    check((events["admin.login"] ?? 0) >= 2, "A10 successful sign-ins are audited", canon(events));
+    check((events["admin.logout"] ?? 0) >= 1, "A10 the sign-out from A1 is audited", canon(events));
+    const refused = await a.js(`fetch('/api/admin/auth/login', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ email: ${JSON.stringify(SUPER.email)}, password: 'a wrong password for the e2e check' }) }).then((r) => r.status)`);
+    eq(refused, 401, "A10 a wrong password is refused");
+    const failed = await one(`SELECT metadata FROM "AdminAuditLog" WHERE action = 'admin.login.failed' AND "adminEmail" = $1 ORDER BY "createdAt" DESC LIMIT 1`, [SUPER.email]);
+    eq(failed?.metadata?.reason, "wrong_password", "A10 the refused sign-in is audited with its reason");
+    const leaked = await one(`SELECT count(*)::int AS n FROM "AdminAuditLog" WHERE metadata::text ILIKE '%' || $1 || '%' OR metadata::text ILIKE '%wrong password for the e2e%'`, [SUPER.password]);
+    eq(leaked?.n, 0, "A10 no audit record contains a password");
   } catch (e) {
     check(false, `run aborted: ${e.message}`);
     try { console.log("ADMIN URL:", await a.url()); console.log((await a.text()).slice(0, 500)); console.log(a.logs.slice(-8).join("\n")); await a.screenshot("e2e-fail-admin.png"); } catch { /* ignore */ }

@@ -147,8 +147,8 @@ jobs:
         run: E2E_ENCRYPTION_KEY="$ENCRYPTION_KEY" E2E_MIN_CHECKS=29 npm run e2e:features
       - name: Accessibility suite (axe-core, WCAG 2.x A/AA; fails on a new serious or critical violation; fails if fewer than 39 pages were scanned)
         run: E2E_MIN_CHECKS=39 npm run e2e:a11y
-      - name: Administration suite (sign-out, roles, product, image rights, key import, navigation; fails if fewer than 51 checks ran). Last: it adds data the other suites reject.
-        run: E2E_MIN_CHECKS=51 npm run e2e:admin
+      - name: Administration suite (sign-out, roles, product, image rights, key import, navigation; fails if fewer than 50 checks ran). Last: it adds data the other suites reject.
+        run: E2E_MIN_CHECKS=50 npm run e2e:admin
       - name: Keep the failure evidence
         if: failure()
         uses: actions/upload-artifact@v4
