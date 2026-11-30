@@ -33,9 +33,16 @@ if (hidden) {
   const r = await get(`/products/${encodeURIComponent(hidden)}`);
   check(r.status === 404, `hidden product /products/${hidden} answers 404`, `status ${r.status}${r.error ? " (" + r.statusText + ")" : ""}`);
 } else skip("no --hidden given: the 404 for a draft or discontinued product was not checked");
-for (const [label, path] of [["an unknown slug", `/products/no-such-product-${Date.now()}`], ["a malformed escape", "/products/%E0%A4%A"], ["an unknown page", `/no-such-page-${Date.now()}`]]) {
+for (const [label, path] of [["an unknown slug", `/products/no-such-product-${Date.now()}`], ["an unknown page", `/no-such-page-${Date.now()}`]]) {
   const r = await get(path);
   check(r.status === 404, `${label} answers a real HTTP 404`, `status ${r.status}${r.error ? " (" + r.statusText + ")" : ""}`);
+}
+// A malformed percent-escape: the application answers 404; Vercel's edge refuses it earlier with 400 (and may close the HTTP/2 stream). Both mean the
+// request never produced a 5xx. A bare transport error is reported as SKIP with the reason, not as a pass.
+{
+  const r = await get("/products/%E0%A4%A", { headers: {} });
+  if (r.status === 0) skip(`a malformed escape: no HTTP answer (${r.statusText}); refused at the platform edge before the application, not verified`);
+  else check(r.status === 404 || r.status === 400, "a malformed escape answers 404 (application) or 400 (platform edge), never a 5xx", `status ${r.status}`);
 }
 
 const dev = await get("/api/dev/outbox");
