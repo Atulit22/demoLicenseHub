@@ -18,32 +18,34 @@ let failed = 0;
 let skipped = 0;
 const check = (ok, msg, detail = "") => { console.log(`${ok ? "PASS" : "FAIL"}  ${msg}${!ok && detail ? `\n        ${detail}` : ""}`); if (!ok) failed++; };
 const skip = (msg) => { console.log(`SKIP  ${msg}`); skipped++; };
-const get = (path, init = {}) => fetch(base + path, { redirect: "manual", ...init });
+// A network or protocol error is a FAILED check (status 0 with the reason), never a crash that hides every later check.
+const get = (path, init = {}) =>
+  fetch(base + path, { redirect: "manual", ...init }).catch((e) => ({ status: 0, headers: { get: () => null }, error: e, statusText: `request failed: ${e?.cause?.code ?? e?.code ?? e?.message ?? "unknown"}` }));
 
-const health = await get("/api/health").catch((e) => ({ status: 0, error: e }));
-check(health.status === 200, "health endpoint answers 200 (the database is reachable)", `status ${health.status}`);
+const health = await get("/api/health");
+check(health.status === 200, "health endpoint answers 200 (the database is reachable)", `status ${health.status}${health.error ? " (" + health.statusText + ")" : ""}`);
 
 if (product) {
   const r = await get(`/products/${encodeURIComponent(product)}`);
-  check(r.status === 200, `live product /products/${product} answers 200`, `status ${r.status}`);
+  check(r.status === 200, `live product /products/${product} answers 200`, `status ${r.status}${r.error ? " (" + r.statusText + ")" : ""}`);
 } else skip("no --product given: the 200 for a live product was not checked");
 if (hidden) {
   const r = await get(`/products/${encodeURIComponent(hidden)}`);
-  check(r.status === 404, `hidden product /products/${hidden} answers 404`, `status ${r.status}`);
+  check(r.status === 404, `hidden product /products/${hidden} answers 404`, `status ${r.status}${r.error ? " (" + r.statusText + ")" : ""}`);
 } else skip("no --hidden given: the 404 for a draft or discontinued product was not checked");
 for (const [label, path] of [["an unknown slug", `/products/no-such-product-${Date.now()}`], ["a malformed escape", "/products/%E0%A4%A"], ["an unknown page", `/no-such-page-${Date.now()}`]]) {
   const r = await get(path);
-  check(r.status === 404, `${label} answers a real HTTP 404`, `status ${r.status}`);
+  check(r.status === 404, `${label} answers a real HTTP 404`, `status ${r.status}${r.error ? " (" + r.statusText + ")" : ""}`);
 }
 
 const dev = await get("/api/dev/outbox");
-check(dev.status === 404, "development-only /api/dev/outbox is closed (404)", `status ${dev.status}`);
+check(dev.status === 404, "development-only /api/dev/outbox is closed (404)", `status ${dev.status}${dev.error ? " (" + dev.statusText + ")" : ""}`);
 const admin = await get("/admin");
 check([302, 303, 307, 308].includes(admin.status) && /\/admin\/login/.test(admin.headers.get("location") ?? ""), "/admin without a session redirects to the administrator sign-in", `status ${admin.status} location ${admin.headers.get("location")}`);
 
 const home = await get("/");
 const h = (n) => home.headers.get(n);
-check(home.status === 200, "home page answers 200", `status ${home.status}`);
+check(home.status === 200, "home page answers 200", `status ${home.status}${home.error ? " (" + home.statusText + ")" : ""}`);
 check(h("x-content-type-options") === "nosniff", "X-Content-Type-Options: nosniff");
 check(/deny/i.test(h("x-frame-options") ?? ""), "X-Frame-Options: DENY");
 check(Boolean(h("referrer-policy")), "Referrer-Policy is set");
@@ -52,9 +54,9 @@ if (https) check(/max-age=\d{7,}/.test(h("strict-transport-security") ?? ""), "S
 check(h("x-powered-by") === null, "X-Powered-By is not sent", String(h("x-powered-by")));
 
 const jobs = await get("/api/internal/jobs/sendEmails", { method: "POST", headers: { authorization: "Bearer not-the-secret" } });
-check(jobs.status === 401 || jobs.status === 503, "the jobs endpoint refuses a wrong secret (401, or 503 when unconfigured)", `status ${jobs.status}`);
+check(jobs.status === 401 || jobs.status === 503, "the jobs endpoint refuses a wrong secret (401, or 503 when unconfigured)", `status ${jobs.status}${jobs.error ? " (" + jobs.statusText + ")" : ""}`);
 const csrf = await get("/api/auth/login", { method: "POST", headers: { "content-type": "application/json", origin: "https://evil.example" }, body: JSON.stringify({ email: "a@example.test", password: "x" }) });
-check(csrf.status === 403, "a sign-in from a foreign Origin is refused (403)", `status ${csrf.status}`);
+check(csrf.status === 403, "a sign-in from a foreign Origin is refused (403)", `status ${csrf.status}${csrf.error ? " (" + csrf.statusText + ")" : ""}`);
 
 console.log(`\n${failed === 0 ? "ALL PASSED" : `${failed} FAILED`}${skipped ? `, ${skipped} skipped` : ""}`);
 process.exit(failed === 0 ? 0 : 1);
