@@ -521,9 +521,9 @@ export function buildHandlers(deps: Partial<ApiDeps> = {}) {
       method: "GET",
       auth: "customer",
       commerce: "open",
-      run: async ({ session, db, params }) => {
+      run: async ({ session, db, params, now }) => {
         if (!isId(params.id)) return jsonError(404, "not_found");
-        const out = await listLicencesForCustomerOrder(db, session!.id, params.id);
+        const out = await listLicencesForCustomerOrder(db, session!.id, params.id, now);
         return out ? jsonOk({ order: { id: out.orderId, orderNumber: out.orderNumber, fulfilmentStatus: out.fulfilmentStatus }, items: out.items }) : jsonError(404, "not_found");
       },
     }),
@@ -542,7 +542,9 @@ export function buildHandlers(deps: Partial<ApiDeps> = {}) {
         if (!isId(params.id) || !isId(params.assignmentId)) return jsonError(404, "not_found");
         if (!config.encryptionKey) return jsonError(503, "licence_delivery_unavailable");
         const out = await revealLicence(db, { customerId: session!.id, orderId: params.id, assignmentId: params.assignmentId, encryptionKey: config.encryptionKey, now });
-        return out.ok ? jsonOk({ licenceKey: out.licenceKey }) : jsonError(404, "not_found");
+        if (out.ok) return jsonOk({ licenceKey: out.licenceKey });
+        if (out.code === "expired") return jsonError(409, "licence_expired", `This licence key reached the end of its term on ${out.expiresAt.toISOString().slice(0, 16).replace("T", " ")} UTC, before it was first shown, so it cannot be shown. Please contact support from this order: we will look into a replacement or a refund.`);
+        return jsonError(404, "not_found");
       },
     }),
 

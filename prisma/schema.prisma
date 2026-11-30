@@ -998,7 +998,22 @@ model BusinessSettings {
   invoicePrefix     String   @default("INV")
   invoiceFooter     String?
   lowStockThreshold Int      @default(10)
+  /// Days before a recorded licence expiry at which unsold stock is flagged to the operators (1 to 365; database check).
+  expiryWarningDays Int      @default(30)
   updatedAt         DateTime @updatedAt
+}
+
+/// One announcement of unsold stock nearing its supplier-confirmed expiry: unique per (key, warning period, recorded date), so the same key is not announced
+/// twice for the same period, while a corrected date or a different warning period announces again. Ids and dates only, never a key.
+model LicenceExpiryAlert {
+  id          String           @id @default(cuid())
+  inventoryId String
+  inventory   LicenceInventory @relation(fields: [inventoryId], references: [id])
+  periodDays  Int
+  expiresAt   DateTime
+  createdAt   DateTime         @default(now())
+
+  @@unique([inventoryId, periodDays, expiresAt])
 }
 
 // ---------- licence fulfilment ----------
@@ -1053,6 +1068,7 @@ model LicenceInventory {
   expiresAt              DateTime?
   /// Where the supplier confirmed it (invoice, order or email reference). Set exactly when expiresAt is (database check).
   expiryRef              String?
+  expiryAlerts           LicenceExpiryAlert[]
   reservedForOrderItemId String?
   reservedForOrderItem   OrderItem?             @relation(fields: [reservedForOrderItemId], references: [id], onDelete: SetNull)
   /// The import this key arrived in. Null for keys stocked before batches were recorded.
@@ -1150,7 +1166,7 @@ model LicenceAccessLog {
   customer     Customer @relation(fields: [customerId], references: [id])
   orderId      String?
   assignmentId String?
-  /// "reveal" or "reveal_denied" (CHECK in the migration).
+  /// "reveal", "reveal_denied" or "reveal_blocked_expired" (CHECK in the migrations).
   action       String
   createdAt    DateTime @default(now())
 

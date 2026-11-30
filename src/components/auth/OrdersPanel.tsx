@@ -23,6 +23,8 @@ interface LicenceRow {
   deliveredAt: string | null;
   /** End of the licence term as the supplier confirmed it (ISO, UTC), or null when none is recorded. */
   expiresAt: string | null;
+  /** Never shown and past its supplier-confirmed expiry (decided on the server): it cannot be shown; the customer is sent to support. */
+  revealBlocked: boolean;
   /** A problem already reported on this key and still open. */
   report?: { ticketNumber: string } | null;
 }
@@ -213,6 +215,8 @@ function LicenceLine({ orderId, licence, index, total }: { orderId: string; lice
   const [copied, setCopied] = useState(false);
   // showing the key delivers it; reflect that now instead of waiting for a reload
   const [delivered, setDelivered] = useState(licence.status === "delivered");
+  // true from the server's own clock, or learned when a reveal is refused because the term ended while this page was open
+  const [blocked, setBlocked] = useState(licence.revealBlocked);
   // the moment this list was shown, compared with the supplier's expiry instant (both UTC); read once so rendering stays pure
   const [shownAt] = useState(() => Date.now());
 
@@ -225,6 +229,7 @@ function LicenceLine({ orderId, licence, index, total }: { orderId: string; lice
       setKey(res.data.licenceKey);
       setDelivered(true);
     }
+    else if (res.status === 409 && res.error?.code === "licence_expired") setBlocked(true);
     else setProblem(res.status === 429 ? "Too many requests. Wait a moment and try again." : "The licence could not be shown. Try again in a moment.");
   }
 
@@ -252,7 +257,7 @@ function LicenceLine({ orderId, licence, index, total }: { orderId: string; lice
           )}
         </span>
         <span className="flex gap-3">
-          {key === null ? (
+          {blocked ? null : key === null ? (
             <button type="button" disabled={busy} onClick={() => void reveal()} className="font-medium text-primary hover:underline disabled:opacity-60">
               {busy ? "Loading…" : "Show licence key"}
             </button>
@@ -268,13 +273,22 @@ function LicenceLine({ orderId, licence, index, total }: { orderId: string; lice
           )}
         </span>
       </div>
+      {blocked && (
+        <div role="alert" className="mt-2 rounded-store-sm border border-danger/40 bg-danger-soft px-3 py-2 text-xs text-fg">
+          <p className="font-semibold">This licence key has expired and cannot be shown.</p>
+          <p className="mt-1">
+            Its term, as confirmed by our supplier{licence.expiresAt ? ` (ended ${utcStamp(licence.expiresAt)})` : ""}, ended before the key was first shown, so it would no longer activate. This is not your fault. Please ask support below:
+            we will look into a replacement or a refund. Keys you have already been shown are not affected.
+          </p>
+        </div>
+      )}
       {key !== null && <p className="mt-2 break-all font-mono text-[13px] text-fg select-all">{key}</p>}
       {problem && (
         <p role="alert" className="mt-1 text-xs font-medium text-danger">
           {problem}
         </p>
       )}
-      {delivered && <ReportKey orderId={orderId} licenceId={licence.id} existing={licence.report?.ticketNumber ?? null} />}
+      {(delivered || blocked) && <ReportKey orderId={orderId} licenceId={licence.id} existing={licence.report?.ticketNumber ?? null} expired={blocked && !delivered} />}
     </li>
   );
 }
@@ -283,9 +297,9 @@ function LicenceLine({ orderId, licence, index, total }: { orderId: string; lice
  * "This key does not work": only offered for a key the customer has been shown (the server refuses otherwise). It opens a support request that
  * an administrator decides: the key may be replaced, or withdrawn, or left as it is. The report changes nothing by itself.
  */
-function ReportKey({ orderId, licenceId, existing }: { orderId: string; licenceId: string; existing: string | null }) {
+function ReportKey({ orderId, licenceId, existing, expired = false }: { orderId: string; licenceId: string; existing: string | null; expired?: boolean }) {
   const [open, setOpen] = useState(false);
-  const [text, setText] = useState("");
+  const [text, setText] = useState(expired ? "My licence key has expired and cannot be shown." : "");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [ticket, setTicket] = useState<string | null>(existing);
@@ -313,14 +327,14 @@ function ReportKey({ orderId, licenceId, existing }: { orderId: string; licenceI
   if (!open) {
     return (
       <button type="button" onClick={() => setOpen(true)} className="mt-2 text-xs font-medium text-primary hover:underline">
-        This key does not work
+        {expired ? "Contact support about this expired key" : "This key does not work"}
       </button>
     );
   }
   return (
     <div className="mt-2 space-y-2">
       <label className="block text-xs text-fg-muted">
-        What happens when you try the key? Please do not type the key itself here.
+        {expired ? "Anything you would like us to know? Please do not type any key here." : "What happens when you try the key? Please do not type the key itself here."}
         <textarea value={text} onChange={(e) => setText(e.target.value)} rows={3} maxLength={2000} className="mt-1 w-full rounded-store-sm border border-line bg-surface px-2 py-1 text-sm text-fg" />
       </label>
       {error && <p role="alert" className="text-xs font-medium text-danger">{error}</p>}

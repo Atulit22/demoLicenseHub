@@ -77,6 +77,31 @@ export const lowStockAlertEmail = (items: { name: string; variantLabel: string |
     `Add keys at ${accountUrl(siteUrl, "/admin/licences")}. You are told once per product until it is restocked.`,
   ]);
 
+/**
+ * To the operators: unsold stock that is approaching, or has passed, the expiry the SUPPLIER confirmed. Product names, counts and recorded dates only;
+ * never a key, and no date that was not recorded by a person.
+ */
+export const expiringStockAlertEmail = (
+  items: { name: string; variantLabel: string | null; sku: string | null; expiring: number; expired: number; earliestExpiresAt: Date; sellableBeyond: number }[],
+  siteUrl: string | null,
+  warningDays: number,
+): RenderedEmail => {
+  const line = (i: (typeof items)[number]) => {
+    const parts = [
+      i.expiring > 0 ? `${i.expiring} unsold key${i.expiring === 1 ? "" : "s"} expire within ${warningDays} days` : null,
+      i.expired > 0 ? `${i.expired} unsold key${i.expired === 1 ? " has" : "s have"} already expired and cannot be sold` : null,
+    ].filter(Boolean).join("; ");
+    const rest = i.sellableBeyond === 0 ? "NO other unsold keys remain: the product will run out." : `${i.sellableBeyond} other unsold key${i.sellableBeyond === 1 ? "" : "s"} remain sellable beyond that.`;
+    return `${i.name}${i.variantLabel ? ` (${i.variantLabel})` : ""}${i.sku ? ` [${i.sku}]` : ""}: ${parts}. Earliest recorded expiry ${i.earliestExpiresAt.toISOString().slice(0, 16).replace("T", " ")} UTC. ${rest}`;
+  };
+  return render(`Licence keys nearing expiry: ${items.length} product${items.length === 1 ? "" : "s"}`, [
+    `These unsold keys have a supplier-confirmed expiry within ${warningDays} days (or already passed). A key past its expiry is never sold. Dates are the ones recorded in the admin console; none is estimated.`,
+    ...items.slice(0, 25).map(line),
+    ...(items.length > 25 ? [`...and ${items.length - 25} more.`] : []),
+    `Review stock at ${accountUrl(siteUrl, "/admin/inventory")} and ask the supplier for replacements if needed. You are told once per key for each warning period.`,
+  ]);
+};
+
 /** To the operators: a customer opened a support ticket. No customer name, email or message text: those stay in the admin console. */
 export const newTicketAlertEmail = (t: { number: string; category: string; refundRequest: boolean; licenceReport: boolean }, siteUrl: string | null): RenderedEmail =>
   render(`New support ${t.licenceReport ? "licence-key report" : t.refundRequest ? "refund request" : "request"} ${t.number}`, [

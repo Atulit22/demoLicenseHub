@@ -14,6 +14,7 @@ export interface SettingsValue {
   invoicePrefix: string;
   invoiceFooter: string | null;
   lowStockThreshold: number;
+  expiryWarningDays: number;
 }
 
 /** Business details. Invoices copy the seller details at the moment they are issued; changing them later never alters an issued invoice. */
@@ -26,7 +27,7 @@ export function SettingsForm({ initial, readOnly }: { initial: SettingsValue; re
     await run(() => call("/api/admin/settings", { method: "PATCH", body: {
       legalName: str("legalName"), tradingName: str("tradingName"), address: str("address"), registrationNo: str("registrationNo"), vatId: str("vatId"),
       supportEmail: str("supportEmail"), supportPhone: str("supportPhone"), invoicePrefix: str("invoicePrefix").toUpperCase(), invoiceFooter: str("invoiceFooter"),
-      lowStockThreshold: Number(str("lowStockThreshold")),
+      lowStockThreshold: Number(str("lowStockThreshold")), expiryWarningDays: Number(str("expiryWarningDays")),
     } }), { saved: "Settings saved." });
   }
   const d = readOnly;
@@ -49,6 +50,7 @@ export function SettingsForm({ initial, readOnly }: { initial: SettingsValue; re
         <legend className="mb-2 text-[13px] font-semibold">Invoices and stock</legend>
         <TextInput label="Invoice number prefix" name="invoicePrefix" required maxLength={12} pattern="[A-Za-z0-9-]{1,12}" defaultValue={initial.invoicePrefix} hint="Numbers look like PREFIX-2026-000001. Applies to invoices issued from now on." />
         <TextInput label="Low-stock alert at" name="lowStockThreshold" type="number" min={0} max={10000} required defaultValue={initial.lowStockThreshold} hint="Products with this many available keys or fewer are flagged." />
+        <TextInput label="Warn about expiring stock" name="expiryWarningDays" type="number" min={1} max={365} required defaultValue={initial.expiryWarningDays} hint="Days before a supplier-confirmed expiry at which unsold keys are flagged to the operators (1 to 365). Only recorded dates count; none is estimated." />
         <div />
         <TextArea label="Invoice footer" name="invoiceFooter" rows={3} maxLength={1000} defaultValue={initial.invoiceFooter ?? ""} className="sm:col-span-3" hint="Optional: payment terms, legal notes your adviser requires. Nothing is added automatically." />
       </fieldset>

@@ -52,12 +52,15 @@ export async function openLicenceReport(client: PrismaClient, input: { customerI
       await lockOrder(tx, input.orderId);
       const a = await tx.licenceAssignment.findFirst({
         where: { id: input.assignmentId, orderItem: { orderId: input.orderId, order: { customerId: input.customerId } } },
-        select: { id: true, revokedAt: true, inventory: { select: { status: true } }, orderItem: { select: { productName: true, variantLabel: true, order: { select: { status: true, customer: { select: { name: true, email: true } } } } } } },
+        select: { id: true, revokedAt: true, inventory: { select: { status: true, expiresAt: true } }, orderItem: { select: { productName: true, variantLabel: true, order: { select: { status: true, customer: { select: { name: true, email: true } } } } } } },
       });
       if (!a) return { ok: false, code: "not_found" };
       if (a.revokedAt !== null || a.orderItem.order.status === "refunded" || (NOT_HELD as readonly string[]).includes(a.orderItem.order.status)) return { ok: false, code: "not_reportable" };
-      if (a.inventory.status === "assigned") return { ok: false, code: "not_delivered" };
-      if (a.inventory.status !== "delivered") return { ok: false, code: "not_reportable" };
+      // A key never shown cannot be reported as faulty, EXCEPT one the customer is blocked from showing because its supplier-confirmed term ended first
+      // (customerLicences.ts): that is the one way for them to reach support about it, and an administrator then replaces or withdraws it (audited).
+      const blockedByExpiry = a.inventory.status === "assigned" && a.inventory.expiresAt !== null && a.inventory.expiresAt <= input.now;
+      if (a.inventory.status === "assigned" && !blockedByExpiry) return { ok: false, code: "not_delivered" };
+      if (a.inventory.status !== "delivered" && !blockedByExpiry) return { ok: false, code: "not_reportable" };
       if (await tx.licenceReport.findFirst({ where: { assignmentId: a.id, status: "open" }, select: { id: true } })) return { ok: false, code: "already_reported" };
       const who = a.orderItem.order.customer;
       const ticket = await tx.supportTicket.create({
@@ -134,7 +137,7 @@ export async function decideLicenceReport(client: PrismaClient, actor: AuditActo
       }
       const status = input.decision === "replace" ? "replaced" : input.decision === "invalidate" ? "invalidated" : "declined";
       await tx.licenceReport.update({ where: { id: r.id }, data: { status, decisionNote: input.note, decidedByEmail: actor.adminEmail, decidedAt: input.now, replacementAssignmentId } });
-      await tx.supportMessage.create({ data: { ticketId: r.ticket.id, author: "staff", authorName: "LicenseHub support", adminId: actor.adminId, body: customerText(status, r.assignment.orderItem.productName, input.note), internal: false, createdAt: input.now } });
+      await tx.supportMessage.create({ data: { ticketId: r.ticket.id, author: "staff", authorName: "Tresbizz support", adminId: actor.adminId, body: customerText(status, r.assignment.orderItem.productName, input.note), internal: false, createdAt: input.now } });
       await tx.supportTicket.update({ where: { id: r.ticket.id }, data: { status: "answered", lastActivityAt: input.now } });
       await appendAudit(tx, actor, { action: "licence_report.decide", entityType: "LicenceReport", entityId: r.id, metadata: { ticket: r.ticket.number, orderNumber: a.orderItem.order.orderNumber, decision: status, note: input.note, reportedLicenceId: a.inventory.id, replacementLicenceId: newInventoryId, replacementAssignmentId } });
       const mail = supportReplyEmail({ number: r.ticket.number, subject: r.ticket.subject }, input.siteUrl);

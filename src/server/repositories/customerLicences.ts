@@ -25,7 +25,11 @@ export interface LicenceItemView {
   variantLabel: string | null;
   /** `report`: a problem the customer already reported on this key and is still open (its ticket number), otherwise null. */
   /** `expiresAt`: the end of the licence term as the SUPPLIER confirmed it (a UTC instant), or null when none is recorded. Never an estimate. */
-  licences: { id: string; status: "assigned" | "delivered"; deliveredAt: Date | null; expiresAt: Date | null; report: { ticketNumber: string } | null }[];
+  /**
+   * `revealBlocked`: the key has never been shown and its supplier-confirmed term has ended, so it cannot be shown (the customer is sent to support). A key the
+   * customer was already shown stays viewable after its expiry: they paid for it and revealed it in time.
+   */
+  licences: { id: string; status: "assigned" | "delivered"; deliveredAt: Date | null; expiresAt: Date | null; revealBlocked: boolean; report: { ticketNumber: string } | null }[];
 }
 
 export interface OrderLicences {
@@ -36,7 +40,7 @@ export interface OrderLicences {
 }
 
 /** The licences on one of the customer's orders; null when the order is not theirs (or does not exist). */
-export async function listLicencesForCustomerOrder(db: Db, customerId: string, orderId: string): Promise<OrderLicences | null> {
+export async function listLicencesForCustomerOrder(db: Db, customerId: string, orderId: string, now: Date = new Date()): Promise<OrderLicences | null> {
   const order = await db.order.findFirst({
     where: { id: orderId, customerId },
     select: {
@@ -59,12 +63,12 @@ export async function listLicencesForCustomerOrder(db: Db, customerId: string, o
       orderItemId: i.id,
       productName: i.productName,
       variantLabel: i.variantLabel,
-      licences: (NOT_HELD as readonly string[]).includes(order.status) ? [] : i.assignments.map((l) => ({ id: l.id, status: l.inventory.status as "assigned" | "delivered", deliveredAt: l.deliveredAt, expiresAt: l.inventory.expiresAt, report: l.reports[0] ? { ticketNumber: l.reports[0].ticket.number } : null })),
+      licences: (NOT_HELD as readonly string[]).includes(order.status) ? [] : i.assignments.map((l) => ({ id: l.id, status: l.inventory.status as "assigned" | "delivered", deliveredAt: l.deliveredAt, expiresAt: l.inventory.expiresAt, revealBlocked: l.inventory.status === "assigned" && l.inventory.expiresAt !== null && l.inventory.expiresAt <= now, report: l.reports[0] ? { ticketNumber: l.reports[0].ticket.number } : null })),
     })),
   };
 }
 
-export type RevealOutcome = { ok: true; licenceKey: string; firstReveal: boolean } | { ok: false; code: "not_found" };
+export type RevealOutcome = { ok: true; licenceKey: string; firstReveal: boolean } | { ok: false; code: "not_found" } | { ok: false; code: "expired"; expiresAt: Date };
 
 const SAFE_REF = /^[A-Za-z0-9_-]{1,64}$/;
 
@@ -72,12 +76,20 @@ export async function revealLicence(client: PrismaClient, input: { customerId: s
   const { customerId, orderId, assignmentId } = input;
   const assignment = await client.licenceAssignment.findFirst({
     where: { id: assignmentId, revokedAt: null, orderItem: { orderId, order: { customerId, status: { notIn: [...NOT_HELD] } } } },
-    select: { inventoryId: true, inventory: { select: { status: true, keyCiphertext: true } } },
+    select: { inventoryId: true, inventory: { select: { status: true, keyCiphertext: true, expiresAt: true } } },
   });
   if (!assignment || (assignment.inventory.status !== "assigned" && assignment.inventory.status !== "delivered")) {
     await client.licenceAccessLog.create({ data: { customerId, orderId: SAFE_REF.test(orderId) ? orderId : null, assignmentId: SAFE_REF.test(assignmentId) ? assignmentId : null, action: "reveal_denied" }, select: { id: true } });
     log("warn", "licence.reveal_denied", { customerId });
     return { ok: false, code: "not_found" };
+  }
+  // The FIRST reveal of a key whose supplier-confirmed term has already ended is refused (decision of 17 Nov 2026): the customer would be handed a key that no
+  // longer activates. The attempt is recorded and the customer is told to contact support, who can replace or refund it, or correct the date if the supplier
+  // confirms it was wrong (admin, licences:manage, audited). A key the customer was ALREADY shown (status delivered) is never blocked: it stays viewable.
+  if (assignment.inventory.status === "assigned" && assignment.inventory.expiresAt !== null && assignment.inventory.expiresAt <= input.now) {
+    await client.licenceAccessLog.create({ data: { customerId, orderId, assignmentId, action: "reveal_blocked_expired" }, select: { id: true } });
+    log("warn", "licence.reveal_blocked_expired", { customerId, assignmentId });
+    return { ok: false, code: "expired", expiresAt: assignment.inventory.expiresAt };
   }
   // Record first. If this write fails the error propagates and no key is returned.
   await client.licenceAccessLog.create({ data: { customerId, orderId, assignmentId, action: "reveal" }, select: { id: true } });

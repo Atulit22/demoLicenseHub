@@ -10,6 +10,7 @@ import { inTransaction, isUniqueViolation, Prisma } from "../db/prisma";
 import { diffFields } from "../admin/audit";
 import { fail, isRecord, ok, unknownKeys, type Result } from "../commerce/validation";
 import { appendAudit, type AuditActor } from "./adminAudit";
+import { DEFAULT_EXPIRY_WARNING_DAYS, isValidWarningDays, MAX_EXPIRY_WARNING_DAYS, MIN_EXPIRY_WARNING_DAYS } from "../../lib/expiryWindow";
 
 export interface BusinessSettingsView {
   legalName: string | null;
@@ -22,11 +23,13 @@ export interface BusinessSettingsView {
   invoicePrefix: string;
   invoiceFooter: string | null;
   lowStockThreshold: number;
+  /** Days before a recorded licence expiry at which unsold stock is flagged to the operators. */
+  expiryWarningDays: number;
   updatedAt: Date | null;
 }
 
-const EMPTY: BusinessSettingsView = { legalName: null, tradingName: null, address: null, registrationNo: null, vatId: null, supportEmail: null, supportPhone: null, invoicePrefix: "INV", invoiceFooter: null, lowStockThreshold: 10, updatedAt: null };
-const FIELDS = ["legalName", "tradingName", "address", "registrationNo", "vatId", "supportEmail", "supportPhone", "invoicePrefix", "invoiceFooter", "lowStockThreshold"] as const;
+const EMPTY: BusinessSettingsView = { legalName: null, tradingName: null, address: null, registrationNo: null, vatId: null, supportEmail: null, supportPhone: null, invoicePrefix: "INV", invoiceFooter: null, lowStockThreshold: 10, expiryWarningDays: DEFAULT_EXPIRY_WARNING_DAYS, updatedAt: null };
+const FIELDS = ["legalName", "tradingName", "address", "registrationNo", "vatId", "supportEmail", "supportPhone", "invoicePrefix", "invoiceFooter", "lowStockThreshold", "expiryWarningDays"] as const;
 
 export async function getBusinessSettings(db: Db): Promise<BusinessSettingsView> {
   const row = await db.businessSettings.findUnique({ where: { id: "default" } });
@@ -72,6 +75,10 @@ export function parseSettingsPatch(body: unknown): Result<Partial<Omit<BusinessS
   if (body.lowStockThreshold !== undefined) {
     if (typeof body.lowStockThreshold !== "number" || !Number.isInteger(body.lowStockThreshold) || body.lowStockThreshold < 0 || body.lowStockThreshold > 10_000) errors.push("lowStockThreshold must be a whole number from 0 to 10000");
     else out.lowStockThreshold = body.lowStockThreshold;
+  }
+  if (body.expiryWarningDays !== undefined) {
+    if (!isValidWarningDays(body.expiryWarningDays)) errors.push(`expiryWarningDays must be a whole number of days from ${MIN_EXPIRY_WARNING_DAYS} to ${MAX_EXPIRY_WARNING_DAYS}`);
+    else out.expiryWarningDays = body.expiryWarningDays;
   }
   if (!errors.length && Object.keys(out).length === 0) errors.push("nothing to change");
   return errors.length ? fail(...errors) : ok(out);

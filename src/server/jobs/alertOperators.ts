@@ -13,7 +13,9 @@
 import { createHash } from "node:crypto";
 import { loadConfig, parseOpsAlertEmails } from "../commerce/config";
 import { inTransaction } from "../db/prisma";
-import { lowStockAlertEmail, newTicketAlertEmail } from "../mail/templates";
+import { expiringStockAlertEmail, lowStockAlertEmail, newTicketAlertEmail } from "../mail/templates";
+import { getBusinessSettings } from "../repositories/business";
+import { announceExpiringStock } from "../repositories/expiryAlerts";
 import { inventoryAlerts } from "../repositories/adminCommerce";
 import { enqueueEmail } from "../repositories/emailOutbox";
 import { raiseException } from "../repositories/opsExceptions";
@@ -22,6 +24,7 @@ import type { JobContext, JobSummary } from "./index";
 
 export const LOW_STOCK_TYPE = "low_stock";
 export const lowStockKeyPrefix = (variantId: string) => `${LOW_STOCK_TYPE}:${variantId}:`;
+export const LICENCE_EXPIRING_TYPE = "licence_expiring";
 export const TICKET_ALERT_WINDOW_MS = 3 * 24 * 3_600_000;
 const digest = (v: string) => createHash("sha256").update(v).digest("hex").slice(0, 8);
 const MAX_TICKETS_PER_RUN = 50;
@@ -29,13 +32,53 @@ const MAX_TICKETS_PER_RUN = 50;
 export async function alertOperators(ctx: JobContext): Promise<JobSummary> {
   const stock = await alertLowStock(ctx);
   const tickets = await alertNewTickets(ctx);
+  const expiring = await alertExpiringStock(ctx);
   const heartbeat = await checkJobHeartbeats(ctx, [
     { name: "sendEmails", expectEveryMs: 60_000 },
     { name: "releaseExpiredReservations", expectEveryMs: 60_000 },
     { name: "settleStalePayments", expectEveryMs: 5 * 60_000 },
     { name: "checkIntegrity", expectEveryMs: 60 * 60_000 },
   ]);
-  return { ...stock, ...tickets, ...heartbeat };
+  return { ...stock, ...tickets, ...expiring, ...heartbeat };
+}
+
+/**
+ * Unsold keys approaching (or past) their SUPPLIER-CONFIRMED expiry, within the configured warning period (Admin > Settings, default 30 days). Each key is
+ * announced once per (warning period, recorded expiry): see repositories/expiryAlerts.ts. One exception per product (critical when no other unsold key
+ * remains sellable), one digest email to the operations mailbox. With no mailbox configured the exceptions are still raised. No key, no estimated date.
+ */
+async function alertExpiringStock(ctx: JobContext): Promise<JobSummary> {
+  const now = ctx.now();
+  const config = loadConfig(ctx.env);
+  const { expiryWarningDays } = await getBusinessSettings(ctx.db);
+  let products = 0;
+  let keys = 0;
+  let queued = 0;
+  await inTransaction(ctx.db, async (tx) => {
+    products = keys = queued = 0; // the transaction can be retried
+    const rows = await announceExpiringStock(tx, now, expiryWarningDays);
+    if (rows.length === 0) return;
+    products = rows.length;
+    for (const r of rows) {
+      keys += r.expiring + r.expired;
+      const what = [
+        r.expiring > 0 ? `${r.expiring} unsold key${r.expiring === 1 ? "" : "s"} expire within ${expiryWarningDays} days` : null,
+        r.expired > 0 ? `${r.expired} unsold key${r.expired === 1 ? " has" : "s have"} expired and cannot be sold` : null,
+      ].filter(Boolean).join("; ");
+      await raiseException(tx, {
+        type: LICENCE_EXPIRING_TYPE,
+        severity: r.sellableBeyond === 0 ? "critical" : "warning",
+        summary: `${r.name}${r.variantLabel ? ` (${r.variantLabel})` : ""}: ${what}. ${r.sellableBeyond === 0 ? "No other unsold keys remain." : `${r.sellableBeyond} other unsold key${r.sellableBeyond === 1 ? "" : "s"} remain.`} Ask the supplier for replacements under Admin > Inventory.`,
+        detail: { variantId: r.variantId, expiring: r.expiring, expired: r.expired, sellableBeyond: r.sellableBeyond, earliestExpiresAt: r.earliestExpiresAt.toISOString(), periodDays: expiryWarningDays },
+        dedupeKey: `${LICENCE_EXPIRING_TYPE}:${r.variantId}:${now.getTime()}`,
+      });
+    }
+    const mail = expiringStockAlertEmail(rows, config.siteUrl, expiryWarningDays);
+    for (const to of config.opsAlertEmails) {
+      if (await enqueueEmail(tx, { template: "licence_expiring_alert", to, subject: mail.subject, text: mail.text, html: mail.html, dedupeKey: `licence_expiring_alert:${now.getTime()}:${digest(to)}` }, now)) queued++;
+    }
+  });
+  return { expiringProducts: products, expiringKeys: keys, expiringEmailsQueued: queued };
 }
 
 async function alertLowStock(ctx: JobContext): Promise<JobSummary> {

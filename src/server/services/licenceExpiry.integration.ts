@@ -13,6 +13,7 @@ import { inventoryViolations } from "../testing/invariants";
 import { startTestDatabase, type TestDatabase } from "../testing/testdb";
 import { ADDRESS, CONSENT, createCustomer, createVariant, ENABLED_ENV, NOW, SITE, testDeps } from "../testing/fixtures";
 import { buildHandlers } from "./handlers";
+import { buildSupportHandlers } from "./supportHandlers";
 
 let t: TestDatabase;
 let variantId: string;
@@ -211,4 +212,162 @@ test("the customer's licence list carries the supplier-confirmed expiry (UTC) an
   assert.equal((await list())[0].expiresAt, "2031-06-30T12:00:00.000Z");
   const text = JSON.stringify(await json(await shop().licencesGet(req("GET", `/api/orders/${order.id}/licences`, { as }), ctx({ id: order.id }))));
   assert.ok(!text.includes("SUP-1") && !text.includes("EXPCUS-KEY"), "neither the supplier's reference nor the key is in the list");
+});
+
+// ---------- the first reveal of an expired, never-shown key is blocked (decision of 17 Nov 2026) ----------
+
+/** A paid, fulfilled order of one unit through the real checkout and the fake provider. Returns the customer, the order and the one assignment. */
+async function boughtKey(email: string, n: number) {
+  const id = await createCustomer(t.db, email);
+  const as = `customer:${id}`;
+  const h = (extra: Record<string, string> = {}) => ({ origin: SITE, "content-type": "application/json", "x-test-session": as, ...extra });
+  await shop().cartCreate(new Request(`${SITE}/api/cart`, { method: "POST", headers: h(), body: "{}" }));
+  await shop().cartItemsPost(new Request(`${SITE}/api/cart/items`, { method: "POST", headers: h(), body: JSON.stringify({ variantId: "test-exp", quantity: 1 }) }));
+  const order = (await json(await shop().ordersPost(new Request(`${SITE}/api/orders`, { method: "POST", headers: h({ "idempotency-key": `order-key-${String(n).padStart(4, "0")}` }), body: JSON.stringify({ billingAddress: ADDRESS, consent: CONSENT }) })))).order as { id: string };
+  const pay = await json(await shop().paymentsPost(new Request(`${SITE}/api/payments`, { method: "POST", headers: h({ "idempotency-key": `pay-key-${String(n).padStart(4, "0")}` }), body: JSON.stringify({ orderId: order.id }) })));
+  const providerPaymentId = new URL(pay.redirectUrl).searchParams.get("payment")!;
+  assert.equal((await shop().devFakePayment(req("POST", "/api/dev/fake-payment", { body: { providerPaymentId, outcome: "paid" } }))).status, 200);
+  const list = async () => (await json(await shop().licencesGet(req("GET", `/api/orders/${order.id}/licences`, { as }), ctx({ id: order.id })))).items[0].licences as { id: string; status: string; expiresAt: string | null; revealBlocked: boolean }[];
+  const [assignment] = await list();
+  const reveal = () => shop().licenceReveal(req("POST", `/api/orders/${order.id}/licences/${assignment.id}/reveal`, { as, body: {} }), ctx({ id: order.id, assignmentId: assignment.id }));
+  const inventoryId = (await t.db.licenceAssignment.findUniqueOrThrow({ where: { id: assignment.id }, select: { inventoryId: true } })).inventoryId;
+  return { as, order, assignmentId: assignment.id, inventoryId, list, reveal };
+}
+const accessActions = async () => (await t.db.licenceAccessLog.findMany({ orderBy: { createdAt: "asc" }, select: { action: true } })).map((r) => r.action);
+
+test("a key never shown whose term has ended cannot be revealed: refused with support instructions, no key in the answer, not delivered, and the attempt is recorded", async () => {
+  await stock(2, "EXPREV-KEY");
+  const b = await boughtKey("alice@example.test", 1);
+  await setExpiry(b.inventoryId, hours(-1)); // the supplier-confirmed term ended before it was ever shown
+
+  const listed = (await b.list())[0];
+  assert.deepEqual([listed.status, listed.revealBlocked, listed.expiresAt], ["assigned", true, hours(-1).toISOString()], "the list says it cannot be shown, and why");
+  const res = await b.reveal();
+  assert.equal(res.status, 409);
+  const body = await json(res);
+  assert.equal(body.error.code, "licence_expired");
+  assert.match(body.error.message, /cannot be shown/);
+  assert.match(body.error.message, /contact support/i);
+  assert.match(body.error.message, /replacement or a refund/);
+  assert.ok(!JSON.stringify(body).includes("EXPREV-KEY") && !JSON.stringify(body).includes("licenceKey"), "no key in the answer");
+  assert.equal((await t.db.licenceInventory.findUniqueOrThrow({ where: { id: b.inventoryId } })).status, "assigned", "it was not delivered");
+  assert.deepEqual(await accessActions(), ["reveal_blocked_expired"], "the attempt is recorded; no reveal is");
+  assert.deepEqual(await inventoryViolations(t), []);
+});
+
+test("a key the customer was ALREADY shown stays viewable after its expiry, however many times they ask", async () => {
+  await stock(1, "EXPSHOWN-KEY");
+  const b = await boughtKey("alice@example.test", 1);
+  await setExpiry(b.inventoryId, hours(24)); // not expired yet
+  const first = await b.reveal();
+  assert.equal(first.status, 200);
+  const shown = (await json(first)).licenceKey as string;
+  assert.match(shown, /EXPSHOWN-KEY/);
+
+  await setExpiry(b.inventoryId, hours(-1)); // the term ends afterwards
+  const row = (await b.list())[0];
+  assert.deepEqual([row.status, row.revealBlocked, row.expiresAt], ["delivered", false, hours(-1).toISOString()], "viewable, with the expiry shown");
+  for (let i = 0; i < 2; i++) {
+    const again = await b.reveal();
+    assert.equal(again.status, 200);
+    assert.equal((await json(again)).licenceKey, shown, "the same key");
+  }
+  assert.ok(!(await accessActions()).includes("reveal_blocked_expired"));
+});
+
+test("the boundary: a key expiring exactly now is blocked; one expiring a millisecond later is shown", async () => {
+  await stock(2, "EXPEDGE-KEY");
+  const a = await boughtKey("alice@example.test", 1);
+  await setExpiry(a.inventoryId, NOW);
+  assert.equal((await a.reveal()).status, 409);
+  const b = await boughtKey("bob@example.test", 2);
+  await setExpiry(b.inventoryId, new Date(NOW.getTime() + 1));
+  assert.equal((await b.reveal()).status, 200);
+});
+
+test("only the owner is told anything: another customer and a visitor still get 404 and 401, never the expiry message", async () => {
+  await stock(1, "EXPOWN-KEY");
+  const b = await boughtKey("alice@example.test", 1);
+  await setExpiry(b.inventoryId, hours(-1));
+  const stranger = `customer:${await createCustomer(t.db, "mallory@example.test")}`;
+  const other = await shop().licenceReveal(req("POST", `/api/orders/${b.order.id}/licences/${b.assignmentId}/reveal`, { as: stranger, body: {} }), ctx({ id: b.order.id, assignmentId: b.assignmentId }));
+  assert.equal(other.status, 404);
+  assert.ok(!JSON.stringify(await json(other)).includes("expired"));
+  const visitor = await shop().licenceReveal(req("POST", `/api/orders/${b.order.id}/licences/${b.assignmentId}/reveal`, { body: {} }), ctx({ id: b.order.id, assignmentId: b.assignmentId }));
+  assert.equal(visitor.status, 401);
+});
+
+// ---------- the way out: support, replacement, refund, and the admin override ----------
+
+const sup = () => buildSupportHandlers(testDeps(t.db, { env: ENABLED_ENV }));
+const adminAs = (role: "admin" | "super_admin" = "super_admin") => buildAdminApi(testDeps(t.db, { env: ENABLED_ENV, session: { kind: "admin", id: role === "admin" ? "test-staff" : "test-admin", role } }) as never);
+const decide = (ticketId: string, body: unknown, a = adminAs()) => a.licenceReportDecisionPost(req("POST", `/api/admin/support/${ticketId}/licence-decision`, { body }), ctx({ id: ticketId }));
+const report = (b: { as: string; order: { id: string }; assignmentId: string }) => sup().reportLicence(req("POST", `/api/orders/${b.order.id}/licences/${b.assignmentId}/report`, { as: b.as, body: { description: "My licence key has expired and cannot be shown." } }), ctx({ id: b.order.id, assignmentId: b.assignmentId }));
+
+test("the customer can ask support about a blocked key; an administrator replaces it from UNEXPIRED stock; the new key can be shown; everything is audited without a key", async () => {
+  await stock(2, "EXPSUP-KEY");
+  const b = await boughtKey("alice@example.test", 1);
+  await setExpiry(b.inventoryId, hours(-1));
+
+  const opened = await report(b);
+  assert.equal(opened.status, 201, "the blocked key can be reported");
+  const ticketId = (await json(opened)).ticket.id as string;
+
+  const done = await decide(ticketId, { confirm: true, decision: "replace", note: "Sorry: the supplier's term had ended. Here is a fresh key." });
+  assert.equal(done.status, 200);
+  const old = await t.db.licenceInventory.findUniqueOrThrow({ where: { id: b.inventoryId }, select: { status: true } });
+  assert.equal(old.status, "invalid", "the expired key is withdrawn");
+  const [fresh] = await b.list();
+  assert.equal(fresh.revealBlocked, false);
+  assert.equal(fresh.expiresAt, null, "the replacement has no recorded expiry");
+  const assignmentNow = (await json(await shop().licencesGet(req("GET", `/api/orders/${b.order.id}/licences`, { as: b.as }), ctx({ id: b.order.id })))).items[0].licences[0].id as string;
+  const shown = await shop().licenceReveal(req("POST", `/api/orders/${b.order.id}/licences/${assignmentNow}/reveal`, { as: b.as, body: {} }), ctx({ id: b.order.id, assignmentId: assignmentNow }));
+  assert.equal(shown.status, 200, "the replacement can be shown");
+  assert.match((await json(shown)).licenceKey as string, /EXPSUP-KEY/);
+  const audit = await t.db.adminAuditLog.findMany({ where: { action: "licence_report.decide" } });
+  assert.equal(audit.length, 1);
+  assert.ok(!JSON.stringify(audit).includes("EXPSUP-KEY"), "no key in the audit trail");
+  assert.deepEqual(await inventoryViolations(t), []);
+});
+
+test("a key never shown and NOT blocked still cannot be reported as faulty (the rule is unchanged)", async () => {
+  await stock(1, "EXPPLAIN-KEY");
+  const b = await boughtKey("alice@example.test", 1);
+  const res = await report(b);
+  assert.ok(res.status >= 400 && res.status < 500, `refused (${res.status})`);
+  assert.equal(await t.db.licenceReport.count(), 0);
+});
+
+test("replacement never hands out another expired key: when only expired stock remains the decision is refused and nothing changes", async () => {
+  const keys = await stock(2, "EXPONLY-KEY");
+  const b = await boughtKey("alice@example.test", 1);
+  await setExpiry(b.inventoryId, hours(-1));
+  for (const k of keys) if (k.id !== b.inventoryId) await setExpiry(k.id, hours(-2)); // the rest of the stock has expired too
+  const ticketId = (await json(await report(b))).ticket.id as string;
+  const refused = await decide(ticketId, { confirm: true, decision: "replace", note: "Trying to replace it." });
+  assert.equal(refused.status, 409);
+  assert.equal((await t.db.licenceInventory.findUniqueOrThrow({ where: { id: b.inventoryId } })).status, "assigned", "unchanged");
+  assert.equal(await t.db.licenceReport.count({ where: { status: "open" } }), 1, "the report is still open for a refund or a different decision");
+});
+
+test("admin override by correcting the date: with the supplier's reference it unblocks the reveal; it needs licences:manage, and is audited; customers and visitors cannot", async () => {
+  await stock(1, "EXPFIX-KEY");
+  const b = await boughtKey("alice@example.test", 1);
+  await setExpiry(b.inventoryId, hours(-1));
+  assert.equal((await b.reveal()).status, 409);
+
+  const body = { confirm: true, expiresAt: "2031-01-01T00:00:00Z", ref: "SUP-CORRECTION-9", reason: "Supplier confirmed the printed date was wrong" };
+  const route = (a: { licenceExpiryPost: (r: Request, c: { params: Promise<Record<string, string>> }) => Promise<Response> }) => a.licenceExpiryPost(new Request(`${SITE}/api/admin/licences/${b.inventoryId}/expiry`, { method: "POST", headers: { origin: SITE, "content-type": "application/json" }, body: JSON.stringify(body) }), ctx({ id: b.inventoryId }));
+  const asCustomer = buildAdminApi(testDeps(t.db, { env: ENABLED_ENV, session: { kind: "customer", id: "someone" } }) as never);
+  const asVisitor = buildAdminApi(testDeps(t.db, { env: ENABLED_ENV, session: null }) as never);
+  assert.equal((await route(asCustomer as never)).status, 403, "a customer session cannot");
+  assert.equal((await route(asVisitor as never)).status, 401, "a visitor cannot");
+  assert.equal((await b.reveal()).status, 409, "still blocked after the refusals");
+  assert.equal(await t.db.adminAuditLog.count({ where: { action: "licence.expiry.set" } }), 0);
+
+  assert.equal((await route(adminAs("admin") as never)).status, 200, "an administrator with licences:manage can");
+  assert.equal((await b.reveal()).status, 200, "the key can now be shown");
+  const [row] = await t.db.adminAuditLog.findMany({ where: { action: "licence.expiry.set" } });
+  assert.equal(row.adminId, "test-staff");
+  assert.equal((row.metadata as { to: { ref: string } }).to.ref, "SUP-CORRECTION-9");
 });
