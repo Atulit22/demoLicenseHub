@@ -147,11 +147,17 @@ export async function completeMfaLogin(ctx: AccountCtx, input: { challenge: unkn
   const admin = await findAdminById(ctx.db, adminId);
   if (!admin || admin.status !== "active" || !admin.mfaEnabledAt) return { ok: false, code: "invalid_challenge" };
   const factor = await verifySecondFactor(ctx, adminId, input);
-  if (!factor.ok) return { ok: false, code: factor.reason === "unavailable" ? "unavailable" : "invalid_code" };
+  if (!factor.ok) {
+    const reason = factor.reason === "unavailable" ? "second_factor_unavailable" : "second_factor_invalid";
+    log("warn", "admin.login.failed", { adminId, reason });
+    await lc.recordFailedAdminLogin(ctx.db, actorOf(admin, input.correlationId ?? null), reason, input.userAgent); // never changes the answer
+    return { ok: false, code: factor.reason === "unavailable" ? "unavailable" : "invalid_code" };
+  }
   if (!(await lc.finishChallenge(ctx.db, tokenHash, ctx.now))) return { ok: false, code: "invalid_challenge" }; // closed by a concurrent request
   if (factor.method === "recovery") await lc.auditRecoveryUsed(ctx.db, actorOf(admin, input.correlationId ?? null), factor.codesRemaining ?? 0);
   if (input.previousToken) await endSession(ctx.db, input.previousToken, ctx.now);
-  return { ok: true, admin, session: await issueSession(ctx.db, "admin", admin.id, ctx.now, input.userAgent), method: factor.method, codesRemaining: factor.codesRemaining };
+  const session = await lc.signInWithAudit(ctx.db, actorOf(admin, input.correlationId ?? null), factor.method, input.userAgent, (tx) => issueSession(tx, "admin", admin.id, ctx.now, input.userAgent));
+  return { ok: true, admin, session, method: factor.method, codesRemaining: factor.codesRemaining };
 }
 
 // ---------- enrolment ----------

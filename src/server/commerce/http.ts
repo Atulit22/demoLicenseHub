@@ -25,6 +25,7 @@ import { authorize, type AuthLevel } from "../auth/authorization";
 import { defaultEmailSender, type EmailSender } from "../auth/email";
 import { defaultMailTransport, type MailTransport } from "../mail/transport";
 import type { Audience, Permission, Session } from "../auth/types";
+import { readCappedText } from "../security/body";
 import { loadConfig, type CommerceConfig } from "./config";
 import { fail, ok, type Result } from "./validation";
 import { errorResponse } from "./errors";
@@ -59,13 +60,19 @@ const MAX_BODY_BYTES = 16 * 1024;
 export async function readJson(request: Request, maxBytes = MAX_BODY_BYTES): Promise<Result<unknown>> {
   const type = request.headers.get("content-type") ?? "";
   if (!/^application\/json(\s*;|$)/i.test(type)) return fail("content-type must be application/json");
-  const text = await request.text();
-  if (new TextEncoder().encode(text).length > maxBytes) return fail("body is too large");
+  // Capped while reading (declared Content-Length first, then counted bytes): an oversized body is abandoned, never buffered (audit S6).
+  const body = await readCappedText(request, maxBytes);
+  if (!body.ok) return fail(body.reason === "too_large" ? "body is too large" : "body could not be read");
   try {
-    return ok(JSON.parse(text));
+    return ok(JSON.parse(body.text));
   } catch {
     return fail("body is not valid JSON");
   }
+}
+
+/** True when the browser reports that another site started this request. A missing header (curl, server-to-server, old browsers) is not cross-site. */
+export function crossSiteRequest(request: Request): boolean {
+  return (request.headers.get("sec-fetch-site") ?? "").trim().toLowerCase() === "cross-site";
 }
 
 /** True when the request's Origin is the site's own. A missing Origin on a mutating request is refused. */
@@ -175,6 +182,14 @@ export function route<T = undefined>(spec: RouteSpec<T>, deps: Partial<ApiDeps> 
     if (spec.internal === "jobs") {
       const denied = checkJobsSecret(request, d.env);
       if (denied) return denied;
+    }
+
+    // A browser says when a request was started by ANOTHER SITE (Sec-Fetch-Site: cross-site). Reads were already protected only implicitly
+    // (no CORS headers, SameSite cookies); refuse them explicitly too, so one future CORS header or cross-site cookie setting cannot open every
+    // read (audit A2). Scheduler calls (internal) and non-browser clients, which send no such header, are unaffected.
+    if (!spec.internal && crossSiteRequest(request)) {
+      log("warn", "request.cross_site_refused", { path: new URL(request.url).pathname });
+      return jsonError(403, "cross_site_not_allowed");
     }
 
     if (mutating && !spec.internal && !originAllowed(request, config)) {

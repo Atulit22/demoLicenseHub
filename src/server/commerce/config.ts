@@ -21,14 +21,16 @@ export interface CommerceConfig {
   taxRulesJson: string | null;
   /** Session cookies are Secure (and __Host- prefixed) when the site is served over https, and always in production. */
   secureCookies: boolean;
-  /** Administrators must have two-step verification on to use the console. ADMIN_MFA_REQUIRED=true|false; unset = required in production. */
+  /** Administrators must have two-step verification on to use the console. ALWAYS true in production; elsewhere ADMIN_MFA_REQUIRED=true turns it on (unset or false = optional). */
   adminMfaRequired: boolean;
+  /** Production with ADMIN_MFA_REQUIRED=false: the setting was refused and MFA stays required (logged once; `deploy:check-env` also fails it). */
+  adminMfaOverrideIgnored: boolean;
   /** Fraud limits (C6), in cents. null = no limit. FRAUD_FIRST_ORDER_CAP_CENTS / FRAUD_DAILY_SPEND_CAP_CENTS: whole positive numbers. The amounts are a business decision; none is built in. */
   fraudFirstOrderCapCents: number | null;
   fraudDailySpendCapCents: number | null;
   /** Refund of a licence key the customer was already shown. REFUND_REVEALED_KEYS=allow enables it (with an explicit acknowledgement); anything else, or unset, is "deny". A business decision: see docs/REFUNDS.md. */
   refundRevealedKeys: RevealedKeyPolicy;
-  /** Who is emailed when the payment provider reports a refund or dispute LicenseHub cannot reconcile. OPS_ALERT_EMAIL: up to 5 addresses, comma separated. Empty = nobody is emailed (the case and the refund hold still exist). */
+  /** Who is emailed when the payment provider reports a refund or dispute Tresbizz cannot reconcile. OPS_ALERT_EMAIL: up to 5 addresses, comma separated. Empty = nobody is emailed (the case and the refund hold still exist). */
   opsAlertEmails: string[];
   /** OPS_ALERT_EMAIL contained something that is not an email address (that entry is ignored). */
   opsAlertEmailsInvalid: boolean;
@@ -105,7 +107,16 @@ export function loadConfig(env: Env = process.env): CommerceConfig {
   const firstCap = cap(env.FRAUD_FIRST_ORDER_CAP_CENTS);
   const dailyCap = cap(env.FRAUD_DAILY_SPEND_CAP_CENTS);
 
-  const adminMfaRequired = env.ADMIN_MFA_REQUIRED === "true" ? true : env.ADMIN_MFA_REQUIRED === "false" ? false : env.NODE_ENV === "production";
+  // Production FAILS CLOSED: two-step verification is mandatory whatever ADMIN_MFA_REQUIRED says, so a mistaken or malicious "false" in a
+  // deployment's settings cannot silently open the console to password-only sign-in. Outside production the switch still works, so
+  // development, tests and the browser suites can run without an authenticator (and MFA can be forced on with "true" to test enrolment).
+  const production = env.NODE_ENV === "production";
+  const adminMfaOverrideIgnored = production && env.ADMIN_MFA_REQUIRED === "false";
+  const adminMfaRequired = production || env.ADMIN_MFA_REQUIRED === "true";
+  if (adminMfaOverrideIgnored && env.NEXT_PHASE !== "phase-production-build" && !reportedProblems.has("ADMIN_MFA_REQUIRED")) {
+    reportedProblems.add("ADMIN_MFA_REQUIRED");
+    log("error", "config.admin_mfa_override_ignored", { variable: "ADMIN_MFA_REQUIRED", effect: "ADMIN_MFA_REQUIRED=false is ignored in production: administrators must still use two-step verification. Remove the variable." });
+  }
 
   const alerts = parseOpsAlertEmails(env.OPS_ALERT_EMAIL);
   const requested = env.COMMERCE_ENABLED === "true";
@@ -120,7 +131,7 @@ export function loadConfig(env: Env = process.env): CommerceConfig {
     if (!holdValid) problems.push(`PAYMENT_HOLD_MINUTES must be a whole number from ${MIN_PAYMENT_HOLD_MINUTES} to ${MAX_PAYMENT_HOLD_MINUTES} (minutes; at least as long as the payment provider's checkout page stays open)`);
     if (firstCap.bad) problems.push("FRAUD_FIRST_ORDER_CAP_CENTS must be a whole number of cents greater than zero");
     if (dailyCap.bad) problems.push("FRAUD_DAILY_SPEND_CAP_CENTS must be a whole number of cents greater than zero");
-    if (!taxRulesJson) problems.push("TAX_RULES_JSON is not set (LicenseHub's tax rules have not been supplied)");
+    if (!taxRulesJson) problems.push("TAX_RULES_JSON is not set (Tresbizz's tax rules have not been supplied)");
   }
   // Production asked for ordering but the configuration is invalid: ordering stays closed (fail closed) and the reason is logged as an
   // error once per process, besides being listed in Admin > Configuration. Only variable names appear, never values.
@@ -145,6 +156,7 @@ export function loadConfig(env: Env = process.env): CommerceConfig {
     taxRulesJson,
     secureCookies,
     adminMfaRequired,
+    adminMfaOverrideIgnored,
     fraudFirstOrderCapCents: firstCap.value,
     fraudDailySpendCapCents: dailyCap.value,
     refundRevealedKeys: parseRevealedKeyPolicy(env.REFUND_REVEALED_KEYS),

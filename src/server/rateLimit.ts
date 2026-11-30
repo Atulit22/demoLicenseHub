@@ -53,6 +53,10 @@ export const DEFAULT_LIMITS = {
   passwordChange: { limit: 10, windowSec: 3600 },
   // Checkout quotes (per customer). The quote is where a discount code is tried, so this also bounds code guessing.
   coupon: { limit: 60, windowSec: 600 },
+  // Creating a NEW anonymous cart (POST /api/cart without a cart token or session), per client address. It adds a Cart row for a caller who is
+  // nobody, so without a limit a script can fill the table (audit S10/A4). 100 per 10 minutes is far above what a person does (one per visit)
+  // and tolerates a shared office or mobile-carrier address. Calls by someone who already owns a cart are not counted.
+  cartCreate: { limit: 100, windowSec: 600 },
   // Support messages and refund requests (per customer).
   support: { limit: 10, windowSec: 3600 },
   // Personal data export (GET /api/customer/export), per customer: a heavy read of everything about the account; a few per hour is ample.

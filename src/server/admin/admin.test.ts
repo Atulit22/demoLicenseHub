@@ -73,7 +73,7 @@ test("availability: always allowed to restrict, 'in stock' only for a commercial
   }
 });
 
-test("price input: whole cents only, no float, list price must be a real reduction, LicenseHub prices only for commercial records", () => {
+test("price input: whole cents only, no float, list price must be a real reduction, Tresbizz prices only for commercial records", () => {
   const ok = parsePriceInput({ currency: "EUR", referencePriceCents: 5900, sellingPriceCents: 4990, listPriceCents: 5500, taxInclusive: false });
   assert.deepEqual(ok.ok && ok.value, { currency: "EUR", referencePriceCents: 5900, sellingPriceCents: 4990, listPriceCents: 5500, taxInclusive: false });
   for (const bad of [

@@ -7,6 +7,7 @@
 //
 // What a response may contain: profile fields, never a password hash, token, session id or another account's id.
 
+import { randomUUID } from "node:crypto";
 import { clearedCookie, readSessionToken, sessionCookie } from "../auth/cookies";
 import { adminSignIn, adminSignOut, toAdminProfile } from "../auth/admin";
 import { changePassword, registerAccount, requestPasswordReset, resendVerification, resetPassword, signIn, signOut, toProfile, verifyEmail } from "../auth/customer";
@@ -41,6 +42,12 @@ function strictKeys(body: Record<string, unknown>, allowed: readonly string[]): 
   }
   return errors;
 }
+
+/** The request id the caller sent (when it looks like one) or a fresh one: it ties an audit row to the request that caused it. */
+const correlationOf = (request: Request): string => {
+  const given = request.headers.get("x-request-id");
+  return given && /^[A-Za-z0-9._-]{8,100}$/.test(given) ? given : randomUUID();
+};
 
 const NO_BODY = (body: unknown): Result<undefined> => (isRecord(body) && Object.keys(body).length === 0 ? ok(undefined) : fail("body must be an empty JSON object"));
 
@@ -86,7 +93,10 @@ export function buildAuthHandlers(deps: Partial<ApiDeps> = {}) {
       auth: "none",
       parse: (body) => {
         if (!isRecord(body)) return fail("body must be a JSON object");
-        const errors = strictKeys(body, ["email", "name", "password"]);
+        // "website" is a honeypot: the form renders it hidden, so a person never fills it and a form-filling bot usually does (audit S3).
+        // Refused with the same generic error as any invalid body, so a bot learns nothing about why.
+        const errors = strictKeys(body, ["email", "name", "password", "website"]);
+        if (body.website !== undefined && body.website !== null && body.website !== "") return fail("invalid request");
         const email = normalizeEmail(body.email);
         const name = validateName(body.name);
         const password = validatePassword(body.password, { email: email.ok ? email.value : undefined, name: name.ok ? name.value : undefined });
@@ -241,7 +251,7 @@ export function buildAuthHandlers(deps: Partial<ApiDeps> = {}) {
         log("info", "customer.data_export", { customerId: session!.id });
         return new Response(JSON.stringify(data, null, 2), {
           status: 200,
-          headers: { "Content-Type": "application/json; charset=utf-8", "Content-Disposition": `attachment; filename="licensehub-data-${now.toISOString().slice(0, 10)}.json"`, "Cache-Control": "no-store" },
+          headers: { "Content-Type": "application/json; charset=utf-8", "Content-Disposition": `attachment; filename="tresbizz-data-${now.toISOString().slice(0, 10)}.json"`, "Cache-Control": "no-store" },
         });
       },
     }),
@@ -321,7 +331,7 @@ export function buildAuthHandlers(deps: Partial<ApiDeps> = {}) {
       },
       run: async (ctx) => {
         const secure = ctx.config.secureCookies;
-        const out = await adminSignIn({ db: ctx.db, now: ctx.now }, { email: ctx.input.email, password: ctx.input.password, previousToken: readSessionToken(ctx.request, "admin", secure), userAgent: describeUserAgent(ctx.request.headers.get("user-agent")) });
+        const out = await adminSignIn({ db: ctx.db, now: ctx.now }, { email: ctx.input.email, password: ctx.input.password, previousToken: readSessionToken(ctx.request, "admin", secure), userAgent: describeUserAgent(ctx.request.headers.get("user-agent")), correlationId: correlationOf(ctx.request) });
         if (!out.ok) return INVALID_CREDENTIALS();
         if (out.kind === "mfa") return jsonOk({ mfaRequired: true, challenge: out.challenge, expiresAt: out.expiresAt });
         return jsonOk({ admin: toAdminProfile(out.admin) }, 200, [sessionCookie("admin", out.session.token, out.session.maxAgeSeconds, secure)]);
@@ -335,7 +345,7 @@ export function buildAuthHandlers(deps: Partial<ApiDeps> = {}) {
       parse: NO_BODY,
       run: async (ctx) => {
         const secure = ctx.config.secureCookies;
-        await adminSignOut({ db: ctx.db, now: ctx.now }, readSessionToken(ctx.request, "admin", secure));
+        await adminSignOut({ db: ctx.db, now: ctx.now }, readSessionToken(ctx.request, "admin", secure), correlationOf(ctx.request));
         return jsonOk({ ok: true }, 200, [clearedCookie("admin", secure)]);
       },
     }),

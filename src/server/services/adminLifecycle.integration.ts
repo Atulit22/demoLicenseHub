@@ -583,6 +583,19 @@ test("where two-step is required, an administrator without it is shut out of eve
   assert.ok(secret);
 });
 
+test("in production ADMIN_MFA_REQUIRED=false does not open the console: an administrator without two-step is still shut out (fail closed)", async () => {
+  for (const value of ["false", undefined]) {
+    const s = stack({ ...OFF_ENV, NODE_ENV: "production", ADMIN_MFA_REQUIRED: value });
+    const { c } = await signIn(s, `prod-${value ?? "unset"}@example.test`, "super_admin");
+    const closed = await c.send(s.admin.dashboard, "GET", "/api/admin/dashboard");
+    assert.equal(closed.status, 403, `ADMIN_MFA_REQUIRED=${value}`);
+    assert.equal((await json(closed)).error.code, "mfa_required");
+    assert.equal((await c.send(s.admin.adminUsers, "GET", "/api/admin/admin-users")).status, 403);
+    // and the account cannot switch it off for itself while the policy is on
+    assert.equal((await c.send(s.auth.adminMe, "GET", "/api/admin/me")).status, 200, "enrolment stays reachable");
+  }
+});
+
 test("where two-step is NOT required, administrators without it work as before", async () => {
   const s = stack(OFF_ENV);
   const { c } = await signIn(s, "staff@example.test");
@@ -860,4 +873,152 @@ test("the audit records of the whole lifecycle contain no password, token, code 
   await c.send(s.admin.adminInvitePost, "POST", "/api/admin/invitations", { body: { email: "n@example.test", name: "New", role: "admin" } });
   const everything = JSON.stringify(await t.db.adminAuditLog.findMany()) + logs.join("\n");
   for (const secretValue of [PASSWORD, NEW_PASSWORD, secret, mail.last("admin_invitation")!.token, ...codes, ...codes.map((x) => x.replace(/-/g, ""))]) assert.equal(everything.includes(secretValue), false);
+});
+
+// =============================== sign-in events in the audit log (Phase A, task 5) ===============================
+// Before: only data-changing actions and MFA changes were audited; a sign-in, a failed sign-in and a sign-out left no trace.
+
+const auditRows = (action: string) => t.db.adminAuditLog.findMany({ where: { action }, orderBy: [{ createdAt: "asc" }, { id: "asc" }] });
+const login = (s: Stack, email: string, password: string, headers?: Record<string, string>) => new Client().send(s.auth.adminLogin, "POST", "/api/admin/auth/login", { body: { email, password }, headers });
+
+test("audit: a successful sign-in is recorded once, attributed, with the request id and the coarse client, and nothing secret", async () => {
+  const s = stack();
+  await makeAdmin("root@example.test", "super_admin");
+  const c = new Client();
+  const res = await c.send(s.auth.adminLogin, "POST", "/api/admin/auth/login", { body: { email: "root@example.test", password: PASSWORD }, headers: { "x-request-id": "req-login-0001" } });
+  assert.equal(res.status, 200);
+  const rows = await auditRows("admin.login");
+  assert.equal(rows.length, 1);
+  assert.deepEqual([rows[0].adminEmail, rows[0].entityType, rows[0].correlationId], ["root@example.test", "AdminUser", "req-login-0001"]);
+  assert.deepEqual(rows[0].metadata, { method: "password", client: "Chrome on Windows" });
+  assert.equal(rows[0].entityId, rows[0].adminId);
+  const everything = JSON.stringify(await t.db.adminAuditLog.findMany()) + logs.join("\n");
+  assert.equal(everything.includes(PASSWORD), false, "the password is nowhere");
+  assert.equal(everything.includes(c.cookie.split("=").pop() ?? "never"), false, "the session token is nowhere");
+  assert.equal((await auditRows("admin.login.failed")).length, 0);
+});
+
+test("audit: a refused sign-in of a REAL administrator is recorded (reason only), an unknown address is not, and the answer is identical either way", async () => {
+  const s = stack();
+  await makeAdmin("root@example.test", "super_admin");
+  const wrong = "definitely not the password";
+  const known = await login(s, "root@example.test", wrong);
+  const unknown = await login(s, "nobody@example.test", wrong);
+  assert.deepEqual([known.status, await json(known)], [unknown.status, await json(unknown)], "no enumeration through the answer");
+  const rows = await auditRows("admin.login.failed");
+  assert.equal(rows.length, 1, "only the real account has a row");
+  assert.deepEqual([rows[0].adminEmail, rows[0].metadata], ["root@example.test", { reason: "wrong_password", client: "Chrome on Windows" }]);
+  const dump = JSON.stringify(await t.db.adminAuditLog.findMany()) + logs.join("\n");
+  assert.equal(dump.includes(wrong), false, "what was typed is never stored");
+  assert.equal(dump.includes("nobody@example.test"), false, "an unknown address is not written anywhere");
+  assert.ok(logs.some((l) => l.includes("admin.login.failed") && l.includes("unknown_account")), "the unknown attempt is still logged (without the address)");
+  assert.equal((await auditRows("admin.login")).length, 0, "a refusal is not a sign-in");
+});
+
+test("audit: repeated failures for one account write one row per reason per window (the audit table only grows), but every one is still refused", async () => {
+  const s = stack();
+  await makeAdmin("root@example.test", "super_admin");
+  const codes: number[] = [];
+  for (let i = 0; i < 6; i++) codes.push((await login(s, "root@example.test", `wrong wrong wrong ${i}`)).status);
+  assert.deepEqual(codes, Array(6).fill(401));
+  assert.equal((await auditRows("admin.login.failed")).length, 1);
+  // after the window a new failure is recorded again (the window is judged by the database clock that stamps the rows)
+  await t.sql(`ALTER TABLE "AdminAuditLog" DISABLE TRIGGER USER`);
+  await t.sql(`UPDATE "AdminAuditLog" SET "createdAt" = (now() AT TIME ZONE 'UTC') - interval '6 minutes' WHERE "action" = 'admin.login.failed'`);
+  await t.sql(`ALTER TABLE "AdminAuditLog" ENABLE TRIGGER USER`);
+  assert.equal((await login(s, "root@example.test", "wrong again here")).status, 401);
+  assert.equal((await auditRows("admin.login.failed")).length, 2);
+});
+
+test("audit: a disabled administrator's sign-in is refused like any other and recorded as account_disabled", async () => {
+  const s = stack();
+  const id = await makeAdmin("gone@example.test", "admin");
+  await t.db.adminUser.update({ where: { id }, data: { status: "disabled" } });
+  const res = await login(s, "gone@example.test", PASSWORD);
+  assert.equal(res.status, 401);
+  assert.deepEqual((await auditRows("admin.login.failed")).map((r) => r.metadata), [{ reason: "account_disabled", client: "Chrome on Windows" }]);
+  assert.equal(await t.db.authSession.count({ where: { adminId: id } }), 0);
+});
+
+test("audit: sign-out is recorded once and only when a live admin session was ended; a repeat, no cookie or a customer cookie record nothing", async () => {
+  const s = stack();
+  const { c, id } = await signIn(s, "root@example.test", "super_admin");
+  const cookie = c.cookie;
+  assert.equal((await new Client().send(s.auth.adminLogout, "POST", "/api/admin/auth/logout", { body: {} })).status, 200, "no cookie");
+  assert.equal((await auditRows("admin.logout")).length, 0);
+  assert.equal((await c.send(s.auth.adminLogout, "POST", "/api/admin/auth/logout", { body: {}, headers: { "x-request-id": "req-logout-001" } })).status, 200);
+  const rows = await auditRows("admin.logout");
+  assert.equal(rows.length, 1);
+  assert.deepEqual([rows[0].adminId, rows[0].adminEmail, rows[0].correlationId, rows[0].metadata], [id, "root@example.test", "req-logout-001", {}]);
+  assert.equal(await liveSessions(id), 0, "the session really ended");
+  const replay = new Client();
+  replay.jar.set(cookie.split("=")[0], cookie.slice(cookie.indexOf("=") + 1));
+  assert.equal((await replay.send(s.auth.adminLogout, "POST", "/api/admin/auth/logout", { body: {} })).status, 200);
+  assert.equal((await auditRows("admin.logout")).length, 1, "a repeat sign-out with the dead cookie writes nothing");
+  // a customer's session cookie presented to the admin sign-out is not an admin sign-out
+  await registerAccount({ db: t.db, now: NOW, email: mail }, { email: "shopper@example.test", name: "Shopper", password: "a customer passphrase here" });
+  const shopper = new Client();
+  assert.equal((await shopper.send(s.auth.login, "POST", "/api/auth/login", { body: { email: "shopper@example.test", password: "a customer passphrase here" } })).status, 200);
+  await shopper.send(s.auth.adminLogout, "POST", "/api/admin/auth/logout", { body: {} });
+  assert.equal((await auditRows("admin.logout")).length, 1);
+});
+
+test("audit: with two-step the password step is NOT a sign-in; a wrong code is a recorded failure; TOTP and recovery sign-ins are recorded with their method", async () => {
+  const s = stack();
+  const { c, id } = await signIn(s, "root@example.test", "super_admin");
+  const { secret, codes } = await enrol(s, c);
+  const before = (await auditRows("admin.login")).length;
+  nextStep();
+  const first = new Client();
+  assert.equal((await first.send(s.auth.adminLogin, "POST", "/api/admin/auth/login", { body: { email: "root@example.test", password: PASSWORD } })).status, 200);
+  assert.equal((await auditRows("admin.login")).length, before, "password alone created no session and no sign-in record");
+
+  const wrong = currentTotp(secret, clock) === "000000" ? "111111" : "000000";
+  assert.equal((await signInWithCode(s, "root@example.test", { code: wrong })).second.status, 401);
+  assert.deepEqual((await auditRows("admin.login.failed")).map((r) => (r.metadata as { reason: string }).reason), ["second_factor_invalid"]);
+  assert.equal((await auditRows("admin.login")).length, before);
+
+  const ok = await signInWithCode(s, "root@example.test", { code: currentTotp(secret, clock) });
+  assert.equal(ok.second.status, 200);
+  nextStep();
+  const viaRecovery = await signInWithCode(s, "root@example.test", { recoveryCode: codes[0] });
+  assert.equal(viaRecovery.second.status, 200);
+  const methods = (await auditRows("admin.login")).slice(before).map((r) => (r.metadata as { method: string }).method);
+  assert.deepEqual(methods, ["totp", "recovery"]);
+  assert.equal((await auditRows("admin.mfa.recovery_used")).length, 1, "the existing recovery event is kept");
+  const dump = JSON.stringify(await t.db.adminAuditLog.findMany()) + logs.join("\n");
+  for (const secretValue of [PASSWORD, wrong === "000000" ? "never-matches-this" : wrong, currentTotp(secret, clock), secret, ...codes, ...codes.map((x) => x.replace(/-/g, ""))]) assert.equal(dump.includes(secretValue), false, "no secret in the audit log or the logs");
+  assert.ok(id);
+});
+
+test("audit: a sign-in and its record commit together (if the record cannot be written, no session exists); a failed-sign-in record never changes the answer", async () => {
+  const s = stack();
+  const id = await makeAdmin("root@example.test", "super_admin");
+  await t.sql(`CREATE FUNCTION test_refuse_audit() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'audit refused for the test'; END $$`);
+  await t.sql(`CREATE TRIGGER test_refuse_login BEFORE INSERT ON "AdminAuditLog" FOR EACH ROW WHEN (NEW."action" = 'admin.login') EXECUTE FUNCTION test_refuse_audit()`);
+  const refused = await login(s, "root@example.test", PASSWORD);
+  assert.notEqual(refused.status, 200, "no record, no sign-in");
+  assert.equal(refused.headers.getSetCookie().length, 0, "no cookie was issued");
+  assert.equal(await t.db.authSession.count({ where: { adminId: id } }), 0, "the session was rolled back with the record");
+  await t.sql(`DROP TRIGGER test_refuse_login ON "AdminAuditLog"`);
+  // the failure record is best effort: even if it cannot be written, the answer is the usual refusal
+  await t.sql(`CREATE TRIGGER test_refuse_failed BEFORE INSERT ON "AdminAuditLog" FOR EACH ROW WHEN (NEW."action" = 'admin.login.failed') EXECUTE FUNCTION test_refuse_audit()`);
+  const failed = await login(s, "root@example.test", "wrong wrong wrong wrong");
+  assert.equal(failed.status, 401);
+  assert.equal((await auditRows("admin.login.failed")).length, 0);
+  await t.sql(`DROP TRIGGER test_refuse_failed ON "AdminAuditLog"`);
+  await t.sql(`DROP FUNCTION test_refuse_audit()`);
+  assert.equal((await login(s, "root@example.test", PASSWORD)).status, 200, "and it works again once the record can be written");
+});
+
+test("audit: the new events appear in the audit API and can be filtered by prefix", async () => {
+  const s = stack();
+  const { c } = await signIn(s, "root@example.test", "super_admin");
+  await login(s, "root@example.test", "wrong wrong wrong wrong");
+  await c.send(s.auth.adminLogout, "POST", "/api/admin/auth/logout", { body: {} });
+  const viewer = new Client();
+  await viewer.send(s.auth.adminLogin, "POST", "/api/admin/auth/login", { body: { email: "root@example.test", password: PASSWORD } });
+  const list = await json(await viewer.send(s.admin.audit, "GET", "/api/admin/audit?action=admin.&pageSize=100"));
+  const actions = (list.data as { action: string }[]).map((r) => r.action);
+  assert.ok(actions.includes("admin.logout") && actions.includes("admin.login.failed") && actions.includes("admin.login"), JSON.stringify(actions));
 });

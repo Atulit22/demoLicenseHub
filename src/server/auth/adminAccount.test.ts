@@ -7,7 +7,7 @@ import { test } from "node:test";
 import { decryptSecret } from "../commerce/security";
 import { loadConfig } from "../commerce/config";
 import { DEFAULT_LIMITS } from "../rateLimit";
-import { redact } from "../logger";
+import { redact, setLogSink } from "../logger";
 import { MemoryEmailSender, unconfiguredSender, type EmailSender } from "./email";
 import { currentTotp, hashRecoveryCode, mfaKey, newRecoveryCode, newRecoveryCodes, newTotpSecret, normaliseRecoveryCode, normaliseTotp, openSecret, otpauthUri, qrDataUri, sealSecret, verifyTotp } from "./mfa";
 import { describeUserAgent } from "./session";
@@ -48,9 +48,9 @@ test("spaces and a dash, as authenticator apps display a code, are tolerated", (
 test("the otpauth URI names the issuer and account and is a valid time-based setup, and the QR is an inert SVG data: URI", async () => {
   const secret = newTotpSecret();
   const uri = otpauthUri(secret, "boss@example.test");
-  assert.match(uri, /^otpauth:\/\/totp\/LicenseHub:boss%40example\.test\?/);
+  assert.match(uri, /^otpauth:\/\/totp\/Tresbizz:boss%40example\.test\?/);
   assert.match(uri, new RegExp(`secret=${secret}`));
-  assert.match(uri, /issuer=LicenseHub/);
+  assert.match(uri, /issuer=Tresbizz/);
   assert.match(uri, /digits=6/);
   assert.match(uri, /period=30/);
   const qr = await qrDataUri(uri);
@@ -118,13 +118,35 @@ test("the session label is coarse, human and contains nothing but letters and sp
 
 // ---------- configuration ----------
 
-test("two-step verification is required in production by default, optional elsewhere, and ADMIN_MFA_REQUIRED decides explicitly", () => {
-  assert.equal(loadConfig({}).adminMfaRequired, false);
-  assert.equal(loadConfig({ NODE_ENV: "development" }).adminMfaRequired, false);
-  assert.equal(loadConfig({ NODE_ENV: "production" }).adminMfaRequired, true);
-  assert.equal(loadConfig({ NODE_ENV: "production", ADMIN_MFA_REQUIRED: "false" }).adminMfaRequired, false, "an operator can opt out explicitly, and only explicitly");
-  assert.equal(loadConfig({ ADMIN_MFA_REQUIRED: "true" }).adminMfaRequired, true);
-  assert.equal(loadConfig({ NODE_ENV: "production", ADMIN_MFA_REQUIRED: "nonsense" }).adminMfaRequired, true, "an unreadable value falls back to the safe default");
+test("two-step verification: ALWAYS required in production (ADMIN_MFA_REQUIRED=false is refused and logged once), switchable elsewhere", () => {
+  const lines: Record<string, unknown>[] = [];
+  const restore = setLogSink((l) => void lines.push(JSON.parse(l) as Record<string, unknown>));
+  const refusals = () => lines.filter((l) => l.event === "config.admin_mfa_override_ignored");
+  try {
+    // while `next build` prerenders nobody is served: flagged on the config, but nothing is logged
+    assert.equal(loadConfig({ NODE_ENV: "production", ADMIN_MFA_REQUIRED: "false", NEXT_PHASE: "phase-production-build" }).adminMfaOverrideIgnored, true);
+    assert.equal(refusals().length, 0);
+    // production fails closed, whatever the variable says
+    for (const value of [undefined, "", "true", "false", "FALSE", "0", "no", "off", "nonsense"]) {
+      const c = loadConfig({ NODE_ENV: "production", ...(value === undefined ? {} : { ADMIN_MFA_REQUIRED: value }) });
+      assert.equal(c.adminMfaRequired, true, `production with ADMIN_MFA_REQUIRED=${JSON.stringify(value)}`);
+      assert.equal(c.adminMfaOverrideIgnored, value === "false", `flag for ${JSON.stringify(value)}`);
+    }
+    assert.equal(refusals().length, 1, "the refusal is logged once per process, not on every request");
+    assert.equal(/ADMIN_MFA_REQUIRED/.test(JSON.stringify(refusals()[0])), true);
+    // non-production keeps its workflows: off by default and with "false", on with "true"
+    for (const env of ["development", "test", undefined]) {
+      const base = env === undefined ? {} : { NODE_ENV: env };
+      assert.equal(loadConfig({ ...base }).adminMfaRequired, false, `${env}: unset`);
+      assert.equal(loadConfig({ ...base, ADMIN_MFA_REQUIRED: "false" }).adminMfaRequired, false, `${env}: false`);
+      assert.equal(loadConfig({ ...base, ADMIN_MFA_REQUIRED: "true" }).adminMfaRequired, true, `${env}: true`);
+      assert.equal(loadConfig({ ...base, ADMIN_MFA_REQUIRED: "nonsense" }).adminMfaRequired, false, `${env}: an unreadable value is not "true"`);
+      assert.equal(loadConfig({ ...base, ADMIN_MFA_REQUIRED: "false" }).adminMfaOverrideIgnored, false, `${env}: honoured, so nothing was ignored`);
+    }
+    assert.equal(refusals().length, 1, "outside production nothing more is logged");
+  } finally {
+    restore();
+  }
 });
 
 test("administrator sign-in, second step, reset and security actions each have their own rate limit, tighter than a customer's sign-in", () => {

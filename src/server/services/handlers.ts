@@ -188,6 +188,10 @@ export function buildHandlers(deps: Partial<ApiDeps> = {}) {
       run: async ({ request, session, db, now }) => {
         const existing = cartOwner(request, session);
         if (existing) return jsonOk({ cart: await getOrCreateCart(db, existing, now) });
+        // Only the creation of a NEW anonymous cart is counted (audit S10/A4): it is the one call that adds a row for a caller who is nobody, so
+        // it is what a script would use to fill the Cart table. A caller who already owns a cart, or is signed in, is not affected.
+        const spent = await consume(db, "cartCreate", clientAddress(request, deps.env ?? process.env), now, deps.env ?? process.env);
+        if (!spent.allowed) return rateLimitedResponse(spent.retryAfterSec);
         const { token, hash } = newSessionToken();
         return jsonOk({ cart: await getOrCreateCart(db, { sessionTokenHash: hash }, now), token }, 201);
       },

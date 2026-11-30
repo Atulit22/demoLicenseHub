@@ -306,7 +306,7 @@ test("publishers: create, edit, list, search and delete-only-when-empty, each au
   assert.equal(list.data[0].productCount, 0);
   assert.equal((await json(await c.send(c.handlers.publishers as Handler, "GET", "/api/admin/publishers?q=zzz"))).data.length, 0);
 
-  const rows = await audit();
+  const rows = (await audit()).filter((r) => r.action !== "admin.login"); // signing in is audited too; this test is about the publisher changes
   assert.deepEqual(rows.map((r) => r.action), ["publisher.create", "publisher.update"]); // the no-op wrote nothing
   assert.equal(rows[0].adminId, adminId);
   assert.equal(rows[0].adminEmail, "root@example.test");
@@ -325,7 +325,7 @@ test("publishers: create, edit, list, search and delete-only-when-empty, each au
   assert.equal(await t.db.publisher.count({ where: { id: pubId } }), 1);
   await t.db.productFamily.update({ where: { id: fam.familyId }, data: { publisherId: (await t.db.publisher.findUniqueOrThrow({ where: { slug: "test-publisher" } })).id } });
   assert.equal((await c.send(c.handlers.publisherDelete as Handler, "DELETE", `/api/admin/publishers/${pubId}`, { params: { id: pubId } })).status, 200);
-  assert.deepEqual((await audit()).map((r) => r.action), ["publisher.create", "publisher.update", "publisher.delete"]);
+  assert.deepEqual((await audit()).map((r) => r.action).filter((a) => a !== "admin.login"), ["publisher.create", "publisher.update", "publisher.delete"]);
 });
 
 test("categories and subcategories: hierarchy is enforced and nothing is orphaned", async () => {
@@ -758,29 +758,30 @@ test("the audit log is append-only in the database, filterable, and holds no sec
   await a.send(a.handlers.categoryPost as Handler, "POST", "/api/admin/categories", { body: { slug: "aud-cat", name: "Audit Cat" } });
   await a.send(a.handlers.supplierPost as Handler, "POST", "/api/admin/suppliers", { body: { slug: "aud-sup", name: "Audit Sup", type: "supplier" } });
   const all = await json(await a.send(a.handlers.audit as Handler, "GET", "/api/admin/audit"));
-  assert.equal(all.meta.total, 3);
-  assert.deepEqual(all.data.map((x: { action: string }) => x.action), ["supplier.create", "category.create", "publisher.create"]); // newest first
+  assert.equal(all.meta.total, 4); // three changes and the sign-in that made them
+  assert.deepEqual(all.data.map((x: { action: string }) => x.action), ["supplier.create", "category.create", "publisher.create", "admin.login"]); // newest first
   const filtered = async (qs: string) => (await json(await a.send(a.handlers.audit as Handler, "GET", `/api/admin/audit?${qs}`))).data.length as number;
   assert.equal(await filtered("action=publisher.create"), 1);
   assert.equal(await filtered("action=publisher."), 1); // prefix
   assert.equal(await filtered("entity=Category"), 1);
-  assert.equal(await filtered(`admin=${r.id}`), 3);
+  assert.equal(await filtered(`admin=${r.id}`), 4);
   assert.equal(await filtered("admin=someone-else"), 0);
   assert.equal(await filtered("from=2000-01-01&to=2000-01-02"), 0);
-  assert.equal(await filtered("from=2000-01-01"), 3);
+  assert.equal(await filtered("from=2000-01-01"), 4);
   assert.equal(await filtered("pageSize=2"), 2);
-  assert.equal((await json(await a.send(a.handlers.audit as Handler, "GET", "/api/admin/audit?pageSize=2&page=2"))).data.length, 1);
-  assert.equal(await filtered("pageSize=100000"), 3); // clamped, not honoured
+  assert.equal((await json(await a.send(a.handlers.audit as Handler, "GET", "/api/admin/audit?pageSize=2&page=2"))).data.length, 2);
+  assert.equal(await filtered("pageSize=100000"), 4); // clamped, not honoured
 
   // history cannot be rewritten or removed by SQL either
   await assert.rejects(t.sql(`UPDATE "AdminAuditLog" SET action = 'x'`), /append-only/);
   await assert.rejects(t.sql(`DELETE FROM "AdminAuditLog"`), /append-only/);
-  assert.equal(await t.db.adminAuditLog.count(), 3);
+  assert.equal(await t.db.adminAuditLog.count(), 4);
   // the table has no foreign key to administrators: the record outlives the account
   await t.db.authSession.deleteMany({ where: { adminId: r.id } });
   await t.db.adminUser.delete({ where: { id: r.id } });
-  assert.equal(await t.db.adminAuditLog.count(), 3);
-  assert.equal(JSON.stringify(await t.db.adminAuditLog.findMany()).match(/password|scrypt|token|secret/i), null);
+  assert.equal(await t.db.adminAuditLog.count(), 4);
+  // the sign-in row names the method used ("password"), which is a label, not a credential; everything else is scanned
+  assert.equal(JSON.stringify(await t.db.adminAuditLog.findMany()).replace(/"method":"(password|totp|recovery)"/g, "").match(/password|scrypt|token|secret/i), null);
 });
 
 test("an audit record and the change it describes commit or fail together", async () => {
@@ -789,7 +790,7 @@ test("an audit record and the change it describes commit or fail together", asyn
   await c.send(c.handlers.publisherPost as Handler, "POST", "/api/admin/publishers", { body: { slug: "tx-1", name: "One" } });
   assert.equal((await c.send(c.handlers.publisherPost as Handler, "POST", "/api/admin/publishers", { body: { slug: "tx-1", name: "Two" } })).status, 409);
   assert.equal(await t.db.publisher.count(), 1);
-  assert.equal(await t.db.adminAuditLog.count(), 1);
+  assert.equal(await t.db.adminAuditLog.count(), 2); // the sign-in and the one committed change
   // and if the audit insert itself fails, the change is rolled back
   await t.sql(`CREATE OR REPLACE FUNCTION fail_audit() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'audit unavailable'; END; $$`);
   await t.sql(`CREATE TRIGGER fail_audit BEFORE INSERT ON "AdminAuditLog" FOR EACH ROW EXECUTE FUNCTION fail_audit()`);
@@ -803,7 +804,7 @@ test("an audit record and the change it describes commit or fail together", asyn
     await t.sql(`DROP TRIGGER fail_audit ON "AdminAuditLog"`);
   }
   assert.equal(await t.db.publisher.count({ where: { slug: "tx-2" } }), 0);
-  assert.equal(await t.db.adminAuditLog.count(), 1);
+  assert.equal(await t.db.adminAuditLog.count(), 2); // the sign-in and the one committed change
 });
 
 // =============================== lists: bounds, sorting, performance ===============================

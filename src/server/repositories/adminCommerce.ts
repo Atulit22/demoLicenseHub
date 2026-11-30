@@ -546,10 +546,41 @@ export async function inventoryOverview(db: Db, f: { q?: string; level?: StockLe
   return paged(items, totals[0]?.n ?? 0, page);
 }
 
-/** Money taken: the sum of paid orders, per currency (currencies are never added together). */
-export async function paidRevenue(db: Db): Promise<{ currency: string; totalCents: number }[]> {
-  const groups = await db.order.groupBy({ by: ["currency"], where: { paymentStatus: "paid" }, _sum: { totalCents: true } });
-  return groups.map((g) => ({ currency: g.currency, totalCents: g._sum.totalCents ?? 0 }));
+export interface RevenueRow {
+  currency: string;
+  /** Net: gross - refunds. This is the figure the dashboard shows. */
+  totalCents: number;
+  /** Total of every order that has been paid (a partially or fully refunded order is still a sale). */
+  grossCents: number;
+  /** Refunds the provider confirmed (status succeeded). A refund that is only requested or in flight is not subtracted. */
+  refundedCents: number;
+}
+
+/**
+ * Money taken, per currency (currencies are never added together): what was paid, minus what the provider confirmed as refunded. It
+ * agrees with the Sales report (repositories/reports.ts), whose gross, refunded and net figures it reproduces for the same window:
+ *   - a sale is an order that was paid, whatever happened to it afterwards, so a partially or fully refunded order stays in the gross and
+ *     its refunds come off separately (counting only `paymentStatus = paid` dropped the WHOLE order after a partial refund);
+ *   - an order that never reached "paid" (pending, failed, cancelled) is never a sale;
+ *   - without `range` the figure is all-time and an order counts if it has a "paid" event or its payment status says it was paid;
+ *     with `range` an order counts in the window of its FIRST "paid" event and a refund in the window it completed, like the report.
+ */
+export async function paidRevenue(db: Db, range?: { from: Date; to: Date }): Promise<RevenueRow[]> {
+  const paid = range
+    ? Prisma.sql`SELECT e."orderId" AS id FROM "OrderStatusEvent" e WHERE e."toStatus" = 'paid' GROUP BY e."orderId" HAVING MIN(e."createdAt") >= ${range.from} AND MIN(e."createdAt") < ${range.to}`
+    : Prisma.sql`SELECT o.id FROM "Order" o WHERE o."paymentStatus" IN ('paid', 'partially_refunded', 'refunded') OR EXISTS (SELECT 1 FROM "OrderStatusEvent" e WHERE e."orderId" = o.id AND e."toStatus" = 'paid')`;
+  const window = range ? Prisma.sql`AND "completedAt" >= ${range.from} AND "completedAt" < ${range.to}` : Prisma.empty;
+  const [sales, refunds] = await Promise.all([
+    db.$queryRaw<{ currency: string; gross: bigint | null }[]>`WITH p AS (${paid}) SELECT o.currency, SUM(o."totalCents")::bigint AS gross FROM p JOIN "Order" o ON o.id = p.id GROUP BY o.currency`,
+    db.$queryRaw<{ currency: string; refunded: bigint | null }[]>`SELECT currency, SUM("amountCents")::bigint AS refunded FROM "Refund" WHERE status = 'succeeded' ${window} GROUP BY currency`,
+  ]);
+  const n = (v: bigint | null | undefined) => Number(v ?? 0);
+  const currencies = [...new Set([...sales.map((s) => s.currency), ...refunds.map((r) => r.currency)])].sort();
+  return currencies.map((currency) => {
+    const grossCents = n(sales.find((s) => s.currency === currency)?.gross);
+    const refundedCents = n(refunds.find((r) => r.currency === currency)?.refunded);
+    return { currency, totalCents: grossCents - refundedCents, grossCents, refundedCents };
+  });
 }
 
 // =============================== one licence key ===============================

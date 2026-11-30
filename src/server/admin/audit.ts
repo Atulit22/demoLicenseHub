@@ -30,6 +30,8 @@ export const AUDIT_ACTIONS = [
   "admin.mfa.enable", "admin.mfa.disable", "admin.mfa.reset", "admin.mfa.recovery_used", "admin.mfa.recovery_regenerate",
   "admin.invite", "admin.invite.revoke", "admin.invite.accept",
   "admin.session.revoke",
+  // sign-in events for an administrator who exists (a sign-in for an unknown address has nobody to attribute it to and is only logged)
+  "admin.login", "admin.login.failed", "admin.logout",
   "coupon.create", "coupon.update", "coupon.delete",
   "support.reply", "support.status", "refund_request.decide", "licence_report.decide",
   "settings.update",

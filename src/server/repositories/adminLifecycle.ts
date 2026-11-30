@@ -213,6 +213,63 @@ export async function purgeAdminLifecycleRows(db: Db, now: Date, graceDays = 7):
   return a.count + b.count + c.count;
 }
 
+// ---------- sign-in events (audit) ----------
+
+/**
+ * The most one administrator gets of the SAME failure record in a row. The audit table only ever grows, so a flood of guesses must not
+ * become a flood of rows; the rate limiters already stop the guessing, and the log line is written for every failure regardless.
+ */
+export const FAILED_LOGIN_AUDIT_WINDOW_MINUTES = 5;
+
+/**
+ * Writes one successful sign-in: the session AND its audit record commit together, so there is never a session without a record (or a
+ * record of a sign-in that did not happen). `issue` creates the session with the transaction handle it is given.
+ */
+export function signInWithAudit<T>(client: PrismaClient, actor: AuditActor, method: "password" | "totp" | "recovery", userAgent: string | null | undefined, issue: (tx: Prisma.TransactionClient) => Promise<T>): Promise<T> {
+  return inTransaction(client, async (tx) => {
+    const issued = await issue(tx);
+    await appendAudit(tx, actor, { action: "admin.login", entityType: "AdminUser", entityId: actor.adminId, metadata: { method, client: userAgent ?? null } });
+    return issued;
+  });
+}
+
+export type FailedLoginReason = "wrong_password" | "account_disabled" | "second_factor_invalid" | "second_factor_unavailable";
+
+/**
+ * Records a refused sign-in for an administrator that EXISTS (password wrong, account disabled, second factor wrong). It never stores
+ * what was typed: only the reason and a coarse client label. At most one row per administrator and reason per
+ * FAILED_LOGIN_AUDIT_WINDOW_MINUTES (judged by the database clock, in UTC like the stored timestamps). Best effort by design: the caller must
+ * answer the request the same way whether or not this succeeds, so it never throws. Returns whether a row was written.
+ */
+export async function recordFailedAdminLogin(client: PrismaClient, actor: AuditActor, reason: FailedLoginReason, userAgent: string | null | undefined): Promise<boolean> {
+  try {
+    return await inTransaction(client, async (tx) => {
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${"admin.login.failed:" + actor.adminId}))`;
+      const recent = await tx.$queryRaw<{ one: number }[]>`SELECT 1 AS one FROM "AdminAuditLog" WHERE "adminId" = ${actor.adminId} AND "action" = 'admin.login.failed' AND "metadata"->>'reason' = ${reason} AND "createdAt" > (now() AT TIME ZONE 'UTC') - make_interval(mins => ${FAILED_LOGIN_AUDIT_WINDOW_MINUTES}) LIMIT 1`;
+      if (recent.length) return false;
+      await appendAudit(tx, actor, { action: "admin.login.failed", entityType: "AdminUser", entityId: actor.adminId, metadata: { reason, client: userAgent ?? null } });
+      return true;
+    });
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Signs an administrator out: revokes the session behind this cookie token hash and records it, in one transaction. Only an ADMIN
+ * session that was still live is recorded, so a repeated sign-out, an unknown cookie or a customer cookie writes nothing.
+ */
+export function endAdminSessionWithAudit(client: PrismaClient, tokenHash: string, correlationId: string | null, now: Date): Promise<boolean> {
+  return inTransaction(client, async (tx) => {
+    const live = await tx.authSession.findFirst({ where: { tokenHash, revokedAt: null, adminId: { not: null } }, select: { id: true, adminId: true, admin: { select: { email: true } } } });
+    if (!live || !live.adminId || !live.admin) return false;
+    const done = await tx.authSession.updateMany({ where: { id: live.id, revokedAt: null }, data: { revokedAt: now } });
+    if (done.count !== 1) return false; // a concurrent sign-out got there first
+    await appendAudit(tx, { adminId: live.adminId, adminEmail: live.admin.email, correlationId }, { action: "admin.logout", entityType: "AdminUser", entityId: live.adminId, metadata: {} });
+    return true;
+  });
+}
+
 // ---------- own sessions ----------
 
 export interface OwnSession {

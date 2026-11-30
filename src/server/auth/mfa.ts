@@ -14,7 +14,7 @@ import * as OTPAuth from "otpauth";
 import QRCode from "qrcode";
 import { decryptSecret, encryptSecret } from "../commerce/security";
 
-export const MFA_ISSUER = "LicenseHub";
+export const MFA_ISSUER = "Tresbizz";
 export const TOTP_PERIOD_S = 30;
 const TOTP_WINDOW = 1;
 export const RECOVERY_CODE_COUNT = 10;

@@ -4,9 +4,10 @@
 // identity from any customer: the same email may exist in both tables and the two never mix.
 
 import type { PrismaClient } from "../db/prisma";
-import { newSessionToken } from "../commerce/security";
+import { hashToken, newSessionToken } from "../commerce/security";
 import { AdminError, changeAdminRole, findAdminByEmail, insertAdmin, revokeSessionsOf, setAdminStatus, type AdminAuthRecord } from "../repositories/auth";
-import { createLoginChallenge } from "../repositories/adminLifecycle";
+import { createLoginChallenge, endAdminSessionWithAudit, recordFailedAdminLogin, signInWithAudit } from "../repositories/adminLifecycle";
+import { log } from "../logger";
 import { checkPassword, hashNewPassword } from "./password";
 import { isAdminRole, permissionsOf } from "./permissions";
 import { normalizeEmail, validateName, validatePassword } from "./policy";
@@ -62,10 +63,21 @@ export type AdminSignedIn =
   | { ok: true; kind: "mfa"; admin: AdminAuthRecord; challenge: string; expiresAt: Date }
   | { ok: false };
 
-export async function adminSignIn(ctx: AdminCtx, input: { email: string; password: unknown; previousToken?: string | null; userAgent?: string | null }): Promise<AdminSignedIn> {
+export async function adminSignIn(ctx: AdminCtx, input: { email: string; password: unknown; previousToken?: string | null; userAgent?: string | null; correlationId?: string | null }): Promise<AdminSignedIn> {
   const admin = await findAdminByEmail(ctx.db, input.email);
   const check = await checkPassword(input.password, admin?.passwordHash);
-  if (!admin || !check.ok || admin.status !== "active") return { ok: false };
+  if (!admin || !check.ok || admin.status !== "active") {
+    // The caller answers every refusal identically. For an administrator that exists the refusal is also written to the audit log (an
+    // unknown address has nobody to attribute it to: it is logged without the address). Neither write can change the answer.
+    if (admin) {
+      const reason = !check.ok ? "wrong_password" : "account_disabled";
+      log("warn", "admin.login.failed", { adminId: admin.id, reason });
+      await recordFailedAdminLogin(ctx.db, { adminId: admin.id, adminEmail: admin.email, correlationId: input.correlationId ?? null }, reason, input.userAgent);
+    } else {
+      log("warn", "admin.login.failed", { reason: "unknown_account" });
+    }
+    return { ok: false };
+  }
   if (admin.mfaEnabledAt) {
     const { token, hash } = newSessionToken();
     const expiresAt = new Date(ctx.now.getTime() + MFA_CHALLENGE_TTL_MS);
@@ -73,10 +85,14 @@ export async function adminSignIn(ctx: AdminCtx, input: { email: string; passwor
     return { ok: true, kind: "mfa", admin, challenge: token, expiresAt };
   }
   if (input.previousToken) await endSession(ctx.db, input.previousToken, ctx.now);
-  return { ok: true, kind: "session", admin, session: await issueSession(ctx.db, "admin", admin.id, ctx.now, input.userAgent) };
+  const session = await signInWithAudit(ctx.db, { adminId: admin.id, adminEmail: admin.email, correlationId: input.correlationId ?? null }, "password", input.userAgent, (tx) => issueSession(tx, "admin", admin.id, ctx.now, input.userAgent));
+  return { ok: true, kind: "session", admin, session };
 }
 
-export const adminSignOut = (ctx: AdminCtx, token: string | null): Promise<void> => (token ? endSession(ctx.db, token, ctx.now) : Promise.resolve());
+/** Ends the session behind the cookie and records the sign-out (only when a live administrator session was actually ended). */
+export async function adminSignOut(ctx: AdminCtx, token: string | null, correlationId: string | null = null): Promise<void> {
+  if (token) await endAdminSessionWithAudit(ctx.db, hashToken(token), correlationId, ctx.now);
+}
 
 /** Changing a role ends that administrator's sessions: they sign in again under the new role. */
 export const setRole = (ctx: AdminCtx, adminId: string, role: AdminRole): Promise<void> => changeAdminRole(ctx.db, adminId, role, ctx.now);

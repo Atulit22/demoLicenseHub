@@ -75,7 +75,7 @@ async function shownKey(email = "alice@example.test") {
   return { who, order, assignmentId: l.id, key: shown.licenceKey as string };
 }
 
-/** No licence key appears in any text LicenseHub keeps about the report: messages, audit trail, fulfilment trail, outbox, exceptions. */
+/** No licence key appears in any text Tresbizz keeps about the report: messages, audit trail, fulfilment trail, outbox, exceptions. */
 async function assertNoKeyAnywhere() {
   const dump = JSON.stringify([
     await t.db.supportMessage.findMany(),

@@ -406,7 +406,7 @@ export function buildAdminApi(deps: Partial<ApiDeps> = {}) {
       if (out.code === "refund_not_found") throw new AdminRuleError("not_found", "Refund was not found.");
       throw new AdminRuleError("conflict", executeRefusalText(out.code));
     }),
-    // Refunds and disputes at the provider that LicenseHub did not make (docs/PAYMENTS-STRIPE.md, "Refunds and disputes made outside LicenseHub").
+    // Refunds and disputes at the provider that Tresbizz did not make (docs/PAYMENTS-STRIPE.md, "Refunds and disputes made outside Tresbizz").
     // Listing needs payments:read. Releasing a hold changes no order, licence or refund record: it needs refunds:process, a confirm and a reason, and is audited.
     providerCases: list("payments:read", q.providerCases),
     providerCaseReleasePost: mutate("POST", "refunds:process", parse.parseConfirmedReason, async (c, actor, id) => {
@@ -527,7 +527,7 @@ const REFUND_REFUSAL: Record<RefundFailure, { status: number; text: string }> = 
   exceeds_line_total: { status: 409, text: "The amount is more than what remains refundable on that item." },
   licence_revealed: { status: 409, text: "The customer has already been shown a licence key covered by this refund. Refunding a revealed key needs the client's policy decision, which has not been enabled." },
   revealed_ack_required: { status: 409, text: "A licence key covered by this refund has already been shown to the customer. Tick the acknowledgement to refund it." },
-  payment_on_hold: { status: 409, text: "Refunds on this payment are on hold: the payment provider reports a refund or dispute that LicenseHub has not reconciled. Review it under Exceptions > Provider cases, check the payment at the provider, and release the hold there once the ledger and the provider agree. Nothing was sent to the provider." },
+  payment_on_hold: { status: 409, text: "Refunds on this payment are on hold: the payment provider reports a refund or dispute that Tresbizz has not reconciled. Review it under Exceptions > Provider cases, check the payment at the provider, and release the hold there once the ledger and the provider agree. Nothing was sent to the provider." },
 };
 
 /** Why an existing refund could not be (re)sent, in words for the administrator. */
