@@ -67,5 +67,9 @@
     "prisma": "^7.10.1",
     "tailwindcss": "^4",
     "typescript": "^5"
+  },
+  "overrides": {
+    "cross-spawn": "^7.1.2",
+    "effect": "^3.22.6"
   }
 }
