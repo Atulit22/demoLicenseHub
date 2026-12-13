@@ -199,3 +199,41 @@ Added to `src/server/services/paypal.integration.ts` (now 24 tests, 24/24 pass):
 ### R12. Netlify scheduling (decision record, no purchase)
 
 See the end of `docs/NETLIFY.md`. Status **APPROVAL REQUIRED**: the Free plan (300 credits, hard limit) is probably too small for about 200,000 function runs a month, and Netlify's scheduled-functions page itself was not read, so the one-minute minimum is unconfirmed. The external-scheduler alternative needs no code change.
+
+### R13. Final integrated run (L3 + production build)
+
+Tree: **code fingerprint `93512bffe75e0168`**, full `fce277d1e0844535` (835 files), identical before and after, taken from `scripts/tree-fingerprint.sh`. Commit `6d79d8c` plus nothing uncommitted except the two untouched items listed under "Not committed" below. Node v26.13.1, embedded PostgreSQL, fake providers.
+
+| Command | Result |
+|---|---|
+| `npm run typecheck` | exit 0 |
+| `npm run lint` | exit 0 |
+| `npm run test:all` | exit 0. Unit: 524 tests, 524 pass, 0 fail, 0 cancelled, 0 skipped (6.9 s). Integration: **746** tests, 746 pass, 0 fail, 0 cancelled, 0 skipped, 344.6 s (R6 had 739; the 7 new are the PayPal failure-recovery tests, R10). Total 1,270 |
+| `npm run build` | exit 0 (Next.js 16.4.6, Turbopack) |
+
+Log: `logs/2026-12-13-final-suite-93512bff-attempt2.log`. The first attempt (`...-attempt1-stale-dev-types.log`) had tests passing but typecheck and build **failed** because `.next/dev/types` left by my dev-server browser runs polluted `tsc` (documented in `e2e/README.md`); after deleting the git-ignored `.next` directory the identical code passed. The browser suites (R9) were run on the previous tree fingerprint (old method `28d0bc6192124563`), before the ledger and docs edits; no `src/` file changed between that run and R13.
+
+Not committed: `e2e-fail-admin.png` (a modified, tracked failure screenshot overwritten by test runs) and an untracked stray file `bizz storefront"` dated 2026-11-30 whose origin is unknown. Neither was touched or deleted.
+
+### Requirement status after 2026-12-13 (evidence level in brackets; "local" = this machine, fake or stand-in providers)
+
+| # | Requirement | Status | Evidence / what is missing |
+|---|---|---|---|
+| 1 | Manual-only fulfilment (incl. replacement) | **VERIFIED** (L2 integration, guard test, L4 browser S2/F2) | R1, R7, R9, R13 |
+| 2 | Stripe payments | IMPLEMENTED, locally verified; test-mode run **BLOCKED** | no Stripe test keys (T10) |
+| 3 | PayPal payments | IMPLEMENTED, locally verified (fake PayPal, 24 cases); sandbox **BLOCKED** | no `PAYPAL_*` credentials, no public HTTPS webhook URL |
+| 4 | Email outbox, retry, dead-letter, stages | **VERIFIED locally** (integration + local SMTP sink); external SMTP **BLOCKED** | no provider credentials, no test mailbox |
+| 5 | Customer storefront and checkout | **VERIFIED** on dev server (checkout 128/128, features 38/38) | production build cannot run the fake provider; no real device, Safari or Firefox |
+| 6 | Admin console | **VERIFIED** on dev server (admin 64/64, own fresh run) | production MFA path covered only by integration tests |
+| 7 | Accessibility | automated **VERIFIED** (axe 39/39); manual keyboard pass in R8 | no screen-reader test |
+| 8 | SEO | IMPLEMENTED; earlier audit 151/154 and Lighthouse SEO 100 are from a previous session and were **not re-run today** | Search Console/real domain **BLOCKED** (Q2) |
+| 9 | Database integrity, migrations | **VERIFIED locally** (clean and populated isolated databases) | managed PostgreSQL (Neon) not touched: **APPROVAL REQUIRED** |
+| 10 | Backup and restore | local cold-backup drill passed in an earlier session | Neon PITR / restore drill **BLOCKED** (P10/Q8) |
+| 11 | Security | IMPLEMENTED; probes and sweep scripts exist and `LICENSEHUB_SECURITY_AUDIT.md` records earlier results; **not re-run today** | CSP enforcement needs staging reports (P11) |
+| 12 | Performance and load | measured locally (service-level K2 and HTTP ladder); HTTP 500/1,000 readers failed locally | staging load test **APPROVAL REQUIRED** (Q4) |
+| 13 | Scheduled jobs | IMPLEMENTED and tested (six Netlify functions, registry test, overlap guard) | platform run and plan: **APPROVAL REQUIRED** (R12) |
+| 14 | Monitoring and error reporting | IN PROGRESS (`job_stale` watchdog, exceptions page, integrity check) | external error monitoring/uptime **BLOCKED** (Q7) |
+| 15 | Deployment, rollback, runbooks | IMPLEMENTED as documentation and config checks (`deploy:check-env`, NETLIFY.md) | no deployment: **APPROVAL REQUIRED** |
+| 16 | Legal, tax, seller identity, catalogue, stock | **BLOCKED** on the owner (P12) | |
+
+Counted honestly: of 16 requirement areas, **6 are VERIFIED at the local level** (1, 4-local, 5, 6, 7-automated, 9-local; items 4 and 9 carry an external or managed-service remainder), 7 are IMPLEMENTED with remaining work that needs credentials, an environment or approval (2, 3, 8, 11, 12, 13, 15), 1 is IN PROGRESS (14), 1 needs the owner (16) and 1 is partly verified earlier but not re-run (10). **None is verified at sandbox, staging or production level.** That is not 100%, and no percentage is claimed.
