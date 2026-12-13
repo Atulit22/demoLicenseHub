@@ -7,8 +7,8 @@ import type { ProductView } from "@/types/catalogue";
 import { AddToBasketButton } from "@/components/basket/AddToBasketButton";
 import { CompareButton } from "@/components/compare/CompareButton";
 import { WishlistButton } from "@/components/wishlist/WishlistButton";
-import { boxSpecFor, usesFlatArtwork } from "@/lib/catalogue/boxArt";
-import { BrandMark, ProductArtwork, artworkTag } from "./ProductArtwork";
+import { artFields, artworkTag, boxSpecFor, usesFlatArtwork } from "@/lib/catalogue/boxArt";
+import { BrandMark, ProductArtwork } from "./ProductArtwork";
 import { ProductBox3D } from "./ProductBox3D";
 
 /**
@@ -52,13 +52,13 @@ export function ProductCard({
     >
       <div className="relative shrink-0">
         {(artwork === "auto" ? usesFlatArtwork(product) : artwork === "flat") ? (
-          <ProductArtwork product={product} className={feature ? "min-[560px]:aspect-[16/7]" : undefined} />
+          <ProductArtwork product={artFields(product)} className={feature ? "min-[560px]:aspect-[16/7]" : undefined} />
         ) : (
           <div
             className="relative isolate flex items-center justify-center overflow-hidden px-6 pb-3 pt-6"
             style={{ background: `radial-gradient(120% 90% at 50% 38%, ${spec.from}55 0%, transparent 62%), linear-gradient(180deg, #14161c, #0a0a0d)` }}
           >
-            <ProductBox3D product={product} className={feature ? "w-[58%] max-w-[15rem]" : "w-[66%] max-w-[12.5rem]"} />
+            <ProductBox3D product={artFields(product)} className={feature ? "w-[58%] max-w-[15rem]" : "w-[66%] max-w-[12.5rem]"} />
             {tag && <span className="absolute right-3 top-3 rounded-store-sm bg-black/55 px-2 py-1 font-mono text-[10px] font-medium uppercase tracking-[0.08em] text-white backdrop-blur-[2px]">{tag}</span>}
           </div>
         )}
@@ -71,7 +71,7 @@ export function ProductCard({
 
       <div className={cx("flex min-w-0 flex-1 flex-col", feature ? "p-5 sm:p-6" : "p-4")}>
         <div className="flex items-center gap-2">
-          <BrandMark product={product} />
+          <BrandMark product={{ name: product.name, publisher: product.publisher, category: product.category }} />
           <p className="truncate font-mono text-[11px] uppercase tracking-[0.08em] text-fg-subtle">{product.publisher.name}</p>
         </div>
 

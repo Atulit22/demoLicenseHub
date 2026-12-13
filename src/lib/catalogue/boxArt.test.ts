@@ -47,3 +47,24 @@ test("ribbon states only what the catalogue states", () => {
   assert.equal(boxSpecFor(p("X", "Y", "utilities", { edition: "Pro" })).ribbon, "Pro");
   assert.equal(boxSpecFor(p("X", "Y", "utilities", { licenceType: "subscription" })).ribbon, "Subscription");
 });
+
+// Page weight guard (measured 2026-12-13, production build): a server component that renders the box art ships its SVG twice, once in the HTML and once in
+// the RSC payload. The art components are therefore client components (their output is in the HTML only) and the server-rendered card hands them a
+// narrow `artFields(product)` object rather than the whole product. Reverting either puts /products back at ~704 KB.
+test("the card artwork is a client component fed only the fields it prints", async () => {
+  const { readFileSync } = await import("node:fs");
+  for (const f of ["src/components/catalogue/ProductBox3D.tsx", "src/components/catalogue/ProductArtwork.tsx"]) {
+    assert.match(readFileSync(f, "utf8").replace(/^﻿/, ""), /^"use client";/, `${f} must stay a client component`);
+  }
+  const card = readFileSync("src/components/catalogue/ProductCard.tsx", "utf8");
+  assert.match(card, /<ProductBox3D product=\{artFields\(product\)\}/);
+  assert.match(card, /<ProductArtwork product=\{artFields\(product\)\}/);
+});
+
+test("artFields keeps exactly what the artwork reads", async () => {
+  const { artFields } = await import("./boxArt");
+  const full = { ...p("Photoshop", "Adobe", "creative"), priceCents: 100, listPriceCents: 200, image: null, description: "x".repeat(500), slug: "ps" };
+  const out = artFields(full as never);
+  assert.deepEqual(Object.keys(out).sort(), ["category", "edition", "image", "kind", "licenceType", "listPriceCents", "name", "priceCents", "publisher"]);
+  assert.equal(out.name, "Photoshop");
+});

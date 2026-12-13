@@ -167,3 +167,20 @@ const FLAT_CATEGORIES = new Set(["windows", "operating-systems", "productivity",
 export function usesFlatArtwork(p: Pick<ProductView, "category">): boolean {
   return FLAT_CATEGORIES.has(p.category.slug);
 }
+
+/** The product fields the printed artwork reads. Client components receive exactly these (not the whole product) so the page's data payload stays small. */
+export type ArtProduct = Pick<ProductView, "name" | "edition" | "publisher" | "category" | "kind" | "licenceType" | "priceCents" | "listPriceCents" | "image">;
+
+export function artFields(p: ArtProduct): ArtProduct {
+  return { name: p.name, edition: p.edition, publisher: { slug: p.publisher.slug, name: p.publisher.name }, category: { slug: p.category.slug, name: p.category.name }, kind: p.kind, licenceType: p.licenceType, priceCents: p.priceCents, listPriceCents: p.listPriceCents, image: p.image };
+}
+
+/** Short label for the tag in the artwork's corner. Only facts the catalogue states. */
+export function artworkTag(p: Pick<ProductView, "kind" | "licenceType" | "priceCents" | "listPriceCents">): string | null {
+  if (p.kind === "bundle") return "Bundle";
+  if (p.kind === "upgrade") return "Upgrade";
+  if (p.licenceType === "subscription") return "Subscription";
+  if (p.licenceType === "perpetual") return "Lifetime";
+  if (p.licenceType === "second-hand") return "Pre-owned";
+  return null;
+}

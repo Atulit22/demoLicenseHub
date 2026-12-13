@@ -1,3 +1,5 @@
+"use client";
+
 import { useId, type ReactNode } from "react";
 import { LicenseHubMark } from "@/components/brand/LicenseHubMark";
 import { boxSpecFor, type BoxSpec } from "@/lib/catalogue/boxArt";

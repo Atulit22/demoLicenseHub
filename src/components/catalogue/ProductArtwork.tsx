@@ -1,6 +1,9 @@
+"use client";
+
 import Image from "next/image";
 import { useId, type ReactNode } from "react";
 import { cx } from "@/lib/cx";
+import { artworkTag, type ArtProduct } from "@/lib/catalogue/boxArt";
 import type { ProductView } from "@/types/catalogue";
 
 /**
@@ -62,16 +65,6 @@ function appMark(name: string, brand: Brand): { letters: string; tile: string; i
   if (hit) return { letters: hit[1], tile: hit[2], ink: hit[3] };
   const fallbackLetter = (name.replace(/^(microsoft|adobe|autodesk|jetbrains)\s+/i, "")[0] ?? "L").toUpperCase();
   return { letters: fallbackLetter, tile: brand === "adobe" ? "#3a0000" : "#10131a", ink: "#fff" };
-}
-
-/** Short label for the tag in the artwork's corner. Only facts the catalogue states. */
-export function artworkTag(p: Pick<ProductView, "kind" | "licenceType" | "priceCents" | "listPriceCents">): string | null {
-  if (p.kind === "bundle") return "Bundle";
-  if (p.kind === "upgrade") return "Upgrade";
-  if (p.licenceType === "subscription") return "Subscription";
-  if (p.licenceType === "perpetual") return "Lifetime";
-  if (p.licenceType === "second-hand") return "Pre-owned";
-  return null;
 }
 
 interface SceneProps {
@@ -353,7 +346,7 @@ const SCENES: Record<Brand, (p: SceneProps) => ReactNode> = {
 };
 
 /** Fixed 8:5 artwork box. The scene is decorative: the card's text carries the product's name. */
-export function ProductArtwork({ product, className }: { product: ProductView; className?: string }) {
+export function ProductArtwork({ product, className }: { product: ArtProduct; className?: string }) {
   const id = `art${useId().replace(/:/g, "")}`;
   const brand = brandOf(product);
   const Scene = SCENES[brand];
@@ -374,7 +367,7 @@ export function ProductArtwork({ product, className }: { product: ProductView; c
 }
 
 /** Small monogram chip for the card body. */
-export function BrandMark({ product, className }: { product: ProductView; className?: string }) {
+export function BrandMark({ product, className }: { product: Pick<ArtProduct, "name" | "publisher" | "category">; className?: string }) {
   const brand = brandOf(product);
   const letters = product.publisher.name
     .split(/\s+/)
