@@ -4,6 +4,8 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { poolSettings } from "../db/prisma";
 import { siteOrigin, triggerJob } from "./netlifyTrigger";
+import { cadenceMinutes } from "./cronCadence";
+import { everyText, JOB_INTERVAL_MINUTES, type ScheduledJobName } from "./schedule";
 
 const ENV = { NEXT_PUBLIC_SITE_URL: "https://shop.example.com/", JOBS_SECRET: "s".repeat(40) };
 const ok = (status = 200, body = '{"status":"succeeded"}') => (async () => new Response(body, { status })) as typeof fetch;
@@ -53,18 +55,19 @@ test("poolSettings: unchanged locally, small pool on a serverless host, override
   assert.deepEqual(poolSettings({ DATABASE_POOL_MAX: "abc", NETLIFY: "true" }), { max: 3, idleTimeoutMillis: 10_000 });
 });
 
-test("every scheduled function calls a registered job, on the schedule the runbook states", () => {
+test("every scheduled function calls a registered job, on the cadence src/server/jobs/schedule.ts states", () => {
   const registry = [...readFileSync("src/server/jobs/index.ts", "utf8").matchAll(/^\s{4}name: "([A-Za-z]+)",/gm)].map((m) => m[1]);
   const files = readdirSync("netlify/functions").filter((f) => f.endsWith(".mts"));
-  const expected: Record<string, string> = { sendEmails: "* * * * *", releaseExpiredReservations: "* * * * *", settleStalePayments: "*/5 * * * *", checkIntegrity: "0 * * * *", alertOperators: "*/15 * * * *", reconcilePayments: "30 * * * *" };
   const seen: string[] = [];
   for (const f of files) {
     const text = readFileSync(join("netlify/functions", f), "utf8");
     const job = /runScheduled\("([A-Za-z]+)"\)/.exec(text)?.[1];
     const cron = /schedule: "([^"]+)"/.exec(text)?.[1];
     assert.ok(job && registry.includes(job), `${f}: "${job}" is not a registered job`);
-    assert.equal(cron, expected[job], `${f}: schedule`);
+    assert.ok(cron, `${f}: no schedule`);
+    assert.equal(cadenceMinutes(cron), JOB_INTERVAL_MINUTES[job as ScheduledJobName], `${f}: ${cron} does not fire ${everyText(JOB_INTERVAL_MINUTES[job as ScheduledJobName])}`);
     seen.push(job);
   }
-  assert.deepEqual(seen.sort(), Object.keys(expected).sort());
+  assert.deepEqual(seen.sort(), Object.keys(JOB_INTERVAL_MINUTES).sort());
+  assert.deepEqual(registry.slice().sort(), Object.keys(JOB_INTERVAL_MINUTES).sort(), "every registered job has an interval and a scheduled function");
 });

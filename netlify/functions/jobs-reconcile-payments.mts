@@ -8,4 +8,4 @@ const handler = async () => {
 
 export default handler;
 
-export const config = { schedule: "30 * * * *" };
+export const config = { schedule: "22 * * * *" };

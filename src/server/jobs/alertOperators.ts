@@ -21,6 +21,7 @@ import { enqueueEmail } from "../repositories/emailOutbox";
 import { raiseException } from "../repositories/opsExceptions";
 import { checkJobHeartbeats } from "./jobHeartbeat";
 import type { JobContext, JobSummary } from "./index";
+import { JOB_INTERVAL_MINUTES } from "./schedule";
 
 export const LOW_STOCK_TYPE = "low_stock";
 export const lowStockKeyPrefix = (variantId: string) => `${LOW_STOCK_TYPE}:${variantId}:`;
@@ -33,13 +34,8 @@ export async function alertOperators(ctx: JobContext): Promise<JobSummary> {
   const stock = await alertLowStock(ctx);
   const tickets = await alertNewTickets(ctx);
   const expiring = await alertExpiringStock(ctx);
-  const heartbeat = await checkJobHeartbeats(ctx, [
-    { name: "sendEmails", expectEveryMs: 60_000 },
-    { name: "releaseExpiredReservations", expectEveryMs: 60_000 },
-    { name: "settleStalePayments", expectEveryMs: 5 * 60_000 },
-    { name: "checkIntegrity", expectEveryMs: 60 * 60_000 },
-    { name: "reconcilePayments", expectEveryMs: 60 * 60_000 },
-  ]);
+  const watched = ["sendEmails", "releaseExpiredReservations", "settleStalePayments", "checkIntegrity", "reconcilePayments"] as const;
+  const heartbeat = await checkJobHeartbeats(ctx, watched.map((name) => ({ name, expectEveryMs: JOB_INTERVAL_MINUTES[name] * 60_000 })));
   return { ...stock, ...tickets, ...expiring, ...heartbeat };
 }
 

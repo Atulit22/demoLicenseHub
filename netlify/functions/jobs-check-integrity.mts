@@ -7,4 +7,4 @@ const handler = async () => {
 
 export default handler;
 
-export const config = { schedule: "0 * * * *" };
+export const config = { schedule: "42 * * * *" };

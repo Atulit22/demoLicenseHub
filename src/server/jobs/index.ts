@@ -19,6 +19,7 @@ import { reconcilePayments } from "./reconcilePayments";
 import { sendEmails } from "./sendEmails";
 import { checkIntegrity } from "./checkIntegrity";
 import { alertOperators } from "./alertOperators";
+import { everyText, JOB_INTERVAL_MINUTES } from "./schedule";
 
 export interface JobContext {
   db: PrismaClient;
@@ -51,14 +52,14 @@ export const JOBS: readonly JobDef[] = [
   {
     name: "sendEmails",
     description: "Delivers queued transactional email (order, payment and licence notices) with retries and backoff.",
-    every: "every minute",
+    every: everyText(JOB_INTERVAL_MINUTES.sendEmails),
     leaseMs: 5 * 60_000,
     run: sendEmails,
   },
   {
     name: "releaseExpiredReservations",
     description: "Cancels unpaid orders whose hold has run out (reason \"reservation expired\") and returns any other lapsed holds to stock.",
-    every: "every minute",
+    every: everyText(JOB_INTERVAL_MINUTES.releaseExpiredReservations),
     leaseMs: 5 * 60_000,
     run: async (ctx) => {
       const cancelledOrders = await cancelExpiredUnpaidOrders(ctx.db, ctx.now());
@@ -68,28 +69,28 @@ export const JOBS: readonly JobDef[] = [
   {
     name: "settleStalePayments",
     description: "Asks the payment provider about payments that were never settled, applies the answer, and gives up on any still open after 24 hours.",
-    every: "every 5 minutes",
+    every: everyText(JOB_INTERVAL_MINUTES.settleStalePayments),
     leaseMs: 10 * 60_000,
     run: settleStalePayments,
   },
   {
     name: "reconcilePayments",
     description: "Compares recent payments with what Stripe or PayPal holds now (status, amount, refunded total) and raises any difference on Admin > Exceptions. Read-only towards the provider.",
-    every: "every hour",
+    every: everyText(JOB_INTERVAL_MINUTES.reconcilePayments),
     leaseMs: 15 * 60_000,
     run: reconcilePayments,
   },
   {
     name: "checkIntegrity",
     description: "Read-only: checks that licences, orders and refunds are in no impossible state (no key sold twice, no over-refund ...) and raises any violation on Admin > Exceptions.",
-    every: "every hour",
+    every: everyText(JOB_INTERVAL_MINUTES.checkIntegrity),
     leaseMs: 10 * 60_000,
     run: checkIntegrity,
   },
   {
     name: "alertOperators",
     description: "Emails the operators once when a product falls to its low-stock level (and raises it on Admin > Exceptions), and once for each new support ticket.",
-    every: "every 15 minutes",
+    every: everyText(JOB_INTERVAL_MINUTES.alertOperators),
     leaseMs: 10 * 60_000,
     run: alertOperators,
   },
