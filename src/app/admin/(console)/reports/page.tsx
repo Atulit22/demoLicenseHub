@@ -47,7 +47,7 @@ async function Content({ searchParams }: { searchParams: SP }) {
                 </div>
               ))
             )}
-            <div className="grid gap-4 xl:grid-cols-2">
+            <div className="grid grid-cols-1 gap-4 xl:grid-cols-2">
               <Panel title="By day" flush>
                 {report.days.length === 0 ? <EmptyState title="Nothing in this period" /> : (
                   <TableWrap label="Sales by day">

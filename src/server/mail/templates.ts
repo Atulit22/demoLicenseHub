@@ -117,6 +117,26 @@ export const licenceReadyEmail = (o: OrderRef, siteUrl: string | null): Rendered
     "For your security we never send licence keys by email.",
   ]);
 
+/** Paid and waiting for staff to review the order (fulfilment is always manual). No licence has been delivered; the key is never in an email. */
+export const paymentReceivedEmail = (o: OrderRef, siteUrl: string | null): RenderedEmail =>
+  render(`We received your payment (order ${o.orderNumber})`, [
+    `Thank you for your order ${o.orderNumber} (${money(o.totalCents, o.currency)}). Your payment was received.`,
+    "Our team checks each order before the licence is released to you. You do not need to do anything: we will email you as soon as your licence is ready.",
+    `You can check the status at any time in your account: ${accountUrl(siteUrl, "/account/orders")}`,
+  ]);
+
+/**
+ * The team's own welcome email, sent by staff after they have looked at the order (a stage separate from the automatic payment receipt and from
+ * the licence email). It says what happens next; it never contains a licence key and does not say the licence is ready.
+ */
+export const welcomeEmail = (o: OrderRef, siteUrl: string | null): RenderedEmail =>
+  render(`Welcome to Tresbizz (order ${o.orderNumber})`, [
+    `Thank you for choosing Tresbizz. Your order ${o.orderNumber} (${money(o.totalCents, o.currency)}) has been paid and our team has reviewed it.`,
+    "We prepare each licence by hand. Your licence will be assigned to your order shortly, and we will send you a separate email as soon as it is ready. Nothing more is needed from you.",
+    `You can follow your order in your account at any time: ${accountUrl(siteUrl, "/account/orders")}`,
+    "For your security we never send licence keys by email.",
+  ]);
+
 /** Paid, but we could not assign the licence yet (for example the supplier stock ran short). */
 export const fulfilmentDelayedEmail = (o: OrderRef, siteUrl: string | null): RenderedEmail =>
   render(`A short delay with your order ${o.orderNumber}`, [

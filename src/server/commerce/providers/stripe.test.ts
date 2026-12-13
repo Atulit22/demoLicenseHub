@@ -232,3 +232,20 @@ test("resolveActivity: the event's mode must match the key's mode (no call is ma
   await assert.rejects(() => provider(endless.f).resolveActivity!({ kind: "refund", objectId: "re_1", livemode: null }), (e: unknown) => e instanceof PaymentProviderError && e.reason === "too_many_results");
   assert.equal(endless.calls.filter((c) => c.startsWith("/checkout/sessions")).length, MAX_SESSION_PAGES);
 });
+
+test("paymentSummary (reconciliation): status, amount, payment intent and the refunded total from the expanded latest charge", async () => {
+  const { f, calls } = stubFetch({ "/checkout/sessions/cs_test_r": { id: "cs_test_r", status: "complete", payment_status: "paid", amount_total: 12_500, currency: "eur", payment_intent: { id: "pi_test_r", latest_charge: { amount_refunded: 2_500 } } } });
+  const s = await provider(f).paymentSummary!("cs_test_r");
+  assert.deepEqual(s, { status: "paid", amountCents: 12_500, currency: "EUR", transactionId: "pi_test_r", refundedCents: 2_500 });
+  assert.match(decodeURIComponent(calls[0].url), /expand\[\]=payment_intent\.latest_charge/);
+  assert.equal(calls[0].method, "GET", "read-only");
+  // A paid session whose refunded total Stripe did not report is not guessed as zero.
+  const { f: g } = stubFetch({ "/checkout/sessions/cs_test_q": { id: "cs_test_q", status: "complete", payment_status: "paid", amount_total: 100, currency: "eur", payment_intent: "pi_test_q" } });
+  await assert.rejects(provider(g).paymentSummary!("cs_test_q"), PaymentProviderError);
+});
+
+test("checkout events carry the payment intent as the transaction id, for reconciliation", () => {
+  const body = JSON.stringify({ id: "evt_tx", type: "checkout.session.completed", data: { object: { id: "cs_test_tx", amount_total: 100, currency: "eur", status: "complete", payment_status: "paid", payment_intent: "pi_test_tx" } } });
+  const e = provider(stubFetch({}).f).verifyWebhook({ rawBody: body, headers: { "stripe-signature": sign(body) } }) as ProviderEvent;
+  assert.equal(e.transactionId, "pi_test_tx");
+});

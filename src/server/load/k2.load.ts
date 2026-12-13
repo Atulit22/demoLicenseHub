@@ -142,9 +142,9 @@ async function payAndConfirm(db: PrismaClient, b: Buyer, orderId: string, sample
 
 // ---------------------------------------------------------------------------------------------------------------------------------
 
-async function scenarioRace(t: TestDatabase, db: PrismaClient, label: string, sku: string) {
-  console.log(`\n[${label}] 200 buyers, 50 keys, everybody checks out at the same moment, then everybody who got an order pays`);
-  const { publicId, buyers } = await setup(t, db, { sku, keys: 50, buyers: 200 });
+async function scenarioRace(t: TestDatabase, db: PrismaClient, label: string, sku: string, buyersN = 200, keysN = 50) {
+  console.log(`\n[${label}] ${buyersN} buyers, ${keysN} keys, everybody checks out at the same moment, then everybody who got an order pays`);
+  const { publicId, buyers } = await setup(t, db, { sku, keys: keysN, buyers: buyersN });
   const s = { cart: [] as Sample[], order: [] as Sample[], pay: [] as Sample[], webhook: [] as Sample[] };
   const t0 = performance.now();
   const { result: outcomes, peak } = await withConnectionPeak(t, () => Promise.all(buyers.map((b, i) => checkout(db, b, publicId, `${sku}-order-${i}-key`, s))));
@@ -165,14 +165,14 @@ async function scenarioRace(t: TestDatabase, db: PrismaClient, label: string, sk
   console.log(`  payment     ${JSON.stringify(stats(s.pay))}`);
   console.log(`  webhook     ${JSON.stringify(stats(s.webhook))}`);
   console.log(`  refusals    ${JSON.stringify(refusals)}`);
-  expect(won.length === 50, `${label}: exactly 50 orders were accepted (got ${won.length})`);
-  expect(fulfilled === 50 && assigned === 50, `${label}: 50 orders fulfilled with 50 keys assigned (fulfilled ${fulfilled}, assigned ${assigned})`);
+  expect(won.length === keysN, `${label}: exactly ${keysN} orders were accepted (got ${won.length})`);
+  expect(fulfilled === keysN && assigned === keysN, `${label}: ${keysN} orders fulfilled with ${keysN} keys assigned (fulfilled ${fulfilled}, assigned ${assigned})`);
   expect(new Set(distinctOwners).size === assigned, `${label}: no key assigned to two order lines`);
-  expect(outcomes.length - won.length === 150, `${label}: the other 150 were refused (${outcomes.length - won.length})`);
+  expect(outcomes.length - won.length === buyersN - keysN, `${label}: the other ${buyersN - keysN} were refused (${outcomes.length - won.length})`);
   expect(unaccounted.length === 0, `${label}: every refusal is a stock refusal, none is an error${unaccounted.length ? ` (${JSON.stringify(unaccounted.slice(0, 3))})` : ""}`);
   expect(!s.order.concat(s.cart, s.pay, s.webhook).some((x) => x.status >= 500 || x.status === 0), `${label}: no 5xx or thrown request`);
   await invariants(t, db, label);
-  return { tCheckout, tPay, order: stats(s.order), pay: stats(s.pay), webhook: stats(s.webhook), peak: Math.max(peak, peak2) };
+  return { buyers: buyersN, keys: keysN, tCheckout: Math.round(tCheckout), tPay: Math.round(tPay), checkoutsPerSecond: +((buyersN / tCheckout) * 1000).toFixed(1), cart: stats(s.cart), order: stats(s.order), pay: stats(s.pay), webhook: stats(s.webhook), refusals, peak: Math.max(peak, peak2) };
 }
 
 async function scenarioDuplicates(t: TestDatabase, db: PrismaClient) {
@@ -329,8 +329,17 @@ async function main() {
   const results: Record<string, unknown> = {};
   const db10 = pool(10);
   const db3 = pool(3);
+  // `--ladder=50,100,250,500,1000` runs only the concurrent-purchase race at each size (keys = a quarter of the buyers) at pool 10, and the largest size again
+  // at pool 3. Added by the scalability workstream (LICENSEHUB_LOAD_TEST_RESULTS.md); the default run below is unchanged.
+  const ladder = (process.argv.find((a) => a.startsWith("--ladder="))?.slice(9) ?? "").split(",").map(Number).filter((n) => n > 0);
   try {
-    results.A10 = await scenarioRace(t, db10, "A, pool 10", "LOADA");
+    if (ladder.length) {
+      for (const n of ladder) results[`ladder${n}_pool10`] = await scenarioRace(t, db10, `ladder ${n}, pool 10`, `LAD${n}P10`, n, Math.ceil(n / 4));
+      const big = Math.max(...ladder);
+      results[`ladder${big}_pool3`] = await scenarioRace(t, db3, `ladder ${big}, pool 3`, `LAD${big}P3`, big, Math.ceil(big / 4));
+      await invariants(t, db10, "final");
+    } else {
+    results.A10= await scenarioRace(t, db10, "A, pool 10", "LOADA");
     results.A3 = await scenarioRace(t, db3, "H, pool 3 (Netlify default per instance)", "LOADH");
     results.B = await scenarioDuplicates(t, db10);
     results.C = await scenarioWebhooks(t, db10);
@@ -339,6 +348,7 @@ async function main() {
     results.F = await scenarioRateLimit(t, db10);
     results.G = await scenarioJobs(t, db10);
     await invariants(t, db10, "final");
+    }
   } catch (e) {
     failures.push(`aborted: ${e instanceof Error ? `${e.name}: ${e.message}` : String(e)}`);
     console.error(e);

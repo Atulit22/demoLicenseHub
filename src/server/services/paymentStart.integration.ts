@@ -12,12 +12,12 @@ import { addCartItem, getOrCreateCart } from "../repositories/carts";
 import { getVariantsByIds } from "../repositories/products";
 import { releaseExpiredReservations, stockLicenceKey } from "../repositories/licences";
 import { createOrderFromCart, transitionStoredOrder } from "../repositories/orders";
-import { processEventAndFulfil, startPayment } from "../repositories/payments";
+import { settleProviderEvent, startPayment } from "../repositories/payments";
 import { PAYMENT_HOLD_MS, RESERVATION_TTL_MS } from "../repositories/reservations";
 import { setLogSink } from "../logger";
 import { inventoryViolations } from "../testing/invariants";
 import { startTestDatabase, type TestDatabase } from "../testing/testdb";
-import { ADDRESS, createCustomer, createVariant, ENABLED_ENV, NOW, SITE, TEST_KEY, testDeps, type TestVariant } from "../testing/fixtures";
+import { ADDRESS, createCustomer, createVariant, ENABLED_ENV, NOW, SITE, TEST_KEY, testDeps, type TestVariant, staffFulfil } from "../testing/fixtures";
 import { buildHandlers } from "./handlers";
 
 const fake = createFakePaymentProvider({ webhookSecret: ENABLED_ENV.PAYMENT_WEBHOOK_SECRET });
@@ -314,7 +314,7 @@ test("already paid: the same request is idempotent (same payment, nothing extend
   const first = await pay(c, order.id, NOW);
   assert.ok(first.ok);
   await t.db.payment.update({ where: { id: first.payment.id }, data: { providerPaymentId: "prov-ps-paid" } });
-  const settled = await processEventAndFulfil(t.db, "fake", { id: "evt-ps-paid", ...paidEvent({ providerPaymentId: "prov-ps-paid", amountCents: order.totalCents, currency: "EUR" }) }, NOW);
+  const settled = await settleProviderEvent(t.db, "fake", { id: "evt-ps-paid", ...paidEvent({ providerPaymentId: "prov-ps-paid", amountCents: order.totalCents, currency: "EUR" }) }, NOW);
   assert.equal(settled.outcome, "applied");
   const state = await snapshot();
 
@@ -326,15 +326,16 @@ test("already paid: the same request is idempotent (same payment, nothing extend
   assert.equal(await t.db.payment.count(), 1);
 });
 
-test("already fulfilled: repeats are idempotent, a new payment is refused, and the assigned keys are not touched", async () => {
+test("already approved by staff: repeats are idempotent, a new payment is refused, and the assigned keys are not touched", async () => {
   const v = await product(2);
   const c = await buyer();
   const order = await place(c, [[v, 2]]);
   const first = await pay(c, order.id, NOW);
   assert.ok(first.ok);
   await t.db.payment.update({ where: { id: first.payment.id }, data: { providerPaymentId: "prov-ps-done" } });
-  const settled = await processEventAndFulfil(t.db, "fake", { id: "evt-ps-done", ...paidEvent({ providerPaymentId: "prov-ps-done", amountCents: order.totalCents, currency: "EUR" }) }, NOW);
-  assert.equal(settled.fulfilment, "fulfilled");
+  const settled = await settleProviderEvent(t.db, "fake", { id: "evt-ps-done", ...paidEvent({ providerPaymentId: "prov-ps-done", amountCents: order.totalCents, currency: "EUR" }) }, NOW);
+  assert.equal(settled.fulfilment, "awaiting_review", "payment never delivers");
+  assert.equal((await staffFulfil(t.db, order.id)).ok, true, "staff select the keys and approve");
   const state = await snapshot();
   assert.ok((await pay(c, order.id, at(60), "pay-key-0001")).ok);
   assert.equal(refused(await pay(c, order.id, at(60), "pay-key-0009")), "payment_conflict");
@@ -445,11 +446,11 @@ test("a payment start waits for a concurrent webhook/fulfilment on the same orde
   assert.ok(first.ok);
   await t.db.payment.update({ where: { id: first.payment.id }, data: { providerPaymentId: "prov-ps-conc" } });
   const ev = { id: "evt-ps-conc", ...paidEvent({ providerPaymentId: "prov-ps-conc", amountCents: order.totalCents, currency: "EUR" }) };
-  const [settled, again] = await Promise.all([processEventAndFulfil(t.db, "fake", ev, NOW), pay(c, order.id, NOW, "pay-key-OTHER")]);
-  assert.equal(settled.fulfilment, "fulfilled");
+  const [settled, again] = await Promise.all([settleProviderEvent(t.db, "fake", ev, NOW), pay(c, order.id, NOW, "pay-key-OTHER")]);
+  assert.equal(settled.fulfilment, "awaiting_review");
   assert.equal(refused(again), "payment_conflict", "an order with a payment never gets a second one, whichever commits first");
   assert.equal(await t.db.payment.count(), 1);
-  assert.equal(await t.db.licenceAssignment.count(), 1);
+  assert.equal(await t.db.licenceAssignment.count(), 0, "the paid event delivers nothing");
   await noViolations("webhook racing a payment start");
 });
 
@@ -590,7 +591,8 @@ test("API: the client cannot mark an order paid or trigger fulfilment", async ()
   // only the signed provider event settles it
   const signed = shop().webhook(new Request(`${SITE}/api/payments/webhook/fake`, { method: "POST", headers: forged.headers, body: forged.rawBody }), ctx({ provider: "fake" }));
   assert.equal((await signed).status, 200);
-  assert.deepEqual((({ status, paymentStatus, fulfilmentStatus }) => [status, paymentStatus, fulfilmentStatus])(await t.db.order.findUniqueOrThrow({ where: { id: order.id } })), ["fulfilled", "paid", "fulfilled"]);
+  assert.deepEqual((({ status, paymentStatus, fulfilmentStatus }) => [status, paymentStatus, fulfilmentStatus])(await t.db.order.findUniqueOrThrow({ where: { id: order.id } })), ["paid", "paid", "unfulfilled"], "a signed provider event pays the order; it does not deliver");
+  assert.equal(await t.db.licenceAssignment.count(), 0);
 });
 
 test("end to end: cart -> order -> payment start (hold extended) -> signed paid event -> fulfilment -> every key delivered exactly once", async () => {
@@ -605,6 +607,8 @@ test("end to end: cart -> order -> payment start (hold extended) -> signed paid 
   const signed = fake.signEvent(paidEvent({ providerPaymentId: "prov-ps-e2e", amountCents: p.amountCents, currency: p.currency }));
   const hook = await shop(at(20)).webhook(new Request(`${SITE}/api/payments/webhook/fake`, { method: "POST", headers: signed.headers, body: signed.rawBody }), ctx({ provider: "fake" }));
   assert.equal(hook.status, 200, "the hold (extended at minute 2) was still live at minute 20, though the order hold alone would have ended at minute 15");
+  assert.equal(await t.db.licenceAssignment.count(), 0, "paid: nothing delivered until staff approve");
+  assert.equal((await staffFulfil(t.db, order.id, { now: at(20) })).ok, true);
   assert.equal(await t.db.licenceAssignment.count(), 4);
   assert.equal(new Set((await t.db.licenceAssignment.findMany()).map((x) => x.inventoryId)).size, 4);
   assert.equal((await t.db.order.findUniqueOrThrow({ where: { id: order.id } })).fulfilmentStatus, "fulfilled");

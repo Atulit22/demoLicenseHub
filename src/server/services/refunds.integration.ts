@@ -9,7 +9,7 @@ import { createFakePaymentProvider } from "../commerce/providers/fake";
 import { setLogSink } from "../logger";
 import { inventoryViolations } from "../testing/invariants";
 import { startTestDatabase, type TestDatabase } from "../testing/testdb";
-import { ADDRESS, CONSENT, createCustomer, createVariant, ENABLED_ENV, SITE, testDeps } from "../testing/fixtures";
+import { ADDRESS, CONSENT, createCustomer, createVariant, ENABLED_ENV, staffFulfil, SITE, testDeps } from "../testing/fixtures";
 import { buildHandlers } from "./handlers";
 
 const fake = createFakePaymentProvider({ webhookSecret: ENABLED_ENV.PAYMENT_WEBHOOK_SECRET });
@@ -71,6 +71,7 @@ async function settle(alice: { id: string; as: string }, orderId: string) {
   const p = await t.db.payment.findFirstOrThrow({ where: { orderId } });
   const done = await webhook(fake.signEvent({ id: `evt-paid-${p.id}`, type: "payment.paid", providerPaymentId: p.providerPaymentId!, amountCents: p.amountCents, currency: p.currency }));
   assert.equal(done.status, 200);
+  assert.equal((await staffFulfil(t.db, orderId)).ok, true); // payment never delivers; staff select the key(s)
   assert.equal((await t.db.order.findUniqueOrThrow({ where: { id: orderId } })).status, "fulfilled");
   return { alice, orderId, payment: await t.db.payment.findUniqueOrThrow({ where: { id: p.id } }) };
 }

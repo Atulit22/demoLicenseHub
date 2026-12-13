@@ -30,7 +30,7 @@ async function Content({ params }: { params: IdParams }) {
     return (
       <>
         <PageHead back={{ href: "/admin/customers", label: "Customers" }} title={c.email} description={<span className="flex items-center gap-1.5"><StatusBadge value={c.status} />{c.name}</span>} />
-        <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_22rem]">
+        <div className="grid grid-cols-1 gap-4 xl:grid-cols-[minmax(0,1fr)_22rem]">
           <div className="space-y-4">
             <Panel title="Account">
               <KV

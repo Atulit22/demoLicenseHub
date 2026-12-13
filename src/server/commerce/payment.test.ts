@@ -97,7 +97,7 @@ test("the provider abstraction: any implementation can be registered; unknown or
   const p = getPaymentProvider("fake");
   assert.equal(p.key, "fake");
   assert.equal((await p.createCheckout({ orderId: "o", orderNumber: "n", amountCents: 1, currency: "EUR", idempotencyKey: "k", successUrl: "https://x.test/ok", cancelUrl: "https://x.test/no" })).providerPaymentId, "fake_k");
-  assert.deepEqual(p.verifyWebhook({ rawBody: JSON.stringify(event()), headers: { "x-signature": "valid" } }).id, "evt-1");
+  assert.deepEqual((await p.verifyWebhook({ rawBody: JSON.stringify(event()), headers: { "x-signature": "valid" } })).id, "evt-1"); // the interface allows an asynchronous verifier (PayPal); callers await
   assert.throws(() => p.verifyWebhook({ rawBody: "{}", headers: { "x-signature": "forged" } }), WebhookVerificationError);
 
   const none = getPaymentProvider(null);

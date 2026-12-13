@@ -13,13 +13,14 @@ import { errorResponse, } from "../commerce/errors";
 import { jsonError, jsonOk, pdfResponse, rateLimitedResponse, route, type ApiDeps, type Handler, type RouteContext, type Session } from "../commerce/http";
 import { IgnoredWebhookEvent, isActivityEvent, PaymentNotConfiguredError, PaymentProviderError, unconfiguredPaymentProvider, WebhookVerificationError, type PaymentProvider } from "../commerce/payment";
 import { processProviderActivity } from "../repositories/providerCases";
-import { resolvePaymentProvider } from "../commerce/providers";
+import { checkoutProvider, checkoutProviders, providerForPayment, webhookProvider } from "../commerce/providers";
 import { hashToken } from "../commerce/security";
 import { parseTaxConfig, type TaxConfig } from "../commerce/tax";
 import type { CreateOrderError, Order } from "../commerce/order";
 import { COUPON_REFUSAL_TEXT } from "../commerce/coupon";
 import { fail, isId, isRecord, ok, parseAddCartItem, parseAddress, parseEmail, unknownKeys, type AddressInput, type Result } from "../commerce/validation";
 import { log } from "../logger";
+import { appendAudit } from "../repositories/adminAudit";
 import { raiseException } from "../repositories/opsExceptions";
 import { addCartItem, checkStoredCart, clearCartItems, getCart, getOrCreateCart, refreshCartPrices, removeCartItem, setCartItemQuantity, type CartOwner, type MutationResult } from "../repositories/carts";
 import { findCustomerAuthById } from "../repositories/auth";
@@ -29,7 +30,7 @@ import { createOrderFromCart, getOrderForCustomer, listOrdersForCustomer, quoteC
 import { cancelOrder, restoreBasketFromOrder, type CancelRefusal } from "../repositories/orderCancellation";
 import { customerRefundStates } from "../repositories/refunds";
 import { listLicencesForCustomerOrder, revealLicence } from "../repositories/customerLicences";
-import { ensureProviderReference, failStartedPayment, findOpenProviderPayment, getPaymentByProviderRef, getPaymentForCustomer, processEventAndFulfil, startPayment, type StartPaymentFailure } from "../repositories/payments";
+import { captureApprovedPayment, ensureProviderReference, failStartedPayment, findCustomerPaymentForCapture, findOpenProviderPayment, getPaymentByProviderRef, getPaymentForCustomer, settleProviderEvent, startPayment, type CaptureOutcome, type StartPaymentFailure } from "../repositories/payments";
 import { newSessionToken } from "../commerce/security";
 import { getInvoiceDocument } from "../repositories/business";
 import { renderInvoicePdf } from "../invoices/pdf";
@@ -147,9 +148,25 @@ function sellingCountries(raw: string | null): string[] {
   return tax ? [...new Set(tax.rules.map((r) => r.country))].sort() : [];
 }
 
-function providerFor(ctx: Pick<RouteContext<unknown>, "config">, env: Record<string, string | undefined>): PaymentProvider {
-  return resolvePaymentProvider(ctx.config.paymentProvider, { env, webhookSecret: ctx.config.paymentWebhookSecret });
+/** What the checkout may offer: provider keys and labels (public), and PayPal's public client id for its JavaScript SDK. Never a secret. */
+function paymentMethods(config: RouteContext<unknown>["config"], env: Record<string, string | undefined>) {
+  const offered = checkoutProviders(config, env);
+  const paypal = offered.find((p) => p.key === "paypal") as (PaymentProvider & { clientId?: string; environment?: string }) | undefined;
+  return {
+    paymentMethods: offered.map((p) => ({ key: p.key, label: p.label ?? (p.key === "stripe" ? "Card" : p.key === "fake" ? "Test payment (development)" : p.key) })),
+    ...(paypal?.clientId ? { paypal: { clientId: paypal.clientId, environment: paypal.environment ?? "sandbox" } } : {}),
+  };
 }
+
+/** What a customer is told when a capture is refused. Codes and provider reasons stay in the server log. */
+const CAPTURE_REFUSAL: Record<Exclude<Extract<CaptureOutcome, { ok: false }>["code"], "already_paid">, { status: number; code: string; text: string }> = {
+  not_found: { status: 404, code: "not_found", text: "We can't find a payment for this order." },
+  not_supported: { status: 404, code: "not_found", text: "This payment does not need confirming." },
+  not_capturable: { status: 409, code: "payment_not_capturable", text: "This checkout has closed, so nothing was charged. Please start a new checkout." },
+  hold_expired: { status: 409, code: "payment_not_capturable", text: "This checkout took too long and the licence is no longer reserved, so nothing was charged. Please start a new checkout." },
+  declined: { status: 402, code: "payment_declined", text: "PayPal declined that payment method. Nothing was charged. Please choose another way to pay in PayPal." },
+  provider_error: { status: 502, code: "payment_provider_error", text: "We couldn't confirm the payment with PayPal just now. If it went through, your order updates by itself within a few minutes; otherwise nothing was charged." },
+};
 
 // ---------- the handlers ----------
 
@@ -165,7 +182,7 @@ export function buildHandlers(deps: Partial<ApiDeps> = {}) {
       method: "GET",
       auth: "none",
       commerce: "open",
-      run: async ({ config }) => jsonOk({ open: config.enabled, countries: config.enabled ? sellingCountries(config.taxRulesJson) : [] }),
+      run: async ({ config }) => jsonOk({ open: config.enabled, countries: config.enabled ? sellingCountries(config.taxRulesJson) : [], ...(config.enabled ? paymentMethods(config, deps.env ?? process.env) : {}) }),
     }),
 
     /** GET /api/cart: the caller's open cart (404 if none). */
@@ -392,7 +409,8 @@ export function buildHandlers(deps: Partial<ApiDeps> = {}) {
         let checkoutClosed: "expired" | "not_open" | "failed" | null = null;
         if (!out.cancelled) {
           const open = await findOpenProviderPayment(db, session!.id, params.id);
-          const provider = open ? providerFor({ config }, deps.env ?? process.env) : null;
+          // The provider recorded ON the payment, whichever providers are offered today.
+          const provider = open ? providerForPayment(open.provider, config, deps.env ?? process.env) : null;
           if (open && provider?.expireCheckout && provider.key === open.provider) {
             try {
               checkoutClosed = await provider.expireCheckout(open.providerPaymentId);
@@ -400,6 +418,11 @@ export function buildHandlers(deps: Partial<ApiDeps> = {}) {
               checkoutClosed = "failed";
               log("warn", "payment.checkout_expire_failed", { paymentId: open.id, error: e instanceof PaymentProviderError ? e.reason : e instanceof Error ? e.name : "unknown" });
             }
+          } else if (open && provider?.capturePayment && provider.key === open.provider) {
+            // A provider where this server takes the money (PayPal) has no "expire" call, and needs none: capture is refused for a payment
+            // that is not open. Closing the attempt here makes the abandoned approval page worthless and returns the keys now. If the buyer
+            // had in fact just approved in another window and a capture slipped in first, the late-capture path refunds it.
+            checkoutClosed = (await failStartedPayment(db, open.id, "checkout_abandoned", now)) ? "expired" : "not_open";
           }
         }
         return jsonOk({ restored: out.restored, cancelled: out.cancelled, ...(checkoutClosed ? { checkoutClosed } : {}) });
@@ -454,20 +477,24 @@ export function buildHandlers(deps: Partial<ApiDeps> = {}) {
       rateLimit: { name: "payment", by: "session" },
       parse: (body) => {
         if (!isRecord(body)) return fail("body must be a JSON object");
-        const errors = unknownKeys(body, ["orderId"]);
+        const errors = unknownKeys(body, ["orderId", "provider"]);
         if (!isId(body.orderId)) errors.push("orderId must be a valid id");
-        return errors.length ? fail(...errors) : ok({ orderId: body.orderId as string });
+        if (body.provider !== undefined && (typeof body.provider !== "string" || !/^[a-z]{2,20}$/.test(body.provider))) errors.push("provider must be the key of an offered payment method");
+        return errors.length ? fail(...errors) : ok({ orderId: body.orderId as string, provider: (body.provider as string | undefined) ?? null });
       },
       run: async (ctx) => {
         const { request, session, input, db, config, now } = ctx;
         const key = idempotencyKey(request);
         if (!key.ok) return jsonError(400, "invalid_request", undefined, key.errors);
         if (!(await findCustomerAuthById(db, session!.id))?.emailVerifiedAt) return jsonError(403, "email_not_verified", EMAIL_NOT_VERIFIED_TEXT);
-        const provider = providerFor(ctx, deps.env ?? process.env);
-        if (provider === unconfiguredPaymentProvider) return jsonError(503, "payments_not_configured"); // before anything is written
+        // The customer's choice among the OFFERED providers (none given = the first one). A provider that is not offered is refused, never
+        // replaced by another. Before anything is written.
+        const provider = checkoutProvider(config, deps.env ?? process.env, input.provider);
+        if (provider === unconfiguredPaymentProvider) return input.provider && config.paymentProviders.length ? jsonError(422, "payment_method_unavailable", "That payment method is not available. Please choose another.") : jsonError(503, "payments_not_configured");
         const started = await startPayment(db, { customerId: session!.id, orderId: input.orderId, idempotencyKey: key.value, provider: provider.key, now, holdMs: config.paymentHoldMs + PAYMENT_HOLD_MARGIN_MS }); // the margin keeps the hold longer than the checkout page (config.ts)
         if (!started.ok) return jsonError(started.code === "order_not_found" ? 404 : 409, started.code, PAYMENT_REFUSAL_TEXT[started.code]);
         let redirectUrl: string | null = null;
+        let reference: string | null = started.payment.providerPaymentId;
         if (started.created) {
           let checkout: Awaited<ReturnType<PaymentProvider["createCheckout"]>>;
           try {
@@ -500,8 +527,41 @@ export function buildHandlers(deps: Partial<ApiDeps> = {}) {
             return jsonError(502, "payment_provider_error");
           }
           redirectUrl = checkout.redirectUrl;
+          reference = checkout.providerPaymentId;
         }
-        return jsonOk({ payment: { id: started.payment.id, orderId: started.payment.orderId, status: started.payment.status, amountCents: started.payment.amountCents, currency: started.payment.currency }, redirectUrl }, started.created ? 201 : 200);
+        // A repeated request for the same attempt must not switch provider under the customer (the attempt keeps the provider it started with).
+        if (!started.created && started.payment.provider !== provider.key) return jsonError(409, "payment_conflict", "A payment for this order was already started with another payment method. Return to the checkout and try again.");
+        // providerReference: the provider's own id for this checkout (PayPal's JavaScript SDK needs the PayPal order id). Not a secret.
+        return jsonOk({ payment: { id: started.payment.id, orderId: started.payment.orderId, provider: started.payment.provider, status: started.payment.status, amountCents: started.payment.amountCents, currency: started.payment.currency, providerReference: reference }, redirectUrl }, started.created ? 201 : 200);
+      },
+    }),
+
+    /**
+     * POST /api/payments/capture { orderId }: the customer approved the payment at the provider (PayPal: the JavaScript SDK's onApprove, or
+     * the return from PayPal's page) and asks this server to take the money. Which payment is captured is decided HERE, from the caller's
+     * own order (never from a provider id the browser sends), and the result is the provider's answer to this server, applied through the
+     * same event ledger as a webhook. Safe to call repeatedly: one capture at most is ever taken. 200 with the outcome; 402 when the buyer's
+     * funding source was declined (they can pick another in PayPal); 409 when the checkout has closed (nothing charged).
+     */
+    paymentCapture: r({
+      method: "POST",
+      auth: "customer",
+      rateLimit: { name: "payment", by: "session" },
+      parse: (body) => {
+        if (!isRecord(body)) return fail("body must be a JSON object");
+        const errors = unknownKeys(body, ["orderId"]);
+        if (!isId(body.orderId)) errors.push("orderId must be a valid id");
+        return errors.length ? fail(...errors) : ok({ orderId: body.orderId as string });
+      },
+      run: async ({ session, input, db, config, now }) => {
+        const payment = await findCustomerPaymentForCapture(db, session!.id, input.orderId);
+        if (!payment) return jsonError(404, "not_found");
+        const provider = providerForPayment(payment.provider, config, deps.env ?? process.env);
+        const out = await captureApprovedPayment(db, provider, payment, now, { siteUrl: config.siteUrl });
+        if (out.ok) return jsonOk({ captured: out.outcome.outcome === "applied" || out.outcome.outcome === "duplicate", outcome: out.outcome.outcome, ...("fulfilment" in out.outcome && out.outcome.fulfilment ? { fulfilment: out.outcome.fulfilment } : {}) });
+        if (out.code === "already_paid") return jsonOk({ captured: true, outcome: "already_paid" });
+        const refusal = CAPTURE_REFUSAL[out.code];
+        return jsonError(refusal.status, refusal.code, refusal.text);
       },
     }),
 
@@ -569,13 +629,13 @@ export function buildHandlers(deps: Partial<ApiDeps> = {}) {
       },
       run: async ({ input, db, config, now }) => {
         const env = deps.env ?? process.env;
-        if (env.NODE_ENV === "production" || config.paymentProvider !== "fake" || !config.paymentWebhookSecret) return jsonError(404, "not_found");
+        if (env.NODE_ENV === "production" || !config.paymentProviders.includes("fake") || !config.paymentWebhookSecret) return jsonError(404, "not_found");
         const payment = await getPaymentByProviderRef(db, "fake", input.providerPaymentId);
         if (!payment) return jsonError(404, "unknown_payment");
         const fake = createFakePaymentProvider({ webhookSecret: config.paymentWebhookSecret });
         const { rawBody, headers } = fake.signEvent({ type: input.outcome === "paid" ? "payment.paid" : "payment.failed", providerPaymentId: input.providerPaymentId, amountCents: payment.amountCents, currency: payment.currency as never, ...(input.outcome === "failed" ? { failureCode: "declined" } : {}) });
         const event = fake.verifyWebhook({ rawBody, headers });
-        const outcome = await processEventAndFulfil(db, "fake", event, now, { provider: fake, siteUrl: config.siteUrl });
+        const outcome = await settleProviderEvent(db, "fake", event, now, { provider: fake, siteUrl: config.siteUrl });
         return jsonOk({ outcome: outcome.outcome });
       },
     }),
@@ -603,15 +663,39 @@ export function buildHandlers(deps: Partial<ApiDeps> = {}) {
       permission: "licences:manage",
       parse: (body) => {
         if (!isRecord(body)) return fail("body must be a JSON object");
-        const errors = unknownKeys(body, ["orderId"]);
+        const errors = unknownKeys(body, ["orderId", "keys"]);
         if (!isId(body.orderId)) errors.push("orderId must be a valid id");
-        return errors.length ? fail(...errors) : ok({ orderId: body.orderId as string });
+        // keys (optional): { "<orderItemId>": ["<inventoryId>", ...] }, the specific keys staff chose for those lines.
+        let keys: Record<string, string[]> | undefined;
+        if (body.keys !== undefined) {
+          if (!isRecord(body.keys) || Object.keys(body.keys).length > 50) errors.push("keys must be an object of order item id to a list of key ids");
+          else {
+            keys = {};
+            for (const [item, list] of Object.entries(body.keys)) {
+              if (!isId(item) || !Array.isArray(list) || list.length < 1 || list.length > 100 || !list.every((k) => isId(k))) errors.push("keys must be an object of order item id to a list of key ids");
+              else keys[item] = list as string[];
+            }
+          }
+        }
+        return errors.length ? fail(...errors) : ok({ orderId: body.orderId as string, ...(keys && Object.keys(keys).length ? { keys } : {}) });
       },
       run: async ({ session, input, db, config, now }) => {
-        const out = await fulfilOrder(db, input.orderId, { id: `admin:${session!.id}` }, now, undefined, { siteUrl: config.siteUrl });
-        if (out.ok) return jsonOk({ order: orderView(out.order), already: out.already });
-        const status = { order_not_found: 404, order_not_ready: 409, insufficient_stock: 409, unfulfillable_item: 422 }[out.code];
-        return jsonError(status, out.code);
+        // This is the ONLY place a key is assigned to a customer: the manual approval. Only a signed-in administrator with licences:manage reaches
+        // it, and without an explicit key for every line nothing is completed (fulfilOrder refuses).
+        const out = await fulfilOrder(db, input.orderId, { id: `admin:${session!.id}` }, now, undefined, { siteUrl: config.siteUrl }, input.keys);
+        if (out.ok) {
+          // The approval is the control step of manual fulfilment, so it is audited: who (the audit actor), which order, WHICH inventory entries they
+          // selected and when. (Inventory ids are not secrets; key values never appear anywhere here.) Repeating an approval that already happened is
+          // not a new action.
+          if (!out.already) {
+            const admin = await db.adminUser.findUnique({ where: { id: session!.id }, select: { email: true } }).catch(() => null);
+            await appendAudit(db, { adminId: session!.id, adminEmail: admin?.email ?? "unknown", correlationId: null }, { action: "order.fulfil", entityType: "Order", entityId: input.orderId, metadata: { orderNumber: out.order.orderNumber, fulfilledAt: now.toISOString(), keyIds: Object.values(input.keys ?? {}).flat() } })
+              .catch((e: unknown) => log("error", "fulfilment.audit_failed", { error: e instanceof Error ? e.name : "unknown" }));
+          }
+          return jsonOk({ order: orderView(out.order), already: out.already });
+        }
+        const status = { order_not_found: 404, order_not_ready: 409, insufficient_stock: 409, unfulfillable_item: 422, invalid_choice: 422 }[out.code];
+        return jsonError(status, out.code, out.code === "invalid_choice" ? out.message : undefined);
       },
     }),
 
@@ -624,12 +708,23 @@ export function buildHandlers(deps: Partial<ApiDeps> = {}) {
       const config = loadConfig(d.env);
       try {
         const key = ctx ? (await ctx.params).provider : "";
-        const provider = resolvePaymentProvider(config.enabled && key === config.paymentProvider ? key : null, { env: d.env, webhookSecret: config.paymentWebhookSecret });
+        // Each provider has its own endpoint (/api/payments/webhook/stripe, /paypal); several can be live at once.
+        const provider = webhookProvider(key, config, d.env);
         // Capped while reading (declared length first, then counted bytes): an oversized body is refused without being buffered.
         const body = await readCappedText(request, WEBHOOK_MAX_BYTES);
         if (!body.ok) return jsonError(body.reason === "too_large" ? 413 : 400, body.reason === "too_large" ? "body_too_large" : "unreadable_body");
         const rawBody = body.text;
-        const event = provider.verifyWebhook({ rawBody, headers: Object.fromEntries(request.headers) });
+        let event: Awaited<ReturnType<PaymentProvider["verifyWebhook"]>>;
+        try {
+          event = await provider.verifyWebhook({ rawBody, headers: Object.fromEntries(request.headers) });
+        } catch (e) {
+          // The provider could not be asked to verify (PayPal verifies by an authenticated call): never acknowledge unverified; it retries.
+          if (e instanceof PaymentProviderError) {
+            log("warn", "payment.webhook.verify_unavailable", { provider: provider.key, reason: e.reason });
+            return jsonError(503, "verification_unavailable");
+          }
+          throw e;
+        }
         if (isActivityEvent(event)) {
           // A refund or dispute Tresbizz did not make. It is acknowledged (2xx) only once it is durably recorded or proven not to be ours; if the
           // provider cannot be read, or the write fails, the answer is a retryable 503 and the provider sends the notice again.
@@ -642,10 +737,19 @@ export function buildHandlers(deps: Partial<ApiDeps> = {}) {
             return jsonError(503, "activity_not_recorded");
           }
         }
-        const outcome = await processEventAndFulfil(await d.db(), provider.key, event, d.now(), { provider, siteUrl: config.siteUrl });
+        const outcome = await settleProviderEvent(await d.db(), provider.key, event, d.now(), { provider, siteUrl: config.siteUrl });
         if (outcome.outcome === "unknown_payment") return jsonError(404, "unknown_payment");
         if (outcome.outcome === "unknown_refund") return jsonError(404, "unknown_refund");
         if (outcome.outcome === "rejected") return jsonError(422, "event_rejected");
+        if (event.approved && (outcome.outcome === "applied" || outcome.outcome === "duplicate" || outcome.outcome === "ignored")) {
+          // The buyer approved at the provider but the page may never have come back (closed tab, lost connection). Capture here under exactly
+          // the rules the checkout page uses. A capture whose outcome is unknown answers 503 so the provider resends and it is tried again.
+          const payment = await getPaymentByProviderRef(await d.db(), provider.key, event.providerPaymentId);
+          if (!payment) return jsonError(404, "unknown_payment");
+          const captured = await captureApprovedPayment(await d.db(), provider, payment, d.now(), { siteUrl: config.siteUrl });
+          if (!captured.ok && captured.code === "provider_error") return jsonError(503, "capture_unavailable");
+          return jsonOk({ outcome: captured.ok ? captured.outcome.outcome : "not_captured", ...(captured.ok ? {} : { reason: captured.code }) });
+        }
         return jsonOk({ outcome: outcome.outcome, ...(outcome.fulfilment ? { fulfilment: outcome.fulfilment } : {}) });
       } catch (e) {
         if (e instanceof PaymentNotConfiguredError) return jsonError(503, "payments_not_configured");

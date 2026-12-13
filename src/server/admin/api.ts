@@ -33,11 +33,12 @@ import { fail, isRecord, ok, unknownKeys, type Result } from "../commerce/valida
 import * as com from "../repositories/adminCommerce";
 import { resolveByAdmin as resolveExceptionByAdmin } from "../repositories/opsExceptions";
 import { retryDeadEmail } from "../repositories/emailOutbox";
+import { sendWelcomeEmail } from "../repositories/orderEmails";
 import { cancelOrder } from "../repositories/orderCancellation";
 import { executeRefund, requestRefund, type RefundFailure, type RefundRow } from "../repositories/refunds";
 import { releaseProviderCase } from "../repositories/providerCases";
 import { decideLicenceReport, type DecideRefusal } from "../repositories/licenceReports";
-import { resolvePaymentProvider } from "../commerce/providers";
+import { providerForPayment } from "../commerce/providers";
 import { AdminRuleError } from "./rules";
 import * as sup from "../repositories/adminSupply";
 import type { AuditActor } from "../repositories/adminAudit";
@@ -173,7 +174,7 @@ export function buildAdminApi(deps: Partial<ApiDeps> = {}) {
       requirePermission(c.session, "support:manage");
       const report = await c.db.licenceReport.findUnique({ where: { ticketId: id! }, select: { id: true } });
       if (!report) throw new AdminRuleError("not_found", "This ticket has no licence report.");
-      const out = await decideLicenceReport(c.db, actor, { reportId: report.id, decision: c.input.decision, note: c.input.note, siteUrl: c.config.siteUrl, now: c.now });
+      const out = await decideLicenceReport(c.db, actor, { reportId: report.id, decision: c.input.decision, note: c.input.note, replacementInventoryId: c.input.replacementInventoryId, siteUrl: c.config.siteUrl, now: c.now });
       if (!out.ok) throw new AdminRuleError(out.code === "not_found" ? "not_found" : "conflict", LICENCE_REPORT_REFUSAL[out.code]);
       return { id: report.id, status: out.status, replacementAssignmentId: out.replacementAssignmentId };
     }),
@@ -207,7 +208,7 @@ export function buildAdminApi(deps: Partial<ApiDeps> = {}) {
             clientKey: `rr-${t.refundRequestDetail.id}`, actor, revealedPolicy: c.config.refundRevealedKeys, revealedAcknowledged: c.input.revealedAcknowledged, now: c.now,
           });
           if (!asked.ok) return refundRefusal(asked.code, asked.refundableCents);
-          const provider = resolvePaymentProvider(c.config.paymentProvider, { env: env(), webhookSecret: c.config.paymentWebhookSecret });
+          const provider = ((key: string) => providerForPayment(key, c.config, env()));
           // A repeated approval reuses the same refund (same ledger id, same provider idempotency key), so retrying can never pay twice.
           const sent = await executeRefund(c.db, asked.refund.id, provider, actor, c.now);
           if (!sent.ok) return jsonError(409, sent.code === "payment_on_hold" ? "payment_on_hold" : "conflict", executeRefusalText(sent.code));
@@ -360,6 +361,15 @@ export function buildAdminApi(deps: Partial<ApiDeps> = {}) {
       if (out === "not_dead") throw new AdminRuleError("conflict", "This email is not in the failed state: it was already sent, is waiting, or was sent again.");
       return { id, status: "pending" };
     }),
+    // Staff queue the welcome email of a PAID order (its own stage, separate from the payment receipt and the licence email). Needs confirm + reason;
+    // audited; idempotent (a second request queues nothing). It assigns nothing: choosing the key and approving is a different action.
+    welcomeEmailPost: mutate("POST", "orders:manage", parse.parseConfirmedReason, async (c, actor, id) => {
+      const out = await sendWelcomeEmail(c.db, actor, id!, c.input.reason, c.now, c.config.siteUrl);
+      if (out.ok) return { id, status: out.stage.status, already: out.already };
+      if (out.code === "order_not_found") throw new AdminRuleError("not_found", "Order was not found.");
+      if (out.code === "no_recipient") throw new AdminRuleError("conflict", "The order has no customer email address.");
+      throw new AdminRuleError("conflict", "Only a paid order can be welcomed.");
+    }),
     // Cancels an unpaid order (the same service and rules as the customer's own cancel). Needs a confirm and a reason; audited.
     orderCancelPost: mutate("POST", "orders:cancel", parse.parseConfirmedReason, async (c, actor, id) => {
       const out = await cancelOrder(c.db, { orderId: id!, actor: { kind: "admin", audit: actor }, reason: c.input.reason, now: c.now });
@@ -390,7 +400,7 @@ export function buildAdminApi(deps: Partial<ApiDeps> = {}) {
         if (!actor) return jsonError(403, "forbidden", "You do not have permission to perform this action.");
         const asked = await requestRefund(c.db, { paymentId, amountCents: c.input.amountCents, reason: c.input.reason, orderItemId: c.input.orderItemId, clientKey: key, actor, revealedPolicy: c.config.refundRevealedKeys, revealedAcknowledged: c.input.revealedAcknowledged, now: c.now });
         if (!asked.ok) return refundRefusal(asked.code, asked.refundableCents);
-        const provider = resolvePaymentProvider(c.config.paymentProvider, { env: env(), webhookSecret: c.config.paymentWebhookSecret });
+        const provider = ((key: string) => providerForPayment(key, c.config, env()));
         const sent = await executeRefund(c.db, asked.refund.id, provider, actor, c.now);
         // A hold that appeared between the request and the send: the refund stays "requested" (nothing reached the provider) and the caller is told.
         if (!sent.ok && sent.code === "payment_on_hold") return jsonError(409, "payment_on_hold", `${REFUND_REFUSAL.payment_on_hold.text} The refund was recorded as "requested" (${asked.refund.id}) and was not sent; once the hold is released, send it with Retry.`);
@@ -400,7 +410,7 @@ export function buildAdminApi(deps: Partial<ApiDeps> = {}) {
     }),
     /** POST /api/admin/refunds/<id>/retry (refunds:process): send a FAILED refund to the provider again (same provider idempotency key). */
     refundRetryPost: mutate("POST", "refunds:process", parse.parseConfirmedReason, async (c, actor, id) => {
-      const provider = resolvePaymentProvider(c.config.paymentProvider, { env: env(), webhookSecret: c.config.paymentWebhookSecret });
+      const provider = ((key: string) => providerForPayment(key, c.config, env()));
       const out = await executeRefund(c.db, id!, provider, actor, c.now);
       if (out.ok) return refundView(out.refund);
       if (out.code === "refund_not_found") throw new AdminRuleError("not_found", "Refund was not found.");
@@ -473,7 +483,8 @@ const LICENCE_REPORT_REFUSAL: Record<DecideRefusal, string> = {
   already_decided: "This report was already decided (or withdrawn by the customer). Reload the ticket.",
   key_not_live: "The reported key is no longer a live key on this order (it was already withdrawn or replaced). Only a decline can still be recorded.",
   order_not_active: "The order was refunded, cancelled or failed, so no key is held on it any more. Only a decline can still be recorded.",
-  no_replacement_stock: "There is no available key of this product to replace it with, so nothing was changed and the reported key stays as it was. Restock and decide again, or choose \"invalidate\" to withdraw the key without a replacement (then refund the customer from the refund request if they ask).",
+  replacement_not_chosen: "Choose the replacement key yourself: a replacement is never picked automatically (manual fulfilment). Nothing was changed.",
+  replacement_not_usable: "The key you chose cannot be used as a replacement (it is not in stock, belongs to another product, has expired, or is held for another order). Nothing was changed: choose another key. To withdraw the key without a replacement, choose \"invalidate\".",
   payment_on_hold: "This order's payment has an open refund or dispute case at the payment provider, so a replacement key is not issued until that case is released (Exceptions > Provider cases). Decline, or invalidate without replacement, is still possible.",
 };
 

@@ -93,10 +93,20 @@ export const removeFromCart = (productId: string) => call("DELETE", `/api/cart/i
 export const refreshCartPrices = () => call("POST", "/api/cart/refresh", {});
 export const clearServerCart = () => call("DELETE", "/api/cart");
 
+/** A way to pay the checkout offers (the server decides which; Stripe = "Card", PayPal = "PayPal"). */
+export interface PaymentMethod {
+  key: string;
+  label: string;
+}
+
 export interface CommerceStatus {
   open: boolean;
   /** Two-letter codes of the countries orders can be placed from (those the tax rules cover). Empty while closed. */
   countries: string[];
+  /** In the order the checkout shows them; the first is preselected. Empty while closed. */
+  paymentMethods: PaymentMethod[];
+  /** PayPal's PUBLIC client id for its JavaScript SDK, when PayPal is offered. */
+  paypal: { clientId: string; environment: string } | null;
 }
 
 /** Whether ordering is open and where. null = could not be determined (treated as closed by callers: nothing is offered that may not work). */
@@ -104,9 +114,11 @@ export async function fetchCommerceStatus(): Promise<CommerceStatus | null> {
   try {
     const res = await fetch("/api/commerce/status", { cache: "no-store" });
     if (!res.ok) return null;
-    const json = (await res.json()) as { open?: unknown; countries?: unknown };
+    const json = (await res.json()) as { open?: unknown; countries?: unknown; paymentMethods?: unknown; paypal?: { clientId?: unknown; environment?: unknown } };
     if (typeof json.open !== "boolean") return null;
-    return { open: json.open, countries: Array.isArray(json.countries) ? json.countries.filter((c): c is string => typeof c === "string" && /^[A-Z]{2}$/.test(c)) : [] };
+    const methods = Array.isArray(json.paymentMethods) ? json.paymentMethods.filter((m): m is PaymentMethod => !!m && typeof (m as PaymentMethod).key === "string" && /^[a-z]{2,20}$/.test((m as PaymentMethod).key) && typeof (m as PaymentMethod).label === "string") : [];
+    const paypal = json.paypal && typeof json.paypal.clientId === "string" && /^[A-Za-z0-9_-]{20,128}$/.test(json.paypal.clientId) ? { clientId: json.paypal.clientId, environment: json.paypal.environment === "live" ? "live" : "sandbox" } : null;
+    return { open: json.open, countries: Array.isArray(json.countries) ? json.countries.filter((c): c is string => typeof c === "string" && /^[A-Z]{2}$/.test(c)) : [], paymentMethods: methods, paypal };
   } catch {
     return null;
   }

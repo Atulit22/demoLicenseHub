@@ -10,7 +10,7 @@ import { buildAdminApi } from "../admin/api";
 import { setLogSink } from "../logger";
 import { inventoryViolations } from "../testing/invariants";
 import { startTestDatabase, type TestDatabase } from "../testing/testdb";
-import { ADDRESS, CONSENT, createCustomer, createVariant, ENABLED_ENV, SITE, testDeps } from "../testing/fixtures";
+import { ADDRESS, CONSENT, createCustomer, createVariant, ENABLED_ENV, SITE, staffFulfil, testDeps } from "../testing/fixtures";
 import { buildHandlers } from "./handlers";
 
 const WHSEC = "whsec_integration_test";
@@ -79,7 +79,7 @@ async function checkout() {
 }
 const session = (id: string, over: Record<string, unknown> = {}) => ({ id, object: "checkout.session", amount_total: 12_500, currency: "eur", status: "complete", payment_status: "paid", ...over });
 
-test("checkout goes to Stripe's hosted page; a signed completed event pays, fulfils and invoices the order exactly once", async () => {
+test("checkout goes to Stripe's hosted page; a signed completed event pays and invoices the order exactly once and delivers nothing; staff then deliver", async () => {
   const { order, pay } = await checkout();
   assert.match(pay.redirectUrl, /^https:\/\/checkout\.stripe\.com\//);
   const create = stripeCalls.find((c) => c.url.endsWith("/checkout/sessions"))!;
@@ -92,8 +92,10 @@ test("checkout goes to Stripe's hosted page; a signed completed event pays, fulf
   const res = await webhook(evt);
   assert.equal(res.status, 200, JSON.stringify(await json(res)));
   const row = await t.db.order.findUniqueOrThrow({ where: { id: order.id } });
-  assert.deepEqual([row.paymentStatus, row.fulfilmentStatus], ["paid", "fulfilled"]);
+  assert.deepEqual([row.paymentStatus, row.fulfilmentStatus], ["paid", "unfulfilled"]);
   assert.equal(await t.db.invoice.count(), 1);
+  assert.equal(await t.db.licenceInventory.count({ where: { status: "assigned" } }), 0, "payment assigns nothing");
+  assert.equal((await staffFulfil(t.db, order.id)).ok, true);
   assert.equal(await t.db.licenceInventory.count({ where: { status: "assigned" } }), 1);
 
   assert.equal((await json(await webhook(evt))).outcome, "duplicate", "Stripe redelivers: nothing happens twice");

@@ -4,6 +4,7 @@
 
 import { currentConsent } from "../../lib/legal";
 import type { PrismaClient } from "../db/prisma";
+import { fulfilOrder, type FulfilOutcome } from "../repositories/licences";
 import { TEST_FIXTURE_CATEGORY_SLUG, TEST_FIXTURE_PUBLISHER_SLUG, TEST_FIXTURE_SOURCE } from "../repositories/fixtureVisibility";
 import type { ApiDeps, Session } from "../commerce/http";
 
@@ -127,4 +128,33 @@ export function testDeps(db: PrismaClient, opts: { session?: Session | null; env
     db: async () => db,
     now: () => opts.now ?? NOW,
   };
+}
+
+// ---------- a staff member's approval, for tests ----------
+// Payment confirmation never selects or assigns a key (see settleProviderEvent). Tests that need a FULFILLED order model what staff do in
+// Admin > Orders: they explicitly choose the key(s) for every line and approve. `staffChoice` picks keys the way a person scanning stock would
+// (the keys already held for the line first, then the oldest available), and returns fewer than the quantity when stock is short.
+
+/** The keys a staff member would select for every line of an order: order item id -> inventory ids. */
+export async function staffChoice(db: PrismaClient, orderId: string, now: Date = NOW, exclude: readonly string[] = []): Promise<Record<string, string[]>> {
+  const items = await db.orderItem.findMany({ where: { orderId }, select: { id: true, variantId: true, quantity: true }, orderBy: { id: "asc" } });
+  const out: Record<string, string[]> = {};
+  const used = new Set<string>(exclude);
+  for (const i of items) {
+    const rows = await db.licenceInventory.findMany({
+      where: { variantId: i.variantId ?? "none", AND: [{ OR: [{ status: "available" }, { status: "reserved", reservedForOrderItemId: i.id }, { status: "reserved", reservedUntil: { lte: now } }] }, { OR: [{ expiresAt: null }, { expiresAt: { gt: now } }] }] },
+      select: { id: true, reservedForOrderItemId: true, createdAt: true },
+      orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+    });
+    rows.sort((a, b) => Number(b.reservedForOrderItemId === i.id) - Number(a.reservedForOrderItemId === i.id));
+    out[i.id] = rows.filter((r) => !used.has(r.id)).slice(0, i.quantity).map((r) => r.id);
+    for (const id of out[i.id]) used.add(id);
+  }
+  return out;
+}
+
+/** Approve an order the way staff do: with an explicit key choice for every line. Sends the licence-ready email like the real approval. */
+export async function staffFulfil(db: PrismaClient, orderId: string, o: { actor?: string; now?: Date; choice?: Record<string, readonly string[]> } = {}): Promise<FulfilOutcome> {
+  const now = o.now ?? NOW;
+  return fulfilOrder(db, orderId, { id: o.actor ?? "admin:test-admin" }, now, undefined, { siteUrl: SITE }, o.choice ?? (await staffChoice(db, orderId, now)));
 }

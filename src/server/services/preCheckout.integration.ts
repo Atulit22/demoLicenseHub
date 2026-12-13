@@ -7,13 +7,13 @@ import { after, before, beforeEach, test } from "node:test";
 import { buildAdminApi } from "../admin/api";
 import { createFakePaymentProvider } from "../commerce/providers/fake";
 import { dashboardCounts, inventoryAlerts, inventoryOverview } from "../repositories/adminCommerce";
-import { fulfilOrder, releaseExpiredReservations, releaseReservation } from "../repositories/licences";
+import { releaseExpiredReservations, releaseReservation } from "../repositories/licences";
 import { getVariantsByIds } from "../repositories/products";
 import { transitionStoredOrder } from "../repositories/orders";
 import { setLogSink } from "../logger";
 import { inventoryViolations } from "../testing/invariants";
 import { startTestDatabase, type TestDatabase } from "../testing/testdb";
-import { ADDRESS, CONSENT, createCustomer, createVariant, customerSession, ENABLED_ENV, NOW, SITE, testDeps } from "../testing/fixtures";
+import { ADDRESS, CONSENT, createCustomer, createVariant, customerSession, ENABLED_ENV, NOW, SITE, staffFulfil, testDeps, staffChoice } from "../testing/fixtures";
 import { xlsx } from "../testing/xlsxBuilder";
 import { buildHandlers } from "./handlers";
 
@@ -83,6 +83,8 @@ function hook(type: "payment.paid" | "payment.failed", p: { providerPaymentId: s
   return shopAt(now).webhook(new Request(`${SITE}/api/payments/webhook/fake`, { method: "POST", headers: signed.headers, body: signed.rawBody }), ctx({ provider: "fake" }));
 }
 const noViolations = async (label: string) => assert.deepEqual(await inventoryViolations(t), [], `invariants after: ${label}`);
+/** Staff review the paid order, explicitly select its key(s) and approve: payment alone never delivers. */
+const approve = async (orderId: string, now: Date = NOW) => assert.equal((await staffFulfil(t.db, orderId, { now })).ok, true);
 const orderIdOf = async (res: Response) => (await json(res)).order.id as string;
 
 // =============================== 1. expired reservations ===============================
@@ -121,19 +123,21 @@ test("A reserves, the hold lapses, B buys the same key, A pays late: B keeps the
   // A pays late (the payment was started inside the hold, but the confirmation arrives after the payment window)
   assert.equal((await hook("payment.paid", payA, at(45))).status, 200);
   const orderA = await t.db.order.findUniqueOrThrow({ where: { id: oa } });
-  assert.deepEqual([orderA.paymentStatus, orderA.fulfilmentStatus], ["paid", "failed"], "A's money is recorded, its fulfilment failed visibly");
+  assert.deepEqual([orderA.paymentStatus, orderA.fulfilmentStatus], ["paid", "unfulfilled"], "A's money is recorded; A waits for staff, who cannot select B's key");
+  assert.equal((await staffFulfil(t.db, oa, { now: at(45) })).ok, false);
   assert.equal(await t.db.licenceAssignment.count(), 0, "A did not steal B's key");
   assert.equal((await t.db.licenceInventory.findFirstOrThrow()).reservedForOrderItemId, itemB.id);
 
   // B pays and receives it
   assert.equal((await hook("payment.paid", await startPay(b, ob, "pay-key-exp-b", at(46)), at(46))).status, 200);
+  await approve(ob, at(46));
   const sold = await t.db.licenceAssignment.findFirstOrThrow({ include: { orderItem: true } });
   assert.equal(sold.orderItem.orderId, ob);
   await noViolations("B fulfilled");
 
   // an administrator restocks and retries A: A gets a different key
   await importKeys("EXP-SKU", keysOf("EXPR", 1));
-  const retry = await shopAt(at(60)).fulfilmentPost(req("POST", "/api/fulfilment", { as: "admin:test-admin", body: { orderId: oa } }));
+  const retry = await shopAt(at(60)).fulfilmentPost(req("POST", "/api/fulfilment", { as: "admin:test-admin", body: { orderId: oa, keys: await staffChoice(t.db, oa, at(60)) } }));
   assert.equal(retry.status, 200);
   const all = await t.db.licenceAssignment.findMany({ include: { orderItem: true } });
   assert.deepEqual(all.map((x) => x.orderItem.orderId).sort(), [oa, ob].sort());
@@ -186,6 +190,7 @@ test("admin inventory, dashboard and the orderability stock agree at every step 
   await check("1 reserved", NOW, { available: 4, reserved: 1, sold: 0, disabled: 0 });
 
   assert.equal((await hook("payment.paid", await startPay(a, oa, "pay-key-views-a"))).status, 200);
+  await approve(oa);
   await check("1 fulfilled", NOW, { available: 4, reserved: 0, sold: 1, disabled: 0 });
 
   const ob = await orderIdOf(await placeOrder(b, [[v.publicId, 1]], "order-key-views-b", NOW));
@@ -208,6 +213,7 @@ test("admin inventory, dashboard and the orderability stock agree at every step 
     const who = await buyer(`views-last${i}@example.test`);
     const o = await orderIdOf(await placeOrder(who, [[v.publicId, 1]], `order-key-views-l${i}`, at(20)));
     assert.equal((await hook("payment.paid", await startPay(who, o, `pay-key-views-l${i}`, at(20)), at(20))).status, 200);
+    await approve(o, at(20));
   }
   await check("last key sold", at(20), { available: 0, reserved: 0, sold: 4, disabled: 1 });
   assert.equal((await inventoryAlerts(t.db, 10, at(20)))[0]?.available, 0, "the alert list shows it as out of stock");
@@ -223,6 +229,7 @@ test("the database refuses: a sold key without an assignment, a sold key going b
   const who = await buyer("db@example.test");
   const o = await orderIdOf(await placeOrder(who, [[v.publicId, 1]], "order-key-db-1"));
   assert.equal((await hook("payment.paid", await startPay(who, o, "pay-key-db-1"))).status, 200);
+  await approve(o);
   const sold = await t.db.licenceInventory.findFirstOrThrow({ where: { status: "assigned" } });
   const spare = await t.db.licenceInventory.findFirstOrThrow({ where: { variantId: v.id, status: "available" } });
   const foreign = await t.db.licenceInventory.findFirstOrThrow({ where: { variantId: other.id } });
@@ -263,6 +270,7 @@ test("disabling is refused for every state except available, and nothing sold ca
   const reserved = keys.filter((k) => k.status === "reserved");
   // make one of each state
   assert.equal((await hook("payment.paid", await startPay(who, o, "pay-key-dis-1"))).status, 200);
+  await approve(o);
   const [assignedKey, deliveredKey] = await t.db.licenceInventory.findMany({ where: { status: "assigned" }, orderBy: { createdAt: "asc" } });
   const assignment = await t.db.licenceAssignment.findFirstOrThrow({ where: { inventoryId: deliveredKey.id } });
   assert.equal((await shopAt().licenceReveal(req("POST", `/api/orders/${o}/licences/${assignment.id}/reveal`, { as: who.as, body: {} }), ctx({ id: o, assignmentId: assignment.id }))).status, 200);
@@ -303,6 +311,8 @@ test("customer isolation: ids, methods, query strings and roles cannot reach ano
   const ob = await orderIdOf(await placeOrder(b, [[v.publicId, 1]], "order-key-iso-b"));
   assert.equal((await hook("payment.paid", await startPay(a, oa, "pay-key-iso-a"))).status, 200);
   assert.equal((await hook("payment.paid", await startPay(b, ob, "pay-key-iso-b"))).status, 200);
+  await approve(oa);
+  await approve(ob);
   const asgA = await t.db.licenceAssignment.findFirstOrThrow({ where: { orderItem: { orderId: oa } } });
   const asgB = await t.db.licenceAssignment.findFirstOrThrow({ where: { orderItem: { orderId: ob } } });
   const h = shopAt();
@@ -368,9 +378,11 @@ test("only a verified provider event can pay and fulfil an order; no customer re
 
   // the real (fake-provider) signed event does
   assert.equal((await hook("payment.paid", payment)).status, 200);
-  assert.equal((await t.db.order.findUniqueOrThrow({ where: { id: o } })).fulfilmentStatus, "fulfilled");
-  // a customer cannot make a refunded order give the key back or re-fulfil: fulfilment is admin-only and idempotent
-  assert.equal((await h.fulfilmentPost(req("POST", "/api/fulfilment", { as: "admin:test-admin", body: { orderId: o } }))).status, 200);
+  assert.equal((await t.db.order.findUniqueOrThrow({ where: { id: o } })).fulfilmentStatus, "unfulfilled", "the signed event pays; it does not deliver");
+  assert.equal(await t.db.licenceAssignment.count(), 0);
+  // only an administrator's explicit key selection delivers, and repeating it is idempotent
+  assert.equal((await h.fulfilmentPost(req("POST", "/api/fulfilment", { as: "admin:test-admin", body: { orderId: o } }))).status, 422, "no selection, no delivery");
+  assert.equal((await h.fulfilmentPost(req("POST", "/api/fulfilment", { as: "admin:test-admin", body: { orderId: o, keys: await staffChoice(t.db, o) } }))).status, 200);
   assert.equal(await t.db.licenceAssignment.count(), 1);
 });
 
@@ -424,7 +436,7 @@ test("a database failure at the very end of fulfilment rolls back every assignme
   const eventsBefore = await t.db.fulfilmentEvent.count();
   await t.sql(`CREATE OR REPLACE FUNCTION test_fail() RETURNS trigger AS $$ BEGIN RAISE EXCEPTION 'simulated failure'; END; $$ LANGUAGE plpgsql`);
   await t.sql(`CREATE TRIGGER test_fail_fulfilled BEFORE INSERT ON "FulfilmentEvent" FOR EACH ROW WHEN (NEW.type = 'order_fulfilled') EXECUTE FUNCTION test_fail()`);
-  await assert.rejects(fulfilOrder(t.db, o, { id: "admin:test-admin" }, NOW));
+  await assert.rejects(staffFulfil(t.db, o));
   const order = await t.db.order.findUniqueOrThrow({ where: { id: o } });
   assert.deepEqual([order.status, order.fulfilmentStatus], ["paid", "unfulfilled"]);
   assert.equal(await t.db.licenceAssignment.count(), 0);
@@ -432,7 +444,7 @@ test("a database failure at the very end of fulfilment rolls back every assignme
   assert.equal(await t.db.fulfilmentEvent.count(), eventsBefore, "assigned events rolled back with the rest");
   assert.equal(await t.db.orderStatusEvent.count({ where: { orderId: o, toStatus: "fulfilled" } }), 0);
   await t.sql(`DROP TRIGGER test_fail_fulfilled ON "FulfilmentEvent"`);
-  assert.equal((await fulfilOrder(t.db, o, { id: "admin:test-admin" }, NOW)).ok, true);
+  assert.equal((await staffFulfil(t.db, o)).ok, true);
   assert.equal(await t.db.licenceAssignment.count(), 3);
   await noViolations("fulfil failure + retry");
 });
@@ -454,7 +466,9 @@ test("webhook replay, customer refresh and admin retry never consume a second ke
   const payAgain = await shopAt().paymentsPost(req("POST", "/api/payments", { as: who.as, body: { orderId: o }, headers: { "idempotency-key": "pay-key-idem2-1" } }));
   assert.ok(payAgain.status < 500);
   assert.equal(await t.db.payment.count(), 1);
-  for (let i = 0; i < 3; i++) assert.equal((await shopAt().fulfilmentPost(req("POST", "/api/fulfilment", { as: "admin:test-admin", body: { orderId: o } }))).status, 200);
+  assert.equal(await t.db.licenceAssignment.count(), 0, "three webhook deliveries assign nothing");
+  const keys = await staffChoice(t.db, o);
+  for (let i = 0; i < 3; i++) assert.equal((await shopAt().fulfilmentPost(req("POST", "/api/fulfilment", { as: "admin:test-admin", body: { orderId: o, keys } }))).status, 200);
   assert.equal(await t.db.licenceAssignment.count(), 2);
   assert.equal(await t.db.licenceInventory.count({ where: { status: "available" } }), 2);
   assert.equal(await t.db.fulfilmentEvent.count({ where: { orderId: o, type: "order_fulfilled" } }), 1);
@@ -516,6 +530,7 @@ test("with ordering closed, a customer can still list their orders, open them, l
   const who = await buyer("closed@example.test");
   const o = await orderIdOf(await placeOrder(who, [[v.publicId, 1]], "order-key-closed-1"));
   assert.equal((await hook("payment.paid", await startPay(who, o, "pay-key-closed-1"))).status, 200);
+  await approve(o);
 
   // the shop closes (here: tax rules missing, which makes commerce fail closed)
   const closed = buildHandlers(testDeps(t.db, { now: NOW, env: { NEXT_PUBLIC_SITE_URL: SITE, ENCRYPTION_KEY: ENABLED_ENV.ENCRYPTION_KEY, COMMERCE_ENABLED: "true" } }));

@@ -336,8 +336,14 @@ test("the disable request needs confirm:true and a reason, and refuses anything 
 });
 
 test("a licence report decision needs a confirmation, one of three decisions and a note for the customer, and nothing else", () => {
-  assert.deepEqual(parse.parseLicenceReportDecision({ confirm: true, decision: "replace", note: "  Replaced with a new key. " }), { ok: true, value: { decision: "replace", note: "Replaced with a new key." } });
-  for (const d of ["replace", "invalidate", "decline"]) assert.equal(parse.parseLicenceReportDecision({ confirm: true, decision: d, note: "A note for you" }).ok, true, d);
+  assert.deepEqual(parse.parseLicenceReportDecision({ confirm: true, decision: "replace", note: "  Replaced with a new key. ", replacementInventoryId: "inv_1" }), { ok: true, value: { decision: "replace", note: "Replaced with a new key.", replacementInventoryId: "inv_1" } });
+  // manual fulfilment: a replacement is named by the staff member, never picked by the system; the other decisions carry no key
+  assert.equal(parse.parseLicenceReportDecision({ confirm: true, decision: "replace", note: "A note for you" }).ok, false, "replace without a chosen key");
+  assert.equal(parse.parseLicenceReportDecision({ confirm: true, decision: "replace", note: "A note for you", replacementInventoryId: "has space" }).ok, false);
+  for (const d of ["invalidate", "decline"]) {
+    assert.equal(parse.parseLicenceReportDecision({ confirm: true, decision: d, note: "A note for you" }).ok, true, d);
+    assert.equal(parse.parseLicenceReportDecision({ confirm: true, decision: d, note: "A note for you", replacementInventoryId: "inv_1" }).ok, false, `${d} must not carry a key`);
+  }
   for (const bad of [null, {}, { decision: "replace", note: "A note for you" }, { confirm: "true", decision: "replace", note: "A note for you" }, { confirm: true, decision: "refund", note: "A note for you" }, { confirm: true, decision: "replace" }, { confirm: true, decision: "replace", note: "no" }, { confirm: true, decision: "replace", note: "a".repeat(1001) }, { confirm: true, decision: "replace", note: "A note for you", key: "x" }]) {
     assert.equal(parse.parseLicenceReportDecision(bad).ok, false, JSON.stringify(bad));
   }

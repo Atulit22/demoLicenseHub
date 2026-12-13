@@ -79,7 +79,7 @@ async function Content({ params }: { params: IdParams }) {
           </div>
         )}
 
-        <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_22rem]">
+        <div className="grid grid-cols-1 gap-4 xl:grid-cols-[minmax(0,1fr)_22rem]">
           <div className="space-y-4">
             <Panel title="Identity and classification" id="identity">
               <KV

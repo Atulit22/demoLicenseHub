@@ -31,6 +31,16 @@ export interface ProviderPaymentState {
   status: Extract<PaymentStatus, "pending" | "authorized" | "paid" | "failed">;
   amountCents: number;
   currency: Currency;
+  /**
+   * The provider's id of the money movement itself (Stripe: the payment intent, pi_...; PayPal: the capture id), when known. Kept on the
+   * payment for reconciliation against the provider's reports. Never used to decide anything.
+   */
+  transactionId?: string | null;
+  /**
+   * True when NO money has moved and none can move without Tresbizz's own server calling the provider (PayPal: an order that was created or
+   * approved but never captured). Such a payment can be closed safely once its hold is gone, because capture is refused without a live hold.
+   */
+  uncaptured?: boolean;
 }
 
 export type ProviderEventType = "payment.pending" | "payment.authorized" | "payment.paid" | "payment.failed" | "payment.refunded" | "refund.succeeded" | "refund.failed";
@@ -54,6 +64,13 @@ export interface ProviderEvent {
    * before any reference is attached; see repositories/payments.ts bindProviderReference.
    */
   paymentRef?: { paymentId: string; orderId: string };
+  /** The provider's id of the money movement (see ProviderPaymentState.transactionId). Stored on the payment when it is paid. */
+  transactionId?: string;
+  /**
+   * The buyer APPROVED the payment at the provider and the merchant's server must now capture it (PayPal CHECKOUT.ORDER.APPROVED). The
+   * event itself moves nothing (it is a payment.pending); the webhook handler then runs the same server-side capture as the checkout page.
+   */
+  approved?: boolean;
 }
 
 /**
@@ -102,8 +119,28 @@ export interface PaymentProvider {
   createCheckout(input: CreateCheckoutInput): Promise<{ providerPaymentId: string; redirectUrl: string | null }>;
   retrievePayment(providerPaymentId: string): Promise<ProviderPaymentState>;
   refundPayment(input: { providerPaymentId: string; amountCents: number; idempotencyKey: string }): Promise<{ providerRefundId: string; /** "processing" (the default) = accepted, not yet paid out: only a refund.succeeded event completes it. */ status?: "processing" | "succeeded" }>;
-  /** Must verify the signature over the RAW body and throw WebhookVerificationError when it does not match. */
-  verifyWebhook(input: { rawBody: string; headers: Readonly<Record<string, string | undefined>> }): ProviderEvent | ProviderActivityEvent;
+  /**
+   * Must verify the signature over the RAW body and throw WebhookVerificationError when it does not match. May be asynchronous (PayPal
+   * verifies with an authenticated call to PayPal); callers always await it. A provider that cannot be reached to verify must throw
+   * PaymentProviderError (the event is then answered with a retryable 503, never acknowledged unverified).
+   */
+  verifyWebhook(input: { rawBody: string; headers: Readonly<Record<string, string | undefined>> }): ProviderEvent | ProviderActivityEvent | Promise<ProviderEvent | ProviderActivityEvent>;
+  /**
+   * For providers where the buyer only APPROVES at the provider and the merchant's server must then take the money (PayPal Orders v2,
+   * intent CAPTURE). Captures the approved checkout and returns the provider's answer as an event in Tresbizz's vocabulary (payment.paid /
+   * payment.pending / payment.failed), with a deterministic id so a repeated capture is a duplicate in the event ledger. The answer comes
+   * from an authenticated server-to-provider call, never from the browser. Must be idempotent per idempotencyKey (a second call may not
+   * capture twice) and must report an already-captured checkout as its existing capture. Callers must only call it while the payment is
+   * still open and its keys are still held (repositories/payments.ts checkCapturable).
+   */
+  capturePayment?(input: { providerPaymentId: string; idempotencyKey: string }): Promise<ProviderEvent>;
+  /**
+   * For reconciliation (jobs/reconcilePayments.ts): the provider's current view of a payment, including how much of it the provider has
+   * refunded in total (by anyone). Read-only. Optional: a provider without it is reconciled on status and amount only.
+   */
+  paymentSummary?(providerPaymentId: string): Promise<ProviderPaymentState & { refundedCents: number }>;
+  /** How this provider is shown to customers and operators ("Card (Stripe)", "PayPal"). */
+  readonly label?: string;
   /**
    * Reads a refund or dispute back from the provider (its own API, with Tresbizz's credentials) and the checkout(s) behind it. Throws
    * PaymentProviderError when the provider cannot be reached or answers with anything but "no such object": the caller must then NOT

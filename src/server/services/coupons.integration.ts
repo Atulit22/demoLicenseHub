@@ -7,7 +7,7 @@ import { buildAdminApi } from "../admin/api";
 import { setLogSink } from "../logger";
 import { inventoryViolations } from "../testing/invariants";
 import { startTestDatabase, type TestDatabase } from "../testing/testdb";
-import { ADDRESS, CONSENT, createCustomer, createVariant, ENABLED_ENV, SITE, testDeps } from "../testing/fixtures";
+import { ADDRESS, CONSENT, createCustomer, createVariant, ENABLED_ENV, staffFulfil, SITE, testDeps } from "../testing/fixtures";
 import { buildHandlers } from "./handlers";
 
 let t: TestDatabase;
@@ -103,7 +103,9 @@ test("the quote and the order agree on a discounted total, the redemption is rec
   const providerPaymentId = new URL((await json(pay)).redirectUrl).searchParams.get("payment")!;
   assert.equal((await shop().devFakePayment(req("POST", "/api/dev/fake-payment", { body: { providerPaymentId, outcome: "paid" } }))).status, 200);
   const row = await t.db.order.findUniqueOrThrow({ where: { id: o.id } });
-  assert.deepEqual([row.paymentStatus, row.fulfilmentStatus], ["paid", "fulfilled"]);
+  assert.deepEqual([row.paymentStatus, row.fulfilmentStatus], ["paid", "unfulfilled"], "paid, waiting for staff: payment never delivers");
+  assert.equal((await staffFulfil(t.db, o.id)).ok, true);
+  assert.equal((await t.db.order.findUniqueOrThrow({ where: { id: o.id } })).fulfilmentStatus, "fulfilled");
   assert.deepEqual(await inventoryViolations(t), []);
 });
 

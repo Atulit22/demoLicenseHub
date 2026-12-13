@@ -112,10 +112,12 @@ test("commerce is off by default and enabled only when the switch AND every requ
   assert.equal(loadConfig({ COMMERCE_ENABLED: "TRUE" }).enabled, false); // exactly "true"
   assert.deepEqual(loadConfig({ COMMERCE_ENABLED: "false" }).problems, []);
   const full = {
-    COMMERCE_ENABLED: "true", DATABASE_URL: "postgresql://u:p@h/db", NEXT_PUBLIC_SITE_URL: SITE, PAYMENT_PROVIDER: "x", PAYMENT_SECRET_KEY: "s", PAYMENT_WEBHOOK_SECRET: "w",
+    COMMERCE_ENABLED: "true", DATABASE_URL: "postgresql://u:p@h/db", NEXT_PUBLIC_SITE_URL: SITE, PAYMENT_PROVIDER: "stripe", PAYMENT_SECRET_KEY: "s", PAYMENT_WEBHOOK_SECRET: "w",
     ENCRYPTION_KEY: TEST_KEY.toString("base64"), TAX_RULES_JSON: "[]",
   };
   assert.equal(loadConfig(full).enabled, true);
+  // A provider name this code cannot run (a typo) keeps ordering closed instead of opening a checkout whose every payment fails.
+  assert.equal(loadConfig({ ...full, PAYMENT_PROVIDER: "strpe" }).enabled, false);
   for (const missing of Object.keys(full).filter((k) => k !== "COMMERCE_ENABLED")) {
     const env: Record<string, string> = { ...full };
     delete env[missing];

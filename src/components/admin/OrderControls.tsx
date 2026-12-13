@@ -27,21 +27,54 @@ export function OrderCancelControl({ id, orderNumber }: { id: string; orderNumbe
   );
 }
 
+export interface KeyOption { id: string; state: "held" | "available"; supplier: string | null; addedAt: string; expiresAt: string | null }
+export interface ApprovalLine { id: string; label: string; quantity: number; keys: KeyOption[] }
+
 /**
- * Retries fulfilment of a PAID order whose licence could not be assigned (usually: stock ran out). Safe to press repeatedly: fulfilment is
- * idempotent, never assigns a key twice, and on success emails the customer that their licence is ready. Restock first (Licences > Import).
+ * Approves a PAID order after staff have reviewed it, and only then assigns licence keys and tells the customer. Payment confirmation never
+ * does this, and neither does this control without a selection: staff MUST tick exactly the quantity of keys for every line (the button stays
+ * disabled until they have). The server re-checks everything (right product, in stock, not expired, exact count, locked in the transaction)
+ * and completes nothing if any key is unsuitable. Keys are shown as inventory entries (id, supplier, date added), never as key values.
+ * "Held" marks a key reserved for this line at checkout; it is a stock hold, not a choice, and is delivered only if it is ticked.
  */
-export function RetryFulfilmentControl({ orderId, orderNumber }: { orderId: string; orderNumber: string }) {
+export function ApproveFulfilmentControl({ orderId, orderNumber, lines }: { orderId: string; orderNumber: string; lines: ApprovalLine[] }) {
+  const [picked, setPicked] = useState<Record<string, string[]>>({});
+  const count = (l: ApprovalLine) => (picked[l.id] ?? []).length;
+  const complete = lines.length > 0 && lines.every((l) => count(l) === l.quantity);
+  const toggle = (l: ApprovalLine, keyId: string) =>
+    setPicked((p) => {
+      const cur = p[l.id] ?? [];
+      return { ...p, [l.id]: cur.includes(keyId) ? cur.filter((k) => k !== keyId) : [...cur, keyId] };
+    });
   return (
     <ConfirmAction
-      label="Retry fulfilment"
-      title={`Retry fulfilment of order ${orderNumber}?`}
-      confirmLabel="Retry fulfilment"
+      label="Select keys and approve"
+      title={`Select the licence key and approve order ${orderNumber}`}
+      confirmLabel="Approve and deliver"
       tone="primary"
-      request={() => adminCall("/api/fulfilment", { method: "POST", body: { orderId } })}
-      saved="Fulfilment retried. If stock was available the licence is assigned and the customer has been emailed."
+      disabled={!complete}
+      request={() => adminCall("/api/fulfilment", { method: "POST", body: { orderId, keys: Object.fromEntries(lines.map((l) => [l.id, picked[l.id] ?? []])) } })}
+      saved="Order approved. The selected keys are assigned to the customer, who has been emailed that their licence is ready."
     >
-      <p>The customer has paid but their licence was not assigned. Make sure there is stock for this product first, then retry. If there is still not enough stock nothing changes and you can try again.</p>
+      <p>You have reviewed this order. Choose the licence key for every line. Approving assigns exactly the keys you tick, marks the order fulfilled and emails the customer. The key values are never emailed.</p>
+      {lines.map((l) => (
+        <fieldset key={l.id} className="mt-3 rounded-store-sm border border-line p-2">
+          <legend className="px-1 text-[11px] font-medium text-fg-muted">{l.label}: select {l.quantity} ({count(l)} selected)</legend>
+          {l.keys.length === 0 && <p className="text-xs text-danger">No key is available for this product. Import stock first (Licences &gt; Import).</p>}
+          <ul className="max-h-48 space-y-1 overflow-auto">
+            {l.keys.map((k) => (
+              <li key={k.id}>
+                <label className="flex items-center gap-2 text-[12px]">
+                  <input type="checkbox" checked={(picked[l.id] ?? []).includes(k.id)} onChange={() => toggle(l, k.id)} />
+                  <span className="font-mono">…{k.id.slice(-8)}</span>
+                  <span className="text-fg-muted">{k.supplier ?? "no supplier"} · added {k.addedAt.slice(0, 10)}{k.expiresAt ? ` · expires ${k.expiresAt.slice(0, 10)}` : ""}</span>
+                  {k.state === "held" && <span className="rounded bg-surface-muted px-1 text-[10px]">held for this order</span>}
+                </label>
+              </li>
+            ))}
+          </ul>
+        </fieldset>
+      ))}
     </ConfirmAction>
   );
 }

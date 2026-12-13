@@ -19,7 +19,7 @@ import { decryptSecret } from "../commerce/security";
 import { seedReferenceCatalogue } from "../repositories/catalogueSeed";
 import { setLogSink } from "../logger";
 import { startTestDatabase, type TestDatabase } from "../testing/testdb";
-import { ADDRESS, CONSENT, createCustomer, ENABLED_ENV, NOW, SITE, TEST_KEY, testDeps } from "../testing/fixtures";
+import { ADDRESS, CONSENT, createCustomer, ENABLED_ENV, NOW, SITE, TEST_KEY, staffFulfil, testDeps } from "../testing/fixtures";
 import { buildAuthHandlers } from "./authHandlers";
 import { buildHandlers } from "./handlers";
 
@@ -112,7 +112,7 @@ function webhook(type: "payment.paid" | "payment.failed", payment: { providerPay
 
 // =============================== the slice ===============================
 
-test("promote -> own stock -> keys -> order -> pay -> signed webhook -> auto-fulfil -> list -> reveal -> delivered -> audit", async () => {
+test("promote -> own stock -> keys -> order -> pay -> signed webhook -> staff select the key and approve -> list -> reveal -> delivered -> audit", async () => {
   const before = await t.db.productVariant.findUniqueOrThrow({ where: { slug: SLUG } });
   assert.equal(before.origin, "reference");
   const { id, publicId } = await makeSellable();
@@ -145,14 +145,20 @@ test("promote -> own stock -> keys -> order -> pay -> signed webhook -> auto-ful
   assert.ok(((await json(res)).redirectUrl as string).startsWith("https://shop.example.test/dev/fake-checkout?payment=fake_pay_"));
   assert.equal(payment.status, "pending");
 
-  // The signed webhook: verified, applied, and fulfilment follows automatically (nobody calls /api/fulfilment).
+  // The signed webhook: verified and applied. Payment NEVER selects or delivers a key: the order waits for a person.
   const hook = await webhook("payment.paid", payment);
   assert.equal(hook.status, 200);
   const hookBody = await json(hook);
-  assert.deepEqual([hookBody.outcome, hookBody.fulfilment], ["applied", "fulfilled"]);
+  assert.deepEqual([hookBody.outcome, hookBody.fulfilment], ["applied", "awaiting_review"]);
+  const paid = await t.db.order.findUniqueOrThrow({ where: { id: orderId } });
+  assert.deepEqual([paid.status, paid.paymentStatus, paid.fulfilmentStatus], ["paid", "paid", "unfulfilled"]);
+  assert.equal((await t.db.payment.findUniqueOrThrow({ where: { id: payment.id } })).status, "paid");
+  assert.equal(await t.db.licenceAssignment.count(), 0);
+  assert.equal((await t.db.licenceInventory.findUniqueOrThrow({ where: { id: reserved[0].id } })).status, "reserved", "still only held");
+  // Staff review the order, explicitly select the key and approve.
+  assert.equal((await staffFulfil(t.db, orderId)).ok, true);
   const done = await t.db.order.findUniqueOrThrow({ where: { id: orderId } });
   assert.deepEqual([done.status, done.paymentStatus, done.fulfilmentStatus], ["fulfilled", "paid", "fulfilled"]);
-  assert.equal((await t.db.payment.findUniqueOrThrow({ where: { id: payment.id } })).status, "paid");
   assert.equal(await t.db.licenceAssignment.count(), 1);
   assert.equal((await t.db.licenceInventory.findUniqueOrThrow({ where: { id: reserved[0].id } })).status, "assigned");
 
@@ -196,11 +202,15 @@ test("a duplicate webhook is processed once: one payment event, one fulfilment, 
   const send = () => shop().webhook(new Request(`${SITE}/api/payments/webhook/fake`, { method: "POST", headers: signed.headers, body: signed.rawBody }), ctx({ provider: "fake" }));
   const first = await json(await send());
   const second = await json(await send());
-  assert.deepEqual([first.outcome, first.fulfilment], ["applied", "fulfilled"]);
-  assert.deepEqual([second.outcome, second.fulfilment], ["duplicate", "already"]);
+  assert.deepEqual([first.outcome, first.fulfilment], ["applied", "awaiting_review"]);
+  assert.deepEqual([second.outcome, second.fulfilment], ["duplicate", "awaiting_review"]);
   assert.equal(await t.db.paymentWebhookEvent.count(), 1);
-  assert.equal(await t.db.licenceAssignment.count(), 1);
+  assert.equal(await t.db.licenceAssignment.count(), 0, "neither delivery assigns anything");
   assert.equal(await t.db.orderStatusEvent.count({ where: { orderId, toStatus: "paid" } }), 1);
+  assert.equal(await t.db.orderStatusEvent.count({ where: { orderId, toStatus: "fulfilled" } }), 0);
+  assert.equal((await staffFulfil(t.db, orderId)).ok, true);
+  assert.equal((await staffFulfil(t.db, orderId)).ok, true, "approving twice is idempotent");
+  assert.equal(await t.db.licenceAssignment.count(), 1);
   assert.equal(await t.db.orderStatusEvent.count({ where: { orderId, toStatus: "fulfilled" } }), 1);
 });
 
@@ -222,7 +232,7 @@ test("webhook security: unsigned, tampered, wrong-secret and wrong-amount delive
   assert.equal(await t.db.licenceAssignment.count(), 0);
   // The genuine event still works afterwards.
   assert.equal(await post(good), 200);
-  assert.equal((await t.db.order.findUniqueOrThrow({ where: { id: orderId } })).status, "fulfilled");
+  assert.equal((await t.db.order.findUniqueOrThrow({ where: { id: orderId } })).status, "paid");
 });
 
 test("two buyers racing for the last key: exactly one gets it, nobody is double-sold", async () => {
@@ -247,6 +257,8 @@ test("two buyers racing for the last key: exactly one gets it, nobody is double-
   const winner = [a, b].find((w) => w.id === winnerOrder.customerId)!;
   const { payment } = await startPayment(winner, winnerOrder.id, "pay-key-00004");
   assert.equal((await webhook("payment.paid", payment)).status, 200);
+  assert.equal(await t.db.licenceAssignment.count(), 0);
+  assert.equal((await staffFulfil(t.db, winnerOrder.id)).ok, true);
   assert.equal(await t.db.licenceAssignment.count(), 1);
   // The loser's cart is intact, so they can retry later.
   assert.equal(await t.db.cart.count({ where: { status: "open" } }), 1);
@@ -275,6 +287,8 @@ test("a failed payment fails the order, releases the reserved key, and the custo
   assert.notEqual(retryId, first.order.id);
   const second = await startPayment(buyer, retryId, "pay-key-00006");
   assert.equal((await webhook("payment.paid", second.payment)).status, 200);
+  assert.equal((await t.db.order.findUniqueOrThrow({ where: { id: retryId } })).status, "paid");
+  assert.equal((await staffFulfil(t.db, retryId)).ok, true);
   assert.equal((await t.db.order.findUniqueOrThrow({ where: { id: retryId } })).status, "fulfilled");
 });
 
@@ -297,6 +311,7 @@ test("unauthorised access: another customer, or nobody, learns nothing about a l
   const orderId = (await json(await placeOrder(owner, publicId, "order-key-0010"))).order.id as string;
   const { payment } = await startPayment(owner, orderId, "pay-key-00010");
   await webhook("payment.paid", payment);
+  await staffFulfil(t.db, orderId);
   const assignment = await t.db.licenceAssignment.findFirstOrThrow();
   const h = shop();
 
@@ -332,6 +347,7 @@ test("revealing is rate-limited per customer and every attempt is recorded; keys
   const orderId = (await json(await placeOrder(owner, publicId, "order-key-0011"))).order.id as string;
   const { payment } = await startPayment(owner, orderId, "pay-key-00011");
   await webhook("payment.paid", payment);
+  await staffFulfil(t.db, orderId);
   const assignment = await t.db.licenceAssignment.findFirstOrThrow();
   const limited = { ...ENABLED_ENV, RATE_LIMITS: JSON.stringify({ reveal: { limit: 3, windowSec: 600 } }) };
   const h = shop(limited);
@@ -397,7 +413,7 @@ test("registration and password reset are rate-limited too", async () => {
   assert.equal((await forgot()).status, 429);
 });
 
-test("a payment that succeeds when stock has gone leaves the order paid with fulfilment FAILED, retryable by an administrator", async () => {
+test("a payment that succeeds when the key has gone leaves the order paid and waiting; staff cannot approve with no key to select, and can once stock is added", async () => {
   const { publicId, id } = await makeSellable([KEYS[0]]);
   const buyer = await customer("short@example.test");
   const orderId = (await json(await placeOrder(buyer, publicId, "order-key-0013"))).order.id as string;
@@ -405,16 +421,21 @@ test("a payment that succeeds when stock has gone leaves the order paid with ful
   // Simulate the key being lost after the order was placed (e.g. found invalid by the supplier).
   await t.db.licenceInventory.updateMany({ data: { status: "invalid", reservedForOrderItemId: null, reservedUntil: null } });
   const hook = await json(await webhook("payment.paid", payment));
-  assert.deepEqual([hook.outcome, hook.fulfilment], ["applied", "failed"]);
+  assert.deepEqual([hook.outcome, hook.fulfilment], ["applied", "awaiting_review"]);
   const o = await t.db.order.findUniqueOrThrow({ where: { id: orderId } });
   assert.equal(o.paymentStatus, "paid");
-  assert.equal(o.fulfilmentStatus, "failed", "the failure is visible, not hidden");
+  assert.equal(o.fulfilmentStatus, "unfulfilled", "still waiting for a person; visible in the review queue");
   assert.notEqual(o.status, "fulfilled");
+  assert.equal(await t.db.licenceAssignment.count(), 0);
+  const none = await staffFulfil(t.db, orderId);
+  assert.deepEqual([none.ok, none.ok ? null : none.code], [false, "invalid_choice"], "no key exists to select");
   assert.equal(await t.db.licenceAssignment.count(), 0);
   // The administrator stocks a replacement key and retries; the order completes.
   const csv = `product,license_key\n${SLUG},TEST-WIN11-HOME-0009\n`;
   assert.equal((await admin().licenceImport(req("POST", "/api/admin/licences/import", { body: { mode: "commit", format: "csv", content: csv } }))).status, 201);
-  const retry = await shop().fulfilmentPost(req("POST", "/api/fulfilment", { as: "admin:test-admin", body: { orderId } }));
+  const items = await t.db.orderItem.findMany({ where: { orderId } });
+  const fresh = await t.db.licenceInventory.findFirstOrThrow({ where: { status: "available" } });
+  const retry = await shop().fulfilmentPost(req("POST", "/api/fulfilment", { as: "admin:test-admin", body: { orderId, keys: { [items[0].id]: [fresh.id] } } }));
   assert.equal(retry.status, 200, JSON.stringify(await retry.clone().json()));
   assert.equal((await t.db.order.findUniqueOrThrow({ where: { id: orderId } })).fulfilmentStatus, "fulfilled");
   assert.ok(id);
@@ -429,6 +450,9 @@ test("an expired reservation is reused by its own order when nobody else took th
   const later = new Date(NOW.getTime() + 20 * 60_000);
   const h = buildHandlers(testDeps(t.db, { env: ENABLED_ENV, now: later }));
   assert.equal((await webhook("payment.paid", payment, undefined, h)).status, 200);
+  assert.equal((await t.db.order.findUniqueOrThrow({ where: { id: orderId } })).status, "paid");
+  assert.equal(await t.db.licenceAssignment.count(), 0);
+  assert.equal((await staffFulfil(t.db, orderId, { now: later })).ok, true);
   assert.equal((await t.db.order.findUniqueOrThrow({ where: { id: orderId } })).status, "fulfilled");
   assert.equal(await t.db.licenceAssignment.count(), 1);
 });
@@ -562,10 +586,11 @@ test("a lapsed hold that was released and sold to someone else is NOT stolen bac
 
   // The slow customer's payment finally arrives. They are paid but cannot be given a key that now belongs to someone else.
   const hook = await json(await webhook("payment.paid", payment, undefined, h));
-  assert.deepEqual([hook.outcome, hook.fulfilment], ["applied", "failed"]);
+  assert.deepEqual([hook.outcome, hook.fulfilment], ["applied", "awaiting_review"]);
   const slowNow = await t.db.order.findUniqueOrThrow({ where: { id: slowOrder } });
-  assert.deepEqual([slowNow.paymentStatus, slowNow.fulfilmentStatus], ["paid", "failed"]);
+  assert.deepEqual([slowNow.paymentStatus, slowNow.fulfilmentStatus], ["paid", "unfulfilled"]);
   assert.equal(await t.db.licenceAssignment.count(), 0);
+  assert.equal((await staffFulfil(t.db, slowOrder, { now: later })).ok, false, "the key belongs to the other buyer: it cannot be selected");
   const key = await t.db.licenceInventory.findFirstOrThrow();
   assert.deepEqual([key.status, key.reservedForOrderItemId], ["reserved", quickItem.id]);
 });

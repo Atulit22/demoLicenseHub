@@ -1,7 +1,8 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
-import { OrderCancelControl, RetryFulfilmentControl } from "@/components/admin/OrderControls";
+import { ApproveFulfilmentControl, OrderCancelControl } from "@/components/admin/OrderControls";
+import { OrderEmailStages } from "@/components/admin/OrderEmailStages";
 import { RefundPanel } from "@/components/admin/RefundPanel";
 import { EmptyState, KV, Mono, Notice, PageHead, Panel, StatusBadge, Td, TableSkeleton, TableWrap, Th, tableClass, trClass } from "@/components/admin/ui";
 import { formatBps, formatDateTime, formatMoney, humanize } from "@/lib/admin/format";
@@ -35,7 +36,15 @@ async function Content({ params }: { params: IdParams }) {
     if (!o) notFound();
     const canPayments = can(ctx, "payments:read");
     const canLicences = can(ctx, "licences:read");
-    const retryable = can(ctx, "licences:manage") && o.paymentStatus === "paid" && o.fulfilmentStatus === "failed";
+    // Paid, nothing delivered yet: waiting for staff (manual fulfilment). Not shown once fulfilled, refunded or failed.
+    const awaitingReview = o.paymentStatus === "paid" && (o.fulfilmentStatus === "unfulfilled" || o.fulfilmentStatus === "failed") && (o.status === "paid" || o.status === "processing");
+    const approvable = can(ctx, "licences:manage") && awaitingReview;
+    // What the staff member may select for each line. Loaded only when they can approve (needs licences:manage); inventory entries, never key values.
+    const selectable = approvable ? await q.orderSelectableKeys(ctx, id) : [];
+    // The customer emails as separate stages (payment receipt, the team's welcome email, the licence email), each with its own status.
+    const emailStages = (await q.orderEmailStages(ctx, id)).map((e) => ({ template: e.template, label: e.label, status: e.status, outboxId: e.outboxId, attempts: e.attempts, queuedAt: e.queuedAt?.toISOString() ?? null, sentAt: e.sentAt?.toISOString() ?? null }));
+    const canManageEmails = can(ctx, "orders:manage");
+    const welcomable = ["paid", "processing", "fulfilled"].includes(o.status);
     const cancellable = can(ctx, "orders:cancel") && o.status === "pending" && o.paymentStatus === "unpaid" && o.fulfilmentStatus === "unfulfilled" && !o.payments.some((p) => ["pending", "authorized", "paid"].includes(p.status));
     return (
       <>
@@ -48,7 +57,7 @@ async function Content({ params }: { params: IdParams }) {
         <div className="mb-4">
           <Notice tone="info">This is the order as it was sold. Line items, prices, tax and addresses are copies taken at order time, so they do not change when the catalogue does. This screen has no way to edit them.</Notice>
         </div>
-        <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_22rem]">
+        <div className="grid grid-cols-1 gap-4 xl:grid-cols-[minmax(0,1fr)_22rem]">
           <div className="space-y-4">
             <Panel title="Line items" flush>
               <TableWrap label="Order line items">
@@ -125,13 +134,14 @@ async function Content({ params }: { params: IdParams }) {
                 ) : (
                   <TableWrap label="Payments for this order">
                     <table className={tableClass}>
-                      <thead><tr><Th>Created</Th><Th>Provider</Th><Th>Reference</Th><Th align="right">Amount</Th><Th>Status</Th></tr></thead>
+                      <thead><tr><Th>Created</Th><Th>Provider</Th><Th>Reference</Th><Th>Transaction</Th><Th align="right">Amount</Th><Th>Status</Th></tr></thead>
                       <tbody>
                         {o.payments.map((p) => (
                           <tr key={p.id} className={trClass}>
                             <Td className="whitespace-nowrap text-fg-muted">{formatDateTime(p.createdAt)}</Td>
                             <Td>{p.provider}</Td>
                             <Td mono>{p.providerPaymentId ?? "—"}</Td>
+                            <Td mono>{p.providerTransactionId ?? "—"}</Td>
                             <Td align="right">{formatMoney(p.amountCents, p.currency)}</Td>
                             <Td><StatusBadge value={p.status} />{p.failureCode && <span className="ml-1 text-xs text-fg-muted">{p.failureCode}</span>}</Td>
                           </tr>
@@ -161,7 +171,9 @@ async function Content({ params }: { params: IdParams }) {
             </Panel>
             <Panel title="Billing address (as at order time)"><Address value={o.billingAddress} /></Panel>
             <Panel title="Shipping address (as at order time)"><Address value={o.shippingAddress} /></Panel>
-            {(cancellable || retryable) && <Panel title="Actions"><div className="flex flex-col items-start gap-3">{cancellable && <OrderCancelControl id={o.id} orderNumber={o.orderNumber} />}{retryable && <RetryFulfilmentControl orderId={o.id} orderNumber={o.orderNumber} />}</div></Panel>}
+            {awaitingReview && <Notice tone="warning">Paid and waiting for your review. No licence has been delivered. {approvable ? "Check the order, then approve it to assign the keys and email the customer." : "Someone with permission to manage licences must approve it."}</Notice>}
+            {(cancellable || approvable) && <Panel title="Actions"><div className="flex flex-col items-start gap-3">{approvable && <ApproveFulfilmentControl orderId={o.id} orderNumber={o.orderNumber} lines={o.items.map((i) => ({ id: i.id, label: i.productName + (i.variantLabel ? ` (${i.variantLabel})` : ""), quantity: i.quantity, keys: (selectable.find((s) => s.orderItemId === i.id)?.keys ?? []).map((k) => ({ id: k.id, state: k.state, supplier: k.supplier, addedAt: k.addedAt.toISOString(), expiresAt: k.expiresAt ? k.expiresAt.toISOString() : null })) }))} />}{cancellable && <OrderCancelControl id={o.id} orderNumber={o.orderNumber} />}</div></Panel>}
+            <OrderEmailStages orderId={o.id} orderNumber={o.orderNumber} stages={emailStages} canSend={canManageEmails && welcomable} canRetry={canManageEmails} />
             <Panel title="Order">
               <KV columns={1} items={[{ label: "Order number", value: <Mono>{o.orderNumber}</Mono> }, { label: "Placed", value: o.placedAt ? formatDateTime(o.placedAt) : "Not placed" }, { label: "Created", value: formatDateTime(o.createdAt) }, { label: "Currency", value: o.currency }]} />
             </Panel>

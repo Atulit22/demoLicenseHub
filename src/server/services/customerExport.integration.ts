@@ -7,7 +7,7 @@ import { buildAdminApi } from "../admin/api";
 import { createFakePaymentProvider } from "../commerce/providers/fake";
 import { setLogSink } from "../logger";
 import { startTestDatabase, type TestDatabase } from "../testing/testdb";
-import { ADDRESS, CONSENT, createCustomer, createVariant, ENABLED_ENV, SITE, testDeps } from "../testing/fixtures";
+import { ADDRESS, CONSENT, createCustomer, createVariant, ENABLED_ENV, staffFulfil, SITE, testDeps } from "../testing/fixtures";
 import { buildAuthHandlers } from "./authHandlers";
 import { buildHandlers } from "./handlers";
 
@@ -48,6 +48,7 @@ async function paidOrderFor(email: string, n: number) {
   const p = await t.db.payment.findFirstOrThrow({ where: { orderId } });
   const signed = fake.signEvent({ id: `evt-exp-${n}`, type: "payment.paid", providerPaymentId: p.providerPaymentId!, amountCents: p.amountCents, currency: p.currency });
   assert.equal((await shop().webhook(new Request(`${SITE}/api/payments/webhook/fake`, { method: "POST", headers: signed.headers, body: signed.rawBody }), ctx({ provider: "fake" }))).status, 200);
+  assert.equal((await staffFulfil(t.db, orderId)).ok, true); // payment never delivers; staff select the key
   const a = await t.db.licenceAssignment.findFirstOrThrow({ where: { orderItem: { orderId } } });
   assert.equal((await shop().licenceReveal(req("POST", `/api/orders/${orderId}/licences/${a.id}/reveal`, { as, body: {} }), ctx({ id: orderId, assignmentId: a.id }))).status, 200);
   return { id, as, orderId, payment: p };

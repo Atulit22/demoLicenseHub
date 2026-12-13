@@ -156,7 +156,13 @@ type Claim =
  * Sends a requested refund (or retries a failed one) to the provider. Safe to call twice: a refund already processing or finished is
  * returned as it is. The provider call happens between two short transactions, never inside one.
  */
-export async function executeRefund(client: PrismaClient, refundId: string, provider: PaymentProvider, actor: AuditActor, now: Date): Promise<ExecuteOutcome> {
+/**
+ * Which provider sends a refund: one provider, or (with several providers live) a lookup by the provider RECORDED ON THE PAYMENT, so a
+ * PayPal payment is always refunded through PayPal and a Stripe payment through Stripe, whatever is offered at checkout today.
+ */
+export type RefundProvider = PaymentProvider | ((paymentProvider: string) => PaymentProvider);
+
+export async function executeRefund(client: PrismaClient, refundId: string, providerOrLookup: RefundProvider, actor: AuditActor, now: Date): Promise<ExecuteOutcome> {
   const found = await client.refund.findUnique({ where: { id: refundId }, select: { orderId: true } });
   if (!found) return { ok: false, code: "refund_not_found" };
 
@@ -188,6 +194,7 @@ export async function executeRefund(client: PrismaClient, refundId: string, prov
   //    provider answered and did nothing) or "unknown" (it may have acted: timeout, dropped connection, provider 5xx). An unknown one
   //    blocks NEW refunds on the payment until it is retried (requestRefundInTx), because only the same refund id is safe to resend.
   let result: Awaited<ReturnType<PaymentProvider["refundPayment"]>> | { failure: string; providerStatus: "not_sent" | "rejected" | "unknown" };
+  const provider = typeof providerOrLookup === "function" ? providerOrLookup(claim.paymentProvider) : providerOrLookup;
   if (!claim.providerPaymentId || claim.paymentProvider !== provider.key) result = { failure: "provider_not_configured", providerStatus: "not_sent" };
   else {
     try {

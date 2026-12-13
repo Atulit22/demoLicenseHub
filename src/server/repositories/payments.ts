@@ -16,15 +16,14 @@
 
 import { createHash, randomUUID } from "node:crypto";
 import { inTransaction, isUniqueViolation, type Db, type Prisma, type PrismaClient } from "../db/prisma";
-import { applyProviderEvent, beginPayment, PaymentMismatchError, type PaymentProvider, type PaymentRecord, type ProviderEvent } from "../commerce/payment";
+import { applyProviderEvent, beginPayment, PaymentMismatchError, PaymentProviderError, type PaymentProvider, type PaymentRecord, type ProviderEvent } from "../commerce/payment";
 import { orderTotalsConsistent, setPaymentStatus, transitionOrder, type Order } from "../commerce/order";
 import { LATE_CAPTURE_REFUND_REASON, lateCaptureRefundAlert, type LateCaptureRefundProblem } from "../commerce/refund";
 import { orderability } from "../commerce/variant";
 import { log } from "../logger";
-import { fulfilOrder } from "./licences";
 import { getOrderById, lockOrder, orderSelect, persistOrderChange, toDomainOrder } from "./orders";
 import { getVariantsByIds, lookupFrom } from "./products";
-import { latePaymentRefundEmail } from "../mail/templates";
+import { latePaymentRefundEmail, paymentReceivedEmail } from "../mail/templates";
 import { enqueueEmail } from "./emailOutbox";
 import { raiseException, resolveBySystem } from "./opsExceptions";
 import { applyRefundEvent, executeRefund, findRefundByProviderRef, isRefundEvent, requestRefundInTx, SYSTEM_ACTOR } from "./refunds";
@@ -284,17 +283,24 @@ export async function processProviderEvent(client: PrismaClient, provider: strin
       // revive such an order (and no licence is ever assigned to it), but the money is real, so it is recorded truthfully, refunded, and put in
       // front of a person. Nothing else about the order changes.
       if (event.type === "payment.paid" && (before.status === "failed" || before.status === "cancelled")) {
-        await tx.payment.update({ where: { id: payment.id }, data: { status: "paid" } });
+        await tx.payment.update({ where: { id: payment.id }, data: { status: "paid", ...transactionIdOf(event) } });
         await tx.order.update({ where: { id: before.id }, data: { paymentStatus: "paid" } });
         const refundId = await recordLateCapture(tx, { order: before, payment: current, siteUrl: opts.siteUrl ?? null, now });
         await tx.paymentWebhookEvent.update({ where: { provider_eventId: { provider, eventId: event.id } }, data: { processedAt: now } });
         return { outcome: "late_capture", refundId };
       }
       if (result.outcome === "applied") {
-        await tx.payment.update({ where: { id: payment.id }, data: { status: result.payment.status, failureCode: result.payment.failureCode, providerPaymentId: result.payment.providerPaymentId } });
+        await tx.payment.update({ where: { id: payment.id }, data: { status: result.payment.status, failureCode: result.payment.failureCode, providerPaymentId: result.payment.providerPaymentId, ...(result.payment.status === "paid" ? transactionIdOf(event) : {}) } });
         await persistOrderChange(tx, before, result.order);
         // The invoice is numbered in the same transaction that records the money: a paid order always has exactly one, gap-free.
-        if (result.order.paymentStatus === "paid" && before.paymentStatus !== "paid") await issueInvoiceInTx(tx, before.id, now);
+        if (result.order.paymentStatus === "paid" && before.paymentStatus !== "paid") {
+          await issueInvoiceInTx(tx, before.id, now);
+          // MANUAL FULFILMENT, ALWAYS: confirmed money does not select, assign or deliver any key. The keys held at checkout stay held (a stock
+          // hold, not a selection) for staff to review and approve, so the hold is lengthened from minutes to REVIEW_HOLD_MS (the expiry sweep
+          // would otherwise hand them to another buyer while the order waits), and the customer is told the payment arrived, in the same
+          // transaction that recorded it. A person then selects the key(s) and approves (licences.ts fulfilOrder).
+          await holdForReview(tx, result.order, opts.siteUrl ?? null, now);
+        }
       } else {
         log("info", "payment.event.ignored", { provider, eventId: event.id, type: event.type, reason: result.reason });
       }
@@ -330,6 +336,27 @@ export async function processProviderEvent(client: PrismaClient, provider: strin
     throw e;
   }
 }
+
+/**
+ * How long a PAID order's keys stay held while it waits for staff review (manual fulfilment). Long enough for a weekend and a holiday; short
+ * enough that an order nobody ever looks at cannot lock stock forever. When it runs out the keys return to stock, and approving the order
+ * later reserves keys afresh (or fails visibly, with an exception, if there is no stock).
+ */
+export const REVIEW_HOLD_MS = 30 * 24 * 3_600_000;
+
+async function holdForReview(tx: Prisma.TransactionClient, order: Order, siteUrl: string | null, now: Date): Promise<void> {
+  const held = await tx.licenceInventory.findMany({ where: { reservedForOrderItemId: { in: order.items.map((i) => i.id) }, status: "reserved" }, select: { id: true } });
+  if (held.length) await extendHold(tx, held.map((k) => k.id), new Date(now.getTime() + REVIEW_HOLD_MS));
+  const customer = await tx.customer.findUnique({ where: { id: order.customerId }, select: { email: true } });
+  if (customer) {
+    const mail = paymentReceivedEmail({ orderNumber: order.orderNumber, totalCents: order.totalCents, currency: order.currency }, siteUrl);
+    await enqueueEmail(tx, { template: "payment_received", to: customer.email, subject: mail.subject, text: mail.text, html: mail.html, dedupeKey: `payment-received:${order.id}`, orderId: order.id }, now);
+  }
+}
+
+/** The provider's transaction id (Stripe payment intent, PayPal capture) to store with a paid payment, when the event carries a plausible one. */
+const transactionIdOf = (event: ProviderEvent): { providerTransactionId?: string } =>
+  typeof event.transactionId === "string" && /^[A-Za-z0-9_-]{3,100}$/.test(event.transactionId) ? { providerTransactionId: event.transactionId } : {};
 
 const digest = (v: string) => createHash("sha256").update(v).digest("hex").slice(0, 40);
 /** Provider-supplied text is data, never trusted: bounded before it goes into an exception's detail. */
@@ -405,16 +432,16 @@ async function recordLateCapture(tx: Prisma.TransactionClient, i: { order: Order
   return refundId;
 }
 
-export type SettledOutcome = EventOutcome & { fulfilment?: "fulfilled" | "already" | "failed" | "not_ready" };
+/** `fulfilment: "awaiting_review"` is the only value: a settled payment is paid and waits for staff; this code path never delivers a key. */
+export type SettledOutcome = EventOutcome & { fulfilment?: "awaiting_review" };
 
 /**
- * Applies one VERIFIED provider event through processProviderEvent (nothing is bypassed), and when that event is a
- * successful payment, fulfils the order straight away: the reserved keys are assigned and the order becomes
- * fulfilled, with no administrator step. It also runs for a duplicate delivery of the paid event, so a crash between
- * "payment recorded" and "keys assigned" is healed by the provider's retry. Fulfilment is idempotent and cannot
- * assign a key twice. A shortage leaves the order paid with fulfilment "failed" for an administrator to retry.
+ * Applies one VERIFIED provider event through processProviderEvent (nothing is bypassed). It RECORDS a payment and never delivers a licence:
+ * a confirmed payment leaves the order `paid`, fulfilment `unfulfilled`, its checkout key hold extended and the customer told "payment
+ * received". No key is selected or assigned here, by a webhook, a capture, the stale-payment job or reconciliation; a staff member does that
+ * explicitly (fulfilOrder, via POST /api/fulfilment). A late capture is still refunded straight away when we hold the provider.
  */
-export async function processEventAndFulfil(client: PrismaClient, provider: string, event: ProviderEvent, now: Date, opts: SettleOptions = {}): Promise<SettledOutcome> {
+export async function settleProviderEvent(client: PrismaClient, provider: string, event: ProviderEvent, now: Date, opts: SettleOptions = {}): Promise<SettledOutcome> {
   const outcome = await processProviderEvent(client, provider, event, now, { siteUrl: opts.siteUrl });
   // A late capture is refunded straight away when we hold the provider; the refund is "processing" until the provider confirms it.
   if (outcome.outcome === "late_capture" && outcome.refundId && opts.provider) {
@@ -444,9 +471,87 @@ export async function processEventAndFulfil(client: PrismaClient, provider: stri
       }).catch(() => undefined);
     }
   }
-  if (event.type !== "payment.paid" || (outcome.outcome !== "applied" && outcome.outcome !== "duplicate")) return outcome;
-  const payment = await getPaymentByProviderRef(client, provider, event.providerPaymentId);
-  if (!payment) return outcome;
-  const done = await fulfilOrder(client, payment.orderId, { id: "system" }, now, undefined, { siteUrl: opts.siteUrl ?? null });
-  return { ...outcome, fulfilment: done.ok ? (done.already ? "already" : "fulfilled") : done.code === "order_not_ready" ? "not_ready" : "failed" };
+  if (event.type === "payment.paid" && (outcome.outcome === "applied" || outcome.outcome === "duplicate")) return { ...outcome, fulfilment: "awaiting_review" };
+  return outcome;
+}
+
+// ---------- server-side capture (providers where the buyer only approves: PayPal) ----------
+
+/**
+ * Capture is refused unless the order's keys stay held at least this much longer: the provider call takes a moment, and a capture must never
+ * land after the keys went back to stock. (If it still does, the late-capture path refunds it; that is the backstop, not the plan.)
+ */
+export const CAPTURE_HOLD_MARGIN_MS = 2 * 60_000;
+
+export type CaptureRefusal =
+  /** No such payment for this customer, or it has no provider reference yet. */
+  | "not_found"
+  /** The provider takes the money itself (Stripe); there is nothing for this server to capture. */
+  | "not_supported"
+  /** Already paid: nothing to do (a second click, the webhook got there first). Not an error for the caller. */
+  | "already_paid"
+  /** The payment or order is closed (failed, cancelled, expired): it will never be captured. Nothing was charged. */
+  | "not_capturable"
+  /** The keys are no longer held (or would not be for long enough): capturing now could sell keys that are gone. Nothing was charged. */
+  | "hold_expired"
+  /** The provider refused the buyer's funding source; they can choose another at the provider and approve again. Nothing was charged. */
+  | "declined"
+  /** The provider refused or could not be reached. When the outcome is unknown the webhook / stale-payment job settles it. */
+  | "provider_error";
+
+export type CaptureOutcome = { ok: true; outcome: SettledOutcome } | { ok: false; code: CaptureRefusal; reason?: string };
+
+/**
+ * The payment-capture invariant, checked under the order lock immediately before asking the provider to take the money: the payment is the
+ * open attempt (pending), the order is awaiting payment, and every line still holds its reserved keys until at least now + margin. A refusal
+ * means the provider is never asked, so no money can move for an order whose keys may be gone.
+ */
+async function checkCapturable(client: PrismaClient, paymentId: string, now: Date): Promise<{ ok: true } | { ok: false; code: "not_found" | "already_paid" | "not_capturable" | "hold_expired"; reason: string }> {
+  const probe = await client.payment.findUnique({ where: { id: paymentId }, select: { orderId: true } });
+  if (!probe) return { ok: false, code: "not_found", reason: "no such payment" };
+  return inTransaction(client, async (tx) => {
+    await lockOrder(tx, probe.orderId);
+    const p = await tx.payment.findUniqueOrThrow({ where: { id: paymentId }, select: paymentSelect });
+    if (p.status === "paid" || p.status === "partially_refunded" || p.status === "refunded") return { ok: false as const, code: "already_paid" as const, reason: `payment is ${p.status}` };
+    if (p.status !== "pending" || !p.providerPaymentId) return { ok: false as const, code: "not_capturable" as const, reason: `payment is ${p.status}` };
+    const order = (await getOrderById(tx, p.orderId))!;
+    if (order.status !== "payment_pending" || order.paymentStatus !== "pending") return { ok: false as const, code: "not_capturable" as const, reason: `order is ${order.status}` };
+    const hold = await lockAndCheckHold(tx, order.items.map((i) => ({ id: i.id, variantId: i.variantId, quantity: i.quantity })), new Date(now.getTime() + CAPTURE_HOLD_MARGIN_MS));
+    if (!hold.ok) return { ok: false as const, code: "hold_expired" as const, reason: hold.reason };
+    return { ok: true as const };
+  });
+}
+
+/**
+ * Takes the money for an APPROVED checkout (PayPal) and applies the provider's answer exactly as a webhook would (same event ledger, same
+ * state machine, same fulfilment), so the browser's onApprove, the redirect return page, a CHECKOUT.ORDER.APPROVED webhook and a retry can
+ * all call it: the capture is idempotent at the provider (key = the payment id) and the resulting event id is deterministic, so at most one
+ * capture is ever taken and it is applied once. The browser's word is never used: the outcome is what the PROVIDER answered this server.
+ */
+export async function captureApprovedPayment(client: PrismaClient, provider: PaymentProvider, payment: { id: string; provider: string; providerPaymentId: string | null }, now: Date, opts: SettleOptions = {}): Promise<CaptureOutcome> {
+  if (!provider.capturePayment || payment.provider !== provider.key) return { ok: false, code: "not_supported" };
+  if (!payment.providerPaymentId) return { ok: false, code: "not_found", reason: "no provider reference" };
+  const check = await checkCapturable(client, payment.id, now);
+  if (!check.ok) {
+    if (check.code !== "already_paid") log("info", "payment.capture.refused", { paymentId: payment.id, code: check.code, reason: check.reason });
+    return { ok: false, code: check.code, reason: check.reason };
+  }
+  let event: ProviderEvent;
+  try {
+    event = await provider.capturePayment({ providerPaymentId: payment.providerPaymentId, idempotencyKey: payment.id });
+  } catch (e) {
+    const reason = e instanceof PaymentProviderError ? e.reason : "error";
+    log("warn", "payment.capture.provider_error", { paymentId: payment.id, provider: provider.key, outcome: e instanceof PaymentProviderError ? e.outcome : "unknown", reason });
+    if (e instanceof PaymentProviderError && e.outcome === "not_done" && /INSTRUMENT_DECLINED|PAYER_ACTION_REQUIRED|PAYER_CANNOT_PAY|TRANSACTION_REFUSED/.test(reason)) return { ok: false, code: "declined", reason };
+    return { ok: false, code: "provider_error", reason };
+  }
+  // The capture's event must be about THIS payment's provider reference; anything else is refused by the ledger's own checks.
+  const outcome = await settleProviderEvent(client, provider.key, event, now, { provider, siteUrl: opts.siteUrl });
+  log("info", "payment.capture.result", { paymentId: payment.id, provider: provider.key, type: event.type, outcome: outcome.outcome });
+  return { ok: true, outcome };
+}
+
+/** The customer's own payment for an order (most recent attempt), for the capture endpoint: never chosen by an id the browser supplies for the provider. */
+export async function findCustomerPaymentForCapture(db: Db, customerId: string, orderId: string): Promise<{ id: string; provider: string; providerPaymentId: string | null; status: string } | null> {
+  return db.payment.findFirst({ where: { orderId, order: { customerId } }, orderBy: { createdAt: "desc" }, select: { id: true, provider: true, providerPaymentId: true, status: true } });
 }

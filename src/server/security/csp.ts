@@ -6,18 +6,25 @@
 // plugins (object-src), no <base> hijack, no framing, forms post only to this origin, scripts and connections only from this origin. Its
 // known weakness is 'unsafe-inline' for scripts, which is what a nonce or hash policy would remove later.
 //
-// No external origin is needed: fonts are self-hosted (next/font), there is no third-party script, Stripe Checkout is a full-page
-// redirect (not an embedded script or frame). Product images may come from authorised external hosts, so img-src allows https:.
+// No external origin is needed on the site in general: fonts are self-hosted (next/font), Stripe Checkout is a full-page redirect (not an
+// embedded script or frame). Product images may come from authorised external hosts, so img-src allows https:.
+// The ONE exception is the checkout page when PayPal is offered: PayPal's JavaScript SDK must load from PayPal (it may not be self-hosted)
+// and renders its buttons and window in PayPal frames. Those origins are allowed on /checkout only (checkoutCspHeaderValue), never site-wide.
+
+/** The origins PayPal's JavaScript SDK loads scripts, frames and API calls from. Checkout page only. Verify against the reports on staging. */
+export const PAYPAL_SDK_ORIGINS = ["https://www.paypal.com", "https://*.paypal.com", "https://*.paypalobjects.com"];
 
 /** The policy as directive -> sources. `dev` adds what the development server's hot reload needs (eval, websocket). */
-export function cspDirectives(o: { dev: boolean; reportUri?: string }): Record<string, string[]> {
+export function cspDirectives(o: { dev: boolean; reportUri?: string; paypal?: boolean }): Record<string, string[]> {
+  const pp = o.paypal ? PAYPAL_SDK_ORIGINS : [];
   const d: Record<string, string[]> = {
     "default-src": ["'self'"],
-    "script-src": ["'self'", "'unsafe-inline'", ...(o.dev ? ["'unsafe-eval'"] : [])],
+    "script-src": ["'self'", "'unsafe-inline'", ...(o.dev ? ["'unsafe-eval'"] : []), ...pp],
     "style-src": ["'self'", "'unsafe-inline'"],
     "img-src": ["'self'", "data:", "blob:", "https:"],
     "font-src": ["'self'", "data:"],
-    "connect-src": ["'self'", ...(o.dev ? ["ws:", "wss:"] : [])],
+    "connect-src": ["'self'", ...(o.dev ? ["ws:", "wss:"] : []), ...pp],
+    ...(o.paypal ? { "frame-src": pp } : {}),
     "worker-src": ["'self'", "blob:"],
     "manifest-src": ["'self'"],
     "object-src": ["'none'"],
@@ -34,8 +41,8 @@ export function cspDirectives(o: { dev: boolean; reportUri?: string }): Record<s
 
 export const CSP_REPORT_PATH = "/api/csp-report";
 
-export function cspHeaderValue(o: { dev: boolean }): string {
-  return Object.entries(cspDirectives({ dev: o.dev, reportUri: CSP_REPORT_PATH }))
+export function cspHeaderValue(o: { dev: boolean; paypal?: boolean }): string {
+  return Object.entries(cspDirectives({ dev: o.dev, reportUri: CSP_REPORT_PATH, paypal: o.paypal }))
     .map(([k, v]) => `${k} ${v.join(" ")}`)
     .join("; ");
 }

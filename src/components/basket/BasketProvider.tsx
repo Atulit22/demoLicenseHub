@@ -18,6 +18,8 @@ import {
   setCartQuantity,
   setCartToken,
   type CartResult,
+  type CommerceStatus,
+  type PaymentMethod,
   type ServerCart,
 } from "@/lib/basket/serverCart";
 import { EMPTY_BASKET, getItemCount as countIn, getItemQuantity as quantityIn } from "@/lib/basket/store";
@@ -42,6 +44,10 @@ export interface BasketApi {
   commerceOpen: boolean | null;
   /** Countries orders can be placed from (empty until known and while ordering is closed). */
   countries: string[];
+  /** The ways to pay the checkout offers (empty until known and while ordering is closed). */
+  paymentMethods: PaymentMethod[];
+  /** PayPal's public client id for its JavaScript SDK, when PayPal is offered. */
+  paypal: CommerceStatus["paypal"];
   lines: BasketLine<BasketProduct>[];
   itemCount: number;
   /** Excluding VAT. VAT is worked out by the server at checkout. */
@@ -77,6 +83,8 @@ export function BasketProvider({ children }: { children: ReactNode }) {
   const [isOpen, setOpen] = useState(false);
   const [commerceOpen, setCommerceOpen] = useState<boolean | null>(null);
   const [countries, setCountries] = useState<string[]>([]);
+  const [paymentMethods, setPaymentMethods] = useState<PaymentMethod[]>([]);
+  const [paypal, setPaypal] = useState<CommerceStatus["paypal"]>(null);
   const [cart, setCart] = useState<ServerCart | null>(null);
   const [cartLoaded, setCartLoaded] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -88,6 +96,8 @@ export function BasketProvider({ children }: { children: ReactNode }) {
       if (!live) return;
       setCommerceOpen(status?.open ?? false); // unknown = closed: nothing is offered that may not work
       setCountries(status?.countries ?? []);
+      setPaymentMethods(status?.paymentMethods ?? []);
+      setPaypal(status?.paypal ?? null);
     });
     return () => {
       live = false;
@@ -229,6 +239,8 @@ export function BasketProvider({ children }: { children: ReactNode }) {
       ready,
       commerceOpen,
       countries,
+      paymentMethods,
+      paypal,
       lines: priced.lines,
       // Until the lookup finishes, count the stored units so the header badge does not flicker to 0.
       itemCount: settled ? priced.itemCount : serverMode ? serverCount : countIn(localState),
@@ -247,7 +259,7 @@ export function BasketProvider({ children }: { children: ReactNode }) {
       openDrawer,
       closeDrawer,
     }),
-    [ready, commerceOpen, countries, settled, priced, serverMode, serverCount, localState, cart, error, addItem, removeItem, updateQuantity, clearBasket, refreshCart, acceptPriceChanges, isOpen, openDrawer, closeDrawer],
+    [ready, commerceOpen, countries, paymentMethods, paypal, settled, priced, serverMode, serverCount, localState, cart, error, addItem, removeItem, updateQuantity, clearBasket, refreshCart, acceptPriceChanges, isOpen, openDrawer, closeDrawer],
   );
 
   return <BasketContext.Provider value={api}>{children}</BasketContext.Provider>;

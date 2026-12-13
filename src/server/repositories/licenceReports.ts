@@ -6,10 +6,11 @@
 //   decide    an administrator (licences:manage), one transaction under the order's row lock, audited:
 //               replace      the reported key becomes status `invalid` (it never returns to the pool and is never resold: a key that was
 //                            shown to a customer may have been used; the supplier's terms decide anything else) and its assignment gets
-//                            revokedAt. A DIFFERENT available key of the SAME product is picked (FOR UPDATE SKIP LOCKED, so two decisions or
-//                            a concurrent order can never take the same key; LicenceAssignment.inventoryId is unique) and assigned to the
-//                            same order line. It stays `assigned` until the customer reveals it, exactly like a first delivery.
-//                            No stock = nothing at all changes (the old key stays as it was) and the administrator is told.
+//                            revokedAt. MANUAL FULFILMENT: the system NEVER picks the replacement. The administrator must name the exact
+//                            inventory entry (`replacementInventoryId`); it is locked and must be a DIFFERENT, in-stock, unexpired key of the SAME
+//                            product (LicenceAssignment.inventoryId is unique, so no key is ever assigned twice), assigned to the same order line
+//                            through licences.ts assignChosenReplacementInTransaction with assignedBy = the administrator. It stays `assigned`
+//                            until the customer reveals it. No key named, or an unusable one = nothing at all changes and the administrator is told.
 //               invalidate   the same without a replacement: the key is withdrawn, the line holds no live key. A refund of that line is then
 //                            not blocked by the revealed-key rule, which only concerns live delivered keys. The refund itself still goes
 //                            through the refund ledger and its own permission.
@@ -30,7 +31,7 @@ import { enqueueEmail } from "./emailOutbox";
 import { recordFulfilmentEvents } from "./fulfilmentEvents";
 import { lockOrder } from "./orders";
 import { activeHold } from "./providerCases";
-import { reserveInTransaction } from "./reservations";
+import { assignChosenReplacementInTransaction } from "./licences";
 import { ticketNumber } from "./support";
 
 /** The orders in which a customer no longer holds licences (the same list the customer's licence view uses). */
@@ -81,10 +82,12 @@ export async function openLicenceReport(client: PrismaClient, input: { customerI
 
 // ---------- admin ----------
 
-export type DecideRefusal = "not_found" | "already_decided" | "key_not_live" | "order_not_active" | "no_replacement_stock" | "payment_on_hold";
+export type DecideRefusal = "not_found" | "already_decided" | "key_not_live" | "order_not_active" | "replacement_not_chosen" | "replacement_not_usable" | "payment_on_hold";
 export type DecideOutcome = { ok: true; status: "replaced" | "invalidated" | "declined"; replacementAssignmentId: string | null } | { ok: false; code: DecideRefusal };
 
-export async function decideLicenceReport(client: PrismaClient, actor: AuditActor, input: { reportId: string; decision: ReportDecision; note: string; siteUrl: string | null; now: Date }): Promise<DecideOutcome> {
+class ChosenKeyRefused extends Error {}
+
+export async function decideLicenceReport(client: PrismaClient, actor: AuditActor, input: { reportId: string; decision: ReportDecision; note: string; replacementInventoryId: string | null; siteUrl: string | null; now: Date }): Promise<DecideOutcome> {
   const first = await client.licenceReport.findUnique({ where: { id: input.reportId }, select: { orderId: true } });
   if (!first) return { ok: false, code: "not_found" };
   try {
@@ -109,17 +112,10 @@ export async function decideLicenceReport(client: PrismaClient, actor: AuditActo
       if (input.decision === "replace") {
         const payment = await tx.payment.findFirst({ where: { orderId: r.orderId, status: { in: ["paid", "partially_refunded"] } }, select: { id: true }, orderBy: { createdAt: "asc" } });
         if (payment && (await activeHold(tx, payment.id))) return { ok: false, code: "payment_on_hold" };
-        // The replacement is taken FIRST: if there is none, nothing has been changed. A different key of the same product, never the old one
-        // (it is not available), picked with SKIP LOCKED.
-        let picked: string[];
-        try {
-          picked = (await reserveInTransaction(tx, [{ orderItemId: a.orderItemId, variantId: a.inventory.variantId, quantity: 1 }], input.now, 60_000, `admin:${actor.adminId}`)).get(a.orderItemId) ?? [];
-        } catch (e) {
-          if (e instanceof LicenceError && e.code === "insufficient_stock") return { ok: false, code: "no_replacement_stock" };
-          throw e;
-        }
-        newInventoryId = picked[0] ?? null;
-        if (!newInventoryId) return { ok: false, code: "no_replacement_stock" };
+        // MANUAL FULFILMENT: the system never picks a replacement. The staff member names the exact key; it is validated and locked below.
+        // The reported key is still live here, so it can never be chosen as its own replacement (it is neither in stock nor a lapsed hold).
+        if (!input.replacementInventoryId) return { ok: false, code: "replacement_not_chosen" };
+        newInventoryId = input.replacementInventoryId;
       }
       if (input.decision !== "decline") {
         assertLicenceTransition(a.inventory.status, "invalid");
@@ -128,12 +124,14 @@ export async function decideLicenceReport(client: PrismaClient, actor: AuditActo
         await recordFulfilmentEvents(tx, [{ orderId: r.orderId, orderItemId: a.orderItemId, type: "licence_revoked", actor: `admin:${actor.adminId}`, detail: { reason: "reported defective", quantity: 1, licenceIds: [a.inventory.id] } }]);
       }
       if (newInventoryId) {
-        // Assignment first, then the status (the database refuses a sold key without an assignment), as assignInTransaction does.
-        const created = await tx.licenceAssignment.create({ data: { orderItemId: a.orderItemId, inventoryId: newInventoryId, assignedAt: input.now }, select: { id: true } });
-        replacementAssignmentId = created.id;
-        assertLicenceTransition("reserved", "assigned");
-        await tx.licenceInventory.update({ where: { id: newInventoryId }, data: { status: "assigned", reservedUntil: null } });
-        await recordFulfilmentEvents(tx, [{ orderId: r.orderId, orderItemId: a.orderItemId, type: "licence_assigned", actor: `admin:${actor.adminId}`, detail: { reason: "replacement for a reported key", quantity: 1, licenceIds: [newInventoryId] } }]);
+        // The ONLY assignment made here is of the key staff chose, through the one sanctioned primitive (assignedBy records who). A key that is not
+        // usable (other product, not in stock, expired, reserved for another buyer, unknown) refuses the whole decision: the rollback leaves the reported key as it was.
+        try {
+          replacementAssignmentId = await assignChosenReplacementInTransaction(tx, { id: a.orderItemId, variantId: a.inventory.variantId }, newInventoryId, input.now, `admin:${actor.adminId}`);
+        } catch (e) {
+          if (e instanceof LicenceError && e.code === "invalid_choice") throw new ChosenKeyRefused();
+          throw e;
+        }
       }
       const status = input.decision === "replace" ? "replaced" : input.decision === "invalidate" ? "invalidated" : "declined";
       await tx.licenceReport.update({ where: { id: r.id }, data: { status, decisionNote: input.note, decidedByEmail: actor.adminEmail, decidedAt: input.now, replacementAssignmentId } });
@@ -145,6 +143,7 @@ export async function decideLicenceReport(client: PrismaClient, actor: AuditActo
       return { ok: true, status, replacementAssignmentId };
     });
   } catch (e) {
+    if (e instanceof ChosenKeyRefused) return { ok: false, code: "replacement_not_usable" };
     if (isUniqueViolation(e)) throw new AdminRuleError("conflict", "That key or report changed while you were deciding. Reload and look again.");
     throw e;
   }
@@ -176,6 +175,8 @@ export interface LicenceReportView {
   productName: string;
   /** The reported key's line can still be given a different key of the same product right now. */
   replacementAvailable: boolean;
+  /** The keys a staff member may CHOOSE as the replacement (same product, in stock, not expired; at most 100). Ids only, never a key. Nothing is picked for them. */
+  replacementCandidates: { id: string; supplier: string | null; addedAt: string; expiresAt: string | null }[];
   replacementAssignmentId: string | null;
 }
 
@@ -189,10 +190,14 @@ export async function getLicenceReportForTicket(db: Db, ticketId: string): Promi
   });
   if (!r) return null;
   const inv = r.assignment.inventory;
-  const replacementAvailable = r.status === "open" ? (await db.licenceInventory.count({ where: { variantId: inv.variantId, status: "available", OR: [{ expiresAt: null }, { expiresAt: { gt: new Date() } }] } })) > 0 : false;
+  const rows = r.status === "open"
+    ? await db.licenceInventory.findMany({ where: { variantId: inv.variantId, status: "available", OR: [{ expiresAt: null }, { expiresAt: { gt: new Date() } }] }, select: { id: true, createdAt: true, expiresAt: true, supplier: { select: { name: true } } }, orderBy: [{ createdAt: "asc" }, { id: "asc" }], take: 100 })
+    : [];
+  const replacementCandidates = rows.map((k) => ({ id: k.id, supplier: k.supplier?.name ?? null, addedAt: k.createdAt.toISOString(), expiresAt: k.expiresAt?.toISOString() ?? null }));
+  const replacementAvailable = replacementCandidates.length > 0;
   return {
     id: r.id, status: r.status as LicenceReportView["status"], createdAt: r.createdAt, decisionNote: r.decisionNote, decidedAt: r.decidedAt, decidedByEmail: r.decidedByEmail,
     licence: { id: inv.id, status: inv.status, supplier: inv.supplier?.name ?? null, batch: inv.batch },
-    productName: r.assignment.orderItem.productName, replacementAvailable, replacementAssignmentId: r.replacementAssignmentId,
+    productName: r.assignment.orderItem.productName, replacementAvailable, replacementCandidates, replacementAssignmentId: r.replacementAssignmentId,
   };
 }

@@ -15,7 +15,7 @@ import { log } from "../logger";
 import { paymentFailedEmail } from "../mail/templates";
 import { enqueueEmail } from "../repositories/emailOutbox";
 import { raiseException } from "../repositories/opsExceptions";
-import { failStartedPayment, findStalePayments, processEventAndFulfil, type StalePayment } from "../repositories/payments";
+import { failStartedPayment, findStalePayments, settleProviderEvent, type StalePayment } from "../repositories/payments";
 import type { JobContext, JobSummary } from "./index";
 
 /** After the hold a payment was started under, wait this long before asking the provider (it may still be on its way). */
@@ -26,9 +26,9 @@ export const STALE_GIVE_UP_MS = 24 * 3_600_000;
 export async function settleStalePayments(ctx: JobContext): Promise<JobSummary> {
   const now = ctx.now();
   const config = loadConfig(ctx.env);
-  const provider = ctx.payments;
+  const providerOf = (key: string) => (ctx.providerFor ? ctx.providerFor(key) : ctx.payments);
   const stale = await findStalePayments(ctx.db, new Date(now.getTime() - (config.paymentHoldMs + STALE_GRACE_MS)));
-  const out = { checked: stale.length, settledPaid: 0, settledFailed: 0, stillPending: 0, givenUp: 0, providerErrors: 0, missingReference: 0 };
+  const out = { checked: stale.length, settledPaid: 0, settledFailed: 0, stillPending: 0, givenUp: 0, providerErrors: 0, missingReference: 0, closedUncaptured: 0 };
 
   for (const p of stale) {
     const age = now.getTime() - p.createdAt.getTime();
@@ -47,16 +47,22 @@ export async function settleStalePayments(ctx: JobContext): Promise<JobSummary> 
       }).catch((e: unknown) => log("error", "payment.stale.exception_failed", { error: e instanceof Error ? e.name : "unknown" }));
     }
     let reported: "paid" | "failed" | "pending" | "authorized" | null = null;
+    const provider = providerOf(p.provider);
     if (p.providerPaymentId && p.provider === provider.key) {
       try {
         const state = await provider.retrievePayment(p.providerPaymentId);
         reported = state.status;
-        if (state.status === "paid" || state.status === "failed") {
+        // UNCAPTURED (PayPal: created or approved, never captured): no money has moved and none can, because this server refuses to capture
+        // once the hold is gone, and it is gone (this job only sees payments older than hold + grace). Close it now instead of in 24 hours,
+        // so the order fails and the customer is not left waiting. A capture that is PENDING is money in flight and is NOT closed here.
+        const closeUncaptured = state.status === "pending" && state.uncaptured === true;
+        if (state.status === "paid" || state.status === "failed" || closeUncaptured) {
           const type = state.status === "paid" ? "payment.paid" : "payment.failed";
           // The amount comes from the PROVIDER's answer: a figure that differs from our payment is rejected by the event rules, never applied.
-          const settled = await processEventAndFulfil(ctx.db, provider.key, { id: `evt_reconcile_${p.id}_${type}`, type, providerPaymentId: p.providerPaymentId, amountCents: state.amountCents, currency: state.currency, ...(type === "payment.failed" ? { failureCode: "provider_reported_failed" } : {}) }, now, { provider, siteUrl: config.siteUrl });
+          const settled = await settleProviderEvent(ctx.db, provider.key, { id: `evt_reconcile_${p.id}_${type}`, type, providerPaymentId: p.providerPaymentId, amountCents: state.amountCents, currency: state.currency, ...(type === "payment.failed" ? { failureCode: closeUncaptured ? "checkout_abandoned" : "provider_reported_failed" } : {}), ...(state.transactionId ? { transactionId: state.transactionId } : {}) }, now, { provider, siteUrl: config.siteUrl });
           if (settled.outcome === "applied" || settled.outcome === "duplicate" || settled.outcome === "late_capture") {
             if (state.status === "paid") out.settledPaid++;
+            else if (closeUncaptured) out.closedUncaptured++;
             else out.settledFailed++;
             continue;
           }

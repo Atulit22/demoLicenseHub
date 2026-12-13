@@ -72,7 +72,7 @@ async function Content() {
         </div>
 
         {(alerts || recentOrders) && (
-          <div className="grid gap-4 xl:grid-cols-2">
+          <div className="grid grid-cols-1 gap-4 xl:grid-cols-2">
             {alerts && (
               <Panel title="Inventory alerts" description={`Active commercial products at or below their low-stock level (default ${lowStockThreshold} keys, set in Business settings).`} flush actions={link("licences:read", "/admin/licences") ? <Link href="/admin/licences" className="text-xs text-primary hover:underline">Inventory</Link> : undefined}>
                 {alerts.length === 0 ? (
@@ -113,7 +113,7 @@ async function Content() {
           </div>
         )}
 
-        <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
+        <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
           <Panel title="Catalogue">
             <dl>
               <Row label="Products" value={c.catalogue.total} href={link("catalogue:read", "/admin/products")} />

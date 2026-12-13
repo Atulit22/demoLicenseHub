@@ -11,10 +11,10 @@ import { buildAdminApi } from "../admin/api";
 import { createFakePaymentProvider } from "../commerce/providers/fake";
 import { transitionStoredOrder } from "../repositories/orders";
 import { inventoryOverview } from "../repositories/adminCommerce";
-import { fulfilOrder, releaseExpiredReservations } from "../repositories/licences";
+import { releaseExpiredReservations } from "../repositories/licences";
 import { setLogSink } from "../logger";
 import { startTestDatabase, type TestDatabase } from "../testing/testdb";
-import { ADDRESS, CONSENT, createCustomer, createVariant, ENABLED_ENV, NOW, SITE, testDeps } from "../testing/fixtures";
+import { ADDRESS, CONSENT, createCustomer, createVariant, ENABLED_ENV, NOW, SITE, staffChoice, staffFulfil, testDeps } from "../testing/fixtures";
 import { buildHandlers } from "./handlers";
 
 const fake = createFakePaymentProvider({ webhookSecret: ENABLED_ENV.PAYMENT_WEBHOOK_SECRET });
@@ -91,7 +91,9 @@ async function paidOrderBeforeStock(who: { as: string }, lines: [string, number]
   return orderId;
 }
 
-const fulfil = (orderId: string, as = "admin:test-admin") => shop().fulfilmentPost(req("POST", "/api/fulfilment", { as, body: { orderId } }));
+/** The administrator's approval: staff explicitly select the keys (staffChoice models a person picking from stock) and POST them. */
+const fulfilWith = (orderId: string, keys: Record<string, string[]>, as = "admin:test-admin") => shop().fulfilmentPost(req("POST", "/api/fulfilment", { as, body: { orderId, keys } }));
+const fulfil = async (orderId: string, as = "admin:test-admin") => fulfilWith(orderId, await staffChoice(t.db, orderId), as);
 const overview = async () => (await inventoryOverview(t.db, {}, { page: 1, pageSize: 50 })).items;
 const counts = async (variantId: string) => {
   const row = (await overview()).find((r) => r.variantId === variantId)!;
@@ -115,7 +117,11 @@ test("import 5 keys -> order -> pay -> fulfil -> customer sees and reveals the l
 
   const hook = await pay(me, orderId, "pay-key-e2e-1");
   assert.equal(hook.status, 200);
-  assert.deepEqual(await counts(v.id), { available: 4, reserved: 0, sold: 1, total: 5 }, "paid and fulfilled: one key sold, inventory down by one");
+  assert.deepEqual(await counts(v.id), { available: 4, reserved: 1, sold: 0, total: 5 }, "paid: the key stays held, nothing is sold until staff approve");
+  assert.equal(await t.db.licenceAssignment.count(), 0);
+  assert.equal((await fulfil(orderId, "none")).status, 401);
+  assert.equal((await fulfil(orderId)).status, 200, "staff select the key and approve");
+  assert.deepEqual(await counts(v.id), { available: 4, reserved: 0, sold: 1, total: 5 }, "approved: one key sold, inventory down by one");
   const order = await t.db.order.findUniqueOrThrow({ where: { id: orderId } });
   assert.deepEqual([order.status, order.paymentStatus, order.fulfilmentStatus], ["fulfilled", "paid", "fulfilled"]);
 
@@ -140,7 +146,7 @@ test("import 5 keys -> order -> pay -> fulfil -> customer sees and reveals the l
   assert.deepEqual(await counts(v.id), { available: 4, reserved: 0, sold: 1, total: 5 });
 
   // The trail, with no key in it.
-  assert.deepEqual(await eventTypes(orderId), ["licence_assigned", "licence_delivered", "licence_reserved", "order_fulfilled"]);
+  assert.deepEqual(await eventTypes(orderId), ["licence_assigned", "licence_delivered", "licence_reserved", "licence_reserved", "order_fulfilled"]);
   assert.equal(KEYS.some((k) => JSON.stringify(logs).includes(k)), false, "no key in the application logs");
   const trail = JSON.stringify(await t.db.fulfilmentEvent.findMany());
   assert.equal(KEYS.some((k) => trail.includes(k)) || trail.includes(shown), false, "no key, and no ciphertext, in the fulfilment trail");
@@ -148,7 +154,7 @@ test("import 5 keys -> order -> pay -> fulfil -> customer sees and reveals the l
 
 // =============================== the last key ===============================
 
-test("last key (two paid orders, one key): exactly one fulfilment, one safe failure, no duplicate assignment", async () => {
+test("last key (two paid orders, one key selected twice): exactly one fulfilment, one refused approval, no duplicate assignment", async () => {
   const v = await createVariant(t.db, { key: "last2", sku: "LAST2-SKU" });
   const a = await buyer("a2@example.test");
   const b = await buyer("b2@example.test");
@@ -160,24 +166,26 @@ test("last key (two paid orders, one key): exactly one fulfilment, one safe fail
   await t.db.licenceInventory.delete({ where: { id: spare.id } });
   assert.deepEqual(await counts(v.id), { available: 1, reserved: 0, sold: 0, total: 1 });
 
-  const results = await Promise.all([fulfil(oa), fulfil(ob)]);
-  assert.deepEqual(results.map((r) => r.status).sort(), [200, 409]);
-  const loser = results.find((r) => r.status === 409)!;
-  assert.equal((await json(loser)).error.code, "insufficient_stock");
+  // Both approvals select the one remaining key at the same moment: the key is locked, one approval wins, the other is refused untouched.
+  const only = (await t.db.licenceInventory.findFirstOrThrow({ where: { variantId: v.id } })).id;
+  const pick = async (o: string) => Object.fromEntries((await t.db.orderItem.findMany({ where: { orderId: o } })).map((i) => [i.id, [only]]));
+  const results = await Promise.all([fulfilWith(oa, await pick(oa)), fulfilWith(ob, await pick(ob))]);
+  assert.deepEqual(results.map((r) => r.status).sort(), [200, 422]);
+  const loser = results.find((r) => r.status === 422)!;
+  assert.equal((await json(loser)).error.code, "invalid_choice");
   assert.deepEqual(await counts(v.id), { available: 0, reserved: 0, sold: 1, total: 1 });
   const assignments = await t.db.licenceAssignment.findMany();
   assert.equal(assignments.length, 1);
 
   const orders = await t.db.order.findMany({ where: { id: { in: [oa, ob] } } });
   const won = orders.filter((o) => o.fulfilmentStatus === "fulfilled");
-  const lost = orders.filter((o) => o.fulfilmentStatus === "failed");
+  const lost = orders.filter((o) => o.fulfilmentStatus !== "fulfilled");
   assert.equal(won.length, 1);
   assert.equal(lost.length, 1);
-  assert.equal(lost[0].status, "processing", "the losing order stays paid-for and retryable, not fulfilled and not cancelled");
-  assert.ok((await eventTypes(lost[0].id)).includes("fulfilment_failed"));
+  assert.equal(lost[0].status, "paid", "the other order stays paid-for and waiting for staff, not fulfilled and not cancelled");
   assert.ok((await eventTypes(won[0].id)).includes("order_fulfilled"));
 
-  // a restock lets the unlucky customer's order be fulfilled, with a DIFFERENT key
+  // a restock lets staff approve the other order with a DIFFERENT key
   await importKeys("LAST2-SKU", keysOf("LAST2-RESTOCK", 1));
   const retry = await fulfil(lost[0].id);
   assert.equal(retry.status, 200);
@@ -197,7 +205,9 @@ test("two keys, two simultaneous fulfilments -> two different keys, one each", a
   await t.db.licenceInventory.deleteMany({ where: { id: { in: extra.map((k) => k.id) } } });
   assert.equal((await counts(v.id)).available, 2);
 
-  const results = await Promise.all([fulfil(oa), fulfil(ob)]);
+  const ca = await staffChoice(t.db, oa);
+  const cb = await staffChoice(t.db, ob, NOW, Object.values(ca).flat()); // staff pick different keys
+  const results = await Promise.all([fulfilWith(oa, ca), fulfilWith(ob, cb)]);
   assert.deepEqual(results.map((r) => r.status), [200, 200]);
   const assignments = await t.db.licenceAssignment.findMany({ include: { orderItem: true } });
   assert.equal(assignments.length, 2);
@@ -230,6 +240,7 @@ test("quantity 3 -> three different keys on that order line; two products -> eac
   assert.equal(placed.status, 201, JSON.stringify(await placed.clone().json()));
   const orderId = (await json(placed)).order.id as string;
   assert.equal((await pay(me, orderId, "pay-key-qty-1")).status, 200);
+  assert.equal((await fulfil(orderId)).status, 200);
 
   const items = await t.db.orderItem.findMany({ where: { orderId }, include: { assignments: { include: { inventory: true } } } });
   assert.equal(items.length, 2);
@@ -256,6 +267,7 @@ test("revealing one key of a three-unit line marks only that key delivered", asy
   const me = await buyer("part@example.test");
   const orderId = (await json(await placeOrder(me, [[v.publicId, 3]], "order-key-part-1"))).order.id as string;
   assert.equal((await pay(me, orderId, "pay-key-part-1")).status, 200);
+  assert.equal((await fulfil(orderId)).status, 200);
   const list = await json(await shop().licencesGet(req("GET", `/api/orders/${orderId}/licences`, { as: me.as }), ctx({ id: orderId })));
   const [first] = list.items[0].licences as { id: string }[];
   const res = await shop().licenceReveal(req("POST", `/api/orders/${orderId}/licences/${first.id}/reveal`, { as: me.as, body: {} }), ctx({ id: orderId, assignmentId: first.id }));
@@ -290,7 +302,7 @@ test("fulfilling the same order again, even simultaneously, assigns nothing more
   assert.equal(await t.db.licenceAssignment.count(), 2);
 });
 
-test("the payment webhook delivered twice fulfils once", async () => {
+test("the payment webhook delivered twice delivers nothing; staff approve once", async () => {
   const v = await createVariant(t.db, { key: "hook", sku: "HOOK-SKU" });
   await importKeys("HOOK-SKU", keysOf("HOOK", 3));
   const me = await buyer("hook@example.test");
@@ -300,6 +312,8 @@ test("the payment webhook delivered twice fulfils once", async () => {
   const signed = fake.signEvent({ type: "payment.paid", providerPaymentId: payment.providerPaymentId!, amountCents: payment.amountCents, currency: payment.currency });
   const again = await shop().webhook(new Request(`${SITE}/api/payments/webhook/fake`, { method: "POST", headers: signed.headers, body: signed.rawBody }), ctx({ provider: "fake" }));
   assert.equal(again.status, 200);
+  assert.equal(await t.db.licenceAssignment.count(), 0, "payment, delivered twice, still assigns nothing");
+  assert.equal((await fulfil(orderId)).status, 200);
   assert.equal(await t.db.licenceAssignment.count(), 1);
   assert.equal(await t.db.fulfilmentEvent.count({ where: { orderId, type: "order_fulfilled" } }), 1);
 });
@@ -345,7 +359,7 @@ test("a database failure while assigning rolls the whole fulfilment back; the re
 
   await t.sql(`CREATE OR REPLACE FUNCTION test_fail_assign() RETURNS trigger AS $$ BEGIN RAISE EXCEPTION 'simulated database failure'; END; $$ LANGUAGE plpgsql`);
   await t.sql(`CREATE TRIGGER test_fail_assign BEFORE INSERT ON "LicenceAssignment" FOR EACH ROW EXECUTE FUNCTION test_fail_assign()`);
-  await assert.rejects(fulfilOrder(t.db, orderId, { id: "admin:test-admin" }, NOW));
+  await assert.rejects(staffFulfil(t.db, orderId));
   const order = await t.db.order.findUniqueOrThrow({ where: { id: orderId } });
   assert.deepEqual([order.status, order.fulfilmentStatus], ["paid", "unfulfilled"], "the order is exactly as it was");
   assert.equal(await t.db.licenceAssignment.count(), 0);
@@ -370,6 +384,7 @@ test("only the buyer can list or reveal an order's licences; another customer or
   const other = await buyer("other@example.test");
   const orderId = (await json(await placeOrder(owner, [[v.publicId, 1]], "order-key-authz-1"))).order.id as string;
   assert.equal((await pay(owner, orderId, "pay-key-authz-1")).status, 200);
+  assert.equal((await fulfil(orderId)).status, 200);
   const assignment = await t.db.licenceAssignment.findFirstOrThrow();
 
   const as = (who: string) => ({ as: who });

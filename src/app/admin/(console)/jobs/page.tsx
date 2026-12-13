@@ -30,7 +30,7 @@ async function Content({ searchParams }: { searchParams: SP }) {
             <code className="font-mono text-xs">JOBS_SECRET</code> is not set (32+ characters), so <code className="font-mono text-xs">/api/internal/jobs/&lt;name&gt;</code> answers 503 and nothing runs by itself. See docs/JOBS.md.
           </Notice>
         )}
-        <div className="grid gap-4 lg:grid-cols-2">
+        <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
           <Panel title="Jobs">
             <ul className="divide-y divide-line">
               {o.jobs.map((j) => (

@@ -15,6 +15,7 @@ import { finishJobRun, startJobRun } from "../repositories/jobRuns";
 import { releaseExpiredReservations } from "../repositories/licences";
 import { cancelExpiredUnpaidOrders } from "../repositories/orderCancellation";
 import { settleStalePayments } from "./settleStalePayments";
+import { reconcilePayments } from "./reconcilePayments";
 import { sendEmails } from "./sendEmails";
 import { checkIntegrity } from "./checkIntegrity";
 import { alertOperators } from "./alertOperators";
@@ -23,8 +24,13 @@ export interface JobContext {
   db: PrismaClient;
   now: () => Date;
   mail: MailTransport;
-  /** The configured payment provider (an unconfigured one refuses every call, which the jobs treat as "unknown"). */
+  /** The default payment provider (an unconfigured one refuses every call, which the jobs treat as "unknown"). */
   payments: PaymentProvider;
+  /**
+   * The provider recorded on a payment (several providers can be live: Stripe and PayPal). When absent, `payments` is used for every payment
+   * whose provider key matches it, exactly as before.
+   */
+  providerFor?: (paymentProvider: string) => PaymentProvider;
   env: Record<string, string | undefined>;
 }
 
@@ -65,6 +71,13 @@ export const JOBS: readonly JobDef[] = [
     every: "every 5 minutes",
     leaseMs: 10 * 60_000,
     run: settleStalePayments,
+  },
+  {
+    name: "reconcilePayments",
+    description: "Compares recent payments with what Stripe or PayPal holds now (status, amount, refunded total) and raises any difference on Admin > Exceptions. Read-only towards the provider.",
+    every: "every hour",
+    leaseMs: 15 * 60_000,
+    run: reconcilePayments,
   },
   {
     name: "checkIntegrity",

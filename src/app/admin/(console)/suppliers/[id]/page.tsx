@@ -30,7 +30,7 @@ async function Content({ params, searchParams }: { params: IdParams; searchParam
     return (
       <>
         <PageHead back={{ href: "/admin/suppliers", label: "Suppliers" }} title={s.name} description={<span className="flex flex-wrap items-center gap-1.5"><Mono>{s.slug}</Mono><Badge tone={s.active ? "success" : "neutral"}>{s.active ? "Active" : "Inactive"}</Badge><Badge tone={s.agreementConfirmed ? "success" : "warning"}>{s.agreementConfirmed ? "Agreement confirmed" : "Agreement not confirmed"}</Badge></span>} />
-        <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_22rem]">
+        <div className="grid grid-cols-1 gap-4 xl:grid-cols-[minmax(0,1fr)_22rem]">
           <div className="space-y-4">
             <Panel title="Details">
               <SupplierForm mode="edit" supplierId={s.id} initial={{ slug: s.slug, name: s.name, type: s.type, active: s.active }} readOnly={!canWrite} />

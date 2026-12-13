@@ -129,13 +129,13 @@ test("a cancel is refused while a payment is in progress, and after payment (the
   const signed = fake.signEvent({ type: "payment.paid", providerPaymentId: "fake_pay_1", amountCents: p.amountCents, currency: p.currency });
   const wh = await shop().webhook(new Request(`${SITE}/api/payments/webhook/fake`, { method: "POST", headers: signed.headers, body: signed.rawBody }), ctx({ provider: "fake" }));
   assert.equal(wh.status, 200);
-  assert.equal((await t.db.order.findUniqueOrThrow({ where: { id: orderId } })).status, "fulfilled");
+  assert.equal((await t.db.order.findUniqueOrThrow({ where: { id: orderId } })).status, "paid");
 
   const paid = await cancelAsCustomer(alice, orderId);
   assert.equal(paid.status, 409);
   assert.match((await json(paid)).error.message, /paid/);
   assert.equal((await cancelAsAdmin(orderId)).status, 409);
-  assert.equal((await t.db.order.findUniqueOrThrow({ where: { id: orderId } })).status, "fulfilled");
+  assert.equal((await t.db.order.findUniqueOrThrow({ where: { id: orderId } })).status, "paid");
   assert.equal(await t.db.adminAuditLog.count({ where: { action: "order.cancel" } }), 0);
   assert.deepEqual(await inventoryViolations(t), []);
 });
@@ -226,7 +226,7 @@ test("cancellation racing the 'paid' webhook of an in-flight payment: the paymen
   assert.equal(cancel.status, 409); // a payment was in progress, so cancelling was never allowed
   assert.equal(hook.status, 200);
   const order = await t.db.order.findUniqueOrThrow({ where: { id: orderId } });
-  assert.deepEqual([order.status, order.paymentStatus], ["fulfilled", "paid"]);
-  assert.deepEqual(await keyStates(), { assigned: 1 });
+  assert.deepEqual([order.status, order.paymentStatus], ["paid", "paid"]);
+  assert.deepEqual(await keyStates(), { reserved: 1 }, "paid: the key stays held for the order, not assigned");
   assert.deepEqual(await inventoryViolations(t), []);
 });

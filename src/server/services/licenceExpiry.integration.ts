@@ -11,7 +11,7 @@ import { setLogSink } from "../logger";
 import { assignInTransaction, countAvailable } from "../repositories/licences";
 import { inventoryViolations } from "../testing/invariants";
 import { startTestDatabase, type TestDatabase } from "../testing/testdb";
-import { ADDRESS, CONSENT, createCustomer, createVariant, ENABLED_ENV, NOW, SITE, testDeps } from "../testing/fixtures";
+import { ADDRESS, CONSENT, createCustomer, createVariant, ENABLED_ENV, staffFulfil, NOW, SITE, testDeps } from "../testing/fixtures";
 import { buildHandlers } from "./handlers";
 import { buildSupportHandlers } from "./supportHandlers";
 
@@ -205,6 +205,7 @@ test("the customer's licence list carries the supplier-confirmed expiry (UTC) an
   const pay = await json(await shop().paymentsPost(new Request(`${SITE}/api/payments`, { method: "POST", headers: { origin: SITE, "content-type": "application/json", "x-test-session": as, "idempotency-key": "pay-key-0001" }, body: JSON.stringify({ orderId: order.id }) })));
   const providerPaymentId = new URL(pay.redirectUrl).searchParams.get("payment")!;
   assert.equal((await shop().devFakePayment(req("POST", "/api/dev/fake-payment", { body: { providerPaymentId, outcome: "paid" } }))).status, 200);
+  assert.equal((await staffFulfil(t.db, order.id)).ok, true); // payment never delivers; staff select the key
 
   const list = async () => (await json(await shop().licencesGet(req("GET", `/api/orders/${order.id}/licences`, { as }), ctx({ id: order.id })))).items[0].licences as { id: string; expiresAt: string | null }[];
   assert.equal((await list())[0].expiresAt, null, "no date recorded: none shown, none invented");
@@ -227,6 +228,7 @@ async function boughtKey(email: string, n: number) {
   const pay = await json(await shop().paymentsPost(new Request(`${SITE}/api/payments`, { method: "POST", headers: h({ "idempotency-key": `pay-key-${String(n).padStart(4, "0")}` }), body: JSON.stringify({ orderId: order.id }) })));
   const providerPaymentId = new URL(pay.redirectUrl).searchParams.get("payment")!;
   assert.equal((await shop().devFakePayment(req("POST", "/api/dev/fake-payment", { body: { providerPaymentId, outcome: "paid" } }))).status, 200);
+  assert.equal((await staffFulfil(t.db, order.id)).ok, true); // payment never delivers; staff select the key
   const list = async () => (await json(await shop().licencesGet(req("GET", `/api/orders/${order.id}/licences`, { as }), ctx({ id: order.id })))).items[0].licences as { id: string; status: string; expiresAt: string | null; revealBlocked: boolean }[];
   const [assignment] = await list();
   const reveal = () => shop().licenceReveal(req("POST", `/api/orders/${order.id}/licences/${assignment.id}/reveal`, { as, body: {} }), ctx({ id: order.id, assignmentId: assignment.id }));
@@ -313,7 +315,8 @@ test("the customer can ask support about a blocked key; an administrator replace
   assert.equal(opened.status, 201, "the blocked key can be reported");
   const ticketId = (await json(opened)).ticket.id as string;
 
-  const done = await decide(ticketId, { confirm: true, decision: "replace", note: "Sorry: the supplier's term had ended. Here is a fresh key." });
+  const chosen = (await t.db.licenceInventory.findFirstOrThrow({ where: { status: "available", expiresAt: null }, select: { id: true } })).id; // staff choose it: nothing is picked automatically
+  const done = await decide(ticketId, { confirm: true, decision: "replace", replacementInventoryId: chosen, note: "Sorry: the supplier's term had ended. Here is a fresh key." });
   assert.equal(done.status, 200);
   const old = await t.db.licenceInventory.findUniqueOrThrow({ where: { id: b.inventoryId }, select: { status: true } });
   assert.equal(old.status, "invalid", "the expired key is withdrawn");
@@ -344,8 +347,10 @@ test("replacement never hands out another expired key: when only expired stock r
   await setExpiry(b.inventoryId, hours(-1));
   for (const k of keys) if (k.id !== b.inventoryId) await setExpiry(k.id, hours(-2)); // the rest of the stock has expired too
   const ticketId = (await json(await report(b))).ticket.id as string;
-  const refused = await decide(ticketId, { confirm: true, decision: "replace", note: "Trying to replace it." });
+  const expiredSpare = keys.find((k) => k.id !== b.inventoryId)!.id;
+  const refused = await decide(ticketId, { confirm: true, decision: "replace", replacementInventoryId: expiredSpare, note: "Trying to replace it." });
   assert.equal(refused.status, 409);
+  assert.equal((await t.db.licenceInventory.findUniqueOrThrow({ where: { id: expiredSpare } })).status, "available", "the expired spare was not assigned");
   assert.equal((await t.db.licenceInventory.findUniqueOrThrow({ where: { id: b.inventoryId } })).status, "assigned", "unchanged");
   assert.equal(await t.db.licenceReport.count({ where: { status: "open" } }), 1, "the report is still open for a refund or a different decision");
 });

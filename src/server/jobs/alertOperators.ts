@@ -38,6 +38,7 @@ export async function alertOperators(ctx: JobContext): Promise<JobSummary> {
     { name: "releaseExpiredReservations", expectEveryMs: 60_000 },
     { name: "settleStalePayments", expectEveryMs: 5 * 60_000 },
     { name: "checkIntegrity", expectEveryMs: 60 * 60_000 },
+    { name: "reconcilePayments", expectEveryMs: 60 * 60_000 },
   ]);
   return { ...stock, ...tickets, ...expiring, ...heartbeat };
 }

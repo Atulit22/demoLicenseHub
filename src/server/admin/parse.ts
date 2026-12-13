@@ -600,15 +600,23 @@ export function parseConfirmedReason(body: unknown): Result<{ reason: string }> 
 export interface LicenceReportDecisionBody {
   decision: "replace" | "invalidate" | "decline";
   note: string;
+  /** Manual fulfilment: a replacement is NEVER picked by the system. "replace" must name the inventory entry the staff member chose; any other decision must not. */
+  replacementInventoryId: string | null;
 }
 export function parseLicenceReportDecision(body: unknown): Result<LicenceReportDecisionBody> {
   const r = asRecord(body);
   if (!r.ok) return r;
-  const errors = unknownKeys(r.value, ["confirm", "decision", "note"]);
+  const errors = unknownKeys(r.value, ["confirm", "decision", "note", "replacementInventoryId"]);
   if (r.value.confirm !== true) errors.push("confirm must be true");
   if (r.value.decision !== "replace" && r.value.decision !== "invalidate" && r.value.decision !== "decline") errors.push("decision must be replace, invalidate or decline");
   const note = text(r.value, "note", errors, { min: 5, max: 1000, required: true });
-  return errors.length ? fail(...errors) : ok({ decision: r.value.decision as LicenceReportDecisionBody["decision"], note: note! });
+  const given = r.value.replacementInventoryId;
+  let replacementInventoryId: string | null = null;
+  if (r.value.decision === "replace") {
+    if (!isId(given)) errors.push("replacementInventoryId: choose the replacement key (a replacement is never picked automatically)");
+    else replacementInventoryId = given;
+  } else if (given !== undefined && given !== null) errors.push("replacementInventoryId is only valid with decision replace");
+  return errors.length ? fail(...errors) : ok({ decision: r.value.decision as LicenceReportDecisionBody["decision"], note: note!, replacementInventoryId });
 }
 
 // ---------- refunds ----------

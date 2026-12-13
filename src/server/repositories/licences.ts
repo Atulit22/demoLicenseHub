@@ -8,7 +8,7 @@
 // Reservation + assignment + the order's fulfilment state change happen in one transaction: a shortage on
 // any line rolls back every line, and the key never leaves the pool.
 
-import { inTransaction, isUniqueViolation, type Db, type Prisma, type PrismaClient } from "../db/prisma";
+import { inTransaction, isUniqueViolation, Prisma, type Db, type PrismaClient } from "../db/prisma";
 import { LicenceError } from "../commerce/licence";
 import { setFulfilmentStatus, transitionOrder, type Actor, type Order } from "../commerce/order";
 import { encryptSecret, fingerprintSecret } from "../commerce/security";
@@ -19,7 +19,7 @@ import { enqueueEmail } from "./emailOutbox";
 import { raiseException, resolveBySystem } from "./opsExceptions";
 import { orderIdsOfItems, recordFulfilmentEvents, recordReleases } from "./fulfilmentEvents";
 import { getOrderById, lockOrder, persistOrderChange } from "./orders";
-import { RESERVATION_TTL_MS, reserveInTransaction } from "./reservations";
+import { RESERVATION_TTL_MS } from "./reservations";
 
 export { RESERVATION_TTL_MS, reserveInTransaction, type LineRequest } from "./reservations";
 
@@ -83,22 +83,60 @@ export async function assignInTransaction(tx: Prisma.TransactionClient, orderIte
   if (ended > 0) throw new LicenceError("reservation_expired", "a reserved licence passed its supplier-confirmed expiry before it could be delivered");
   for (const k of reserved) assertLicenceTransition(k.status, "assigned");
   const ids = reserved.map((k) => k.id);
-  await tx.licenceAssignment.createMany({ data: ids.map((inventoryId) => ({ orderItemId, inventoryId, assignedAt: now })) });
+  await tx.licenceAssignment.createMany({ data: ids.map((inventoryId) => ({ orderItemId, inventoryId, assignedAt: now, assignedBy: actor })) });
   await tx.licenceInventory.updateMany({ where: { id: { in: ids } }, data: { status: "assigned", reservedUntil: null } });
   const orderOf = await orderIdsOfItems(tx, [orderItemId]);
   if (orderOf.has(orderItemId)) await recordFulfilmentEvents(tx, [{ orderId: orderOf.get(orderItemId)!, orderItemId, type: "licence_assigned", actor, detail: { quantity: ids.length, licenceIds: ids } }]);
   return ids;
 }
 
-export type FulfilOutcome = { ok: true; order: Order; already: boolean } | { ok: false; code: "order_not_found" | "order_not_ready" | "insufficient_stock" | "unfulfillable_item"; message?: string };
+export type FulfilOutcome = { ok: true; order: Order; already: boolean } | { ok: false; code: "order_not_found" | "order_not_ready" | "insufficient_stock" | "unfulfillable_item" | "invalid_choice"; message?: string };
+
+/** The keys a staff member explicitly selected, per order item: order item id -> inventory ids (exactly the item's quantity). EVERY line must be named. */
+export type KeyChoice = Readonly<Record<string, readonly string[]>>;
 
 /**
- * Fulfils a paid order: reserve and assign a key for every unit, move fulfilment to `fulfilled` and the order
- * to `fulfilled`, all in one transaction. Repeating the call on a fulfilled order changes nothing. On shortage
- * everything rolls back, the order's fulfilment is then marked `failed` (for a human to act on), and no key
- * is invented.
+ * Makes `ids` the keys held for one order item (inside the caller's transaction, which holds the order lock), so a person's pick replaces the
+ * system's. Every chosen key is locked and must be: this item's product, not past its supplier-confirmed expiry, and either in stock or
+ * already held for THIS item (or a lapsed hold). Anything else (another buyer's hold, an assigned or revoked key, a different product, a
+ * duplicate id, the wrong count) refuses the whole choice and changes nothing. Keys the item held that were not chosen go back to stock.
  */
-export async function fulfilOrder(client: PrismaClient, orderId: string, actor: Actor, now: Date, ttlMs = RESERVATION_TTL_MS, notify?: { siteUrl: string | null }): Promise<FulfilOutcome> {
+async function chooseKeysInTransaction(tx: Prisma.TransactionClient, item: { id: string; variantId: string | null; quantity: number }, ids: readonly string[], now: Date, ttlMs: number, actor: string): Promise<void> {
+  const refuse = (why: string): never => { throw new LicenceError("invalid_choice", why); };
+  if (!item.variantId) return refuse("the item no longer links to a product");
+  if (new Set(ids).size !== ids.length) return refuse("a key was chosen twice");
+  if (ids.length !== item.quantity) return refuse(`this line needs exactly ${item.quantity} key${item.quantity === 1 ? "" : "s"}`);
+  const rows = await tx.$queryRaw<{ id: string; variantId: string; status: string; reservedUntil: Date | null; reservedForOrderItemId: string | null; expiresAt: Date | null }[]>(Prisma.sql`
+    SELECT id, "variantId", status::text AS status, "reservedUntil", "reservedForOrderItemId", "expiresAt" FROM "LicenceInventory"
+    WHERE id IN (${Prisma.join([...ids])})
+    ORDER BY id
+    FOR UPDATE`);
+  if (rows.length !== ids.length) return refuse("a chosen key does not exist");
+  for (const k of rows) {
+    if (k.variantId !== item.variantId) return refuse("a chosen key belongs to a different product");
+    if (k.expiresAt !== null && k.expiresAt <= now) return refuse("a chosen key is past its supplier-confirmed expiry");
+    const mine = k.status === "reserved" && k.reservedForOrderItemId === item.id;
+    const lapsed = k.status === "reserved" && k.reservedUntil !== null && k.reservedUntil <= now;
+    if (!(k.status === "available" || mine || lapsed)) return refuse("a chosen key is not in stock");
+  }
+  const releasing = await tx.licenceInventory.findMany({ where: { reservedForOrderItemId: item.id, status: "reserved", id: { notIn: [...ids] } }, select: { id: true, reservedForOrderItemId: true } });
+  if (releasing.length) {
+    await tx.licenceInventory.updateMany({ where: { id: { in: releasing.map((k) => k.id) }, status: "reserved" }, data: { status: "available", reservedUntil: null, reservedForOrderItemId: null } });
+    await recordReleases(tx, releasing, "replaced by a key chosen by staff", actor);
+  }
+  await tx.licenceInventory.updateMany({ where: { id: { in: [...ids] } }, data: { status: "reserved", reservedUntil: new Date(now.getTime() + ttlMs), reservedForOrderItemId: item.id } });
+  const orderOf = await orderIdsOfItems(tx, [item.id]);
+  if (orderOf.has(item.id)) await recordFulfilmentEvents(tx, [{ orderId: orderOf.get(item.id)!, orderItemId: item.id, type: "licence_reserved", actor, detail: { quantity: ids.length, licenceIds: [...ids], chosenBy: "staff" } }]);
+}
+
+/**
+ * Fulfils a PAID order with the keys a staff member explicitly selected (manual fulfilment): the ONLY place a key is assigned to a customer.
+ * Nothing calls this from payment confirmation, a webhook, a capture or a job; only the administrator approval endpoint does
+ * (see the guard test in manualFulfilment.integration.ts). `choice` must name every order line with exactly its quantity of keys; a missing
+ * or partial selection completes nothing. Each chosen key is locked and validated in the transaction, then assigned to the order item with
+ * the staff member and time recorded. Repeating the call on a fulfilled order changes nothing, and two simultaneous approvals assign once.
+ */
+export async function fulfilOrder(client: PrismaClient, orderId: string, actor: Actor, now: Date, ttlMs = RESERVATION_TTL_MS, notify: { siteUrl: string | null } | undefined, choice: KeyChoice | undefined): Promise<FulfilOutcome> {
   try {
     return await inTransaction(client, async (tx): Promise<FulfilOutcome> => {
       await lockOrder(tx, orderId);
@@ -113,14 +151,11 @@ export async function fulfilOrder(client: PrismaClient, orderId: string, actor: 
       if (order.fulfilmentStatus === "unfulfilled" || order.fulfilmentStatus === "failed") order = setFulfilmentStatus(order, "processing");
 
       const lines = order.items.map((i) => ({ orderItemId: i.id, variantId: i.variantId, quantity: i.quantity }));
-      // Keys were reserved when the order was created. Keep the ones that are still this item's (even if the hold has
-      // lapsed, provided nobody else took the key meanwhile: the update re-checks ownership once any row lock is released),
-      // and reserve only what is missing. A shortage throws, which rolls everything back.
-      for (const l of lines) {
-        const kept = await tx.licenceInventory.updateMany({ where: { reservedForOrderItemId: l.orderItemId, status: "reserved" }, data: { reservedUntil: new Date(now.getTime() + ttlMs) } });
-        const missing = l.quantity - kept.count;
-        if (missing > 0) await reserveInTransaction(tx, [{ ...l, quantity: missing }], now, ttlMs, actor.id);
-      }
+      // EXPLICIT SELECTION IS REQUIRED. The keys held at checkout are a stock hold, not a choice: they are assigned only if staff select them.
+      const known = new Set(order.items.map((i) => i.id));
+      if (!choice || Object.keys(choice).some((k) => !known.has(k))) throw new LicenceError("invalid_choice", "select the licence key for every line of this order");
+      if (order.items.some((i) => !choice[i.id] || choice[i.id].length === 0)) throw new LicenceError("invalid_choice", "select the licence key for every line of this order");
+      for (const i of order.items) await chooseKeysInTransaction(tx, i, choice[i.id], now, ttlMs, actor.id);
       for (const l of lines) await assignInTransaction(tx, l.orderItemId, now, actor.id);
 
       order = transitionOrder(setFulfilmentStatus(order, "fulfilled"), "fulfilled", actor, "licences assigned", now);
@@ -138,6 +173,7 @@ export async function fulfilOrder(client: PrismaClient, orderId: string, actor: 
       return { ok: true, order, already: false };
     });
   } catch (e) {
+    if (e instanceof LicenceError && e.code === "invalid_choice") return { ok: false, code: "invalid_choice", message: e.message };
     if (e instanceof LicenceError && e.code === "insufficient_stock") {
       log("warn", "fulfilment.insufficient_stock", { orderId });
       await markFulfilmentFailed(client, orderId, actor, now, notify);
@@ -228,4 +264,34 @@ export function releaseReservation(client: PrismaClient, orderItemId: string, ac
     await recordReleases(tx, held, "released", actor);
     return released.count;
   });
+}
+
+/**
+ * Manual fulfilment, replacement of a REPORTED key: assigns the ONE key a staff member chose to an order line that already holds other keys.
+ * Together with `assignInTransaction` this is the only code that creates a LicenceAssignment (guard test in manualFulfilment.integration.ts):
+ * nothing picks a replacement by itself. The chosen key is locked and must be this line's product, not past its supplier-confirmed expiry and
+ * in stock (or a lapsed hold); a key reserved for another buyer, assigned, withdrawn or of another product refuses the choice and changes nothing.
+ * Returns the new assignment id. The key stays `assigned` until the customer reveals it, exactly like a first delivery.
+ */
+export async function assignChosenReplacementInTransaction(tx: Prisma.TransactionClient, item: { id: string; variantId: string | null }, inventoryId: string, now: Date, actor: string): Promise<string> {
+  const refuse = (why: string): never => { throw new LicenceError("invalid_choice", why); };
+  if (!item.variantId) return refuse("the item no longer links to a product");
+  const rows = await tx.$queryRaw<{ variantId: string; status: string; reservedUntil: Date | null; expiresAt: Date | null }[]>(Prisma.sql`
+    SELECT "variantId", status::text AS status, "reservedUntil", "expiresAt" FROM "LicenceInventory" WHERE id = ${inventoryId} FOR UPDATE`);
+  const k = rows[0];
+  if (!k) return refuse("the chosen key does not exist");
+  if (k.variantId !== item.variantId) return refuse("the chosen key belongs to a different product");
+  if (k.expiresAt !== null && k.expiresAt <= now) return refuse("the chosen key is past its supplier-confirmed expiry");
+  const lapsed = k.status === "reserved" && k.reservedUntil !== null && k.reservedUntil <= now;
+  if (!(k.status === "available" || lapsed)) return refuse("the chosen key is not in stock");
+  // The same order as a first delivery: the key is HELD FOR THIS LINE first (the database refuses an assignment to a line the key is not held for),
+  // then the assignment is created, then the key becomes `assigned`.
+  if (k.status === "available") assertLicenceTransition("available", "reserved");
+  await tx.licenceInventory.update({ where: { id: inventoryId }, data: { status: "reserved", reservedUntil: new Date(now.getTime() + 60_000), reservedForOrderItemId: item.id } });
+  const created = await tx.licenceAssignment.create({ data: { orderItemId: item.id, inventoryId, assignedAt: now, assignedBy: actor }, select: { id: true } });
+  assertLicenceTransition("reserved", "assigned");
+  await tx.licenceInventory.update({ where: { id: inventoryId }, data: { status: "assigned", reservedUntil: null } });
+  const orderOf = await orderIdsOfItems(tx, [item.id]);
+  if (orderOf.has(item.id)) await recordFulfilmentEvents(tx, [{ orderId: orderOf.get(item.id)!, orderItemId: item.id, type: "licence_assigned", actor, detail: { reason: "replacement for a reported key", quantity: 1, licenceIds: [inventoryId], chosenBy: "staff" } }]);
+  return created.id;
 }

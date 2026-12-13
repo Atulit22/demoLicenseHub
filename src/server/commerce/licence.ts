@@ -24,7 +24,7 @@ export interface LicenceRecord {
   deliveredAt: Date | null;
 }
 
-export type LicenceErrorCode = "duplicate_key" | "empty_key" | "insufficient_stock" | "no_reservation" | "reservation_expired" | "already_assigned" | "not_found";
+export type LicenceErrorCode = "duplicate_key" | "empty_key" | "insufficient_stock" | "no_reservation" | "reservation_expired" | "already_assigned" | "not_found" | "invalid_choice";
 export class LicenceError extends Error {
   readonly code: LicenceErrorCode;
   constructor(code: LicenceErrorCode, message?: string) {

@@ -81,7 +81,7 @@ async function Content() {
           </ul>
         </Panel>
         <ProxyPanel />
-        <div className="grid gap-4 lg:grid-cols-2">
+        <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
           <Panel title="Commerce">
             <KV
               columns={1}
@@ -96,13 +96,14 @@ async function Content() {
             <KV
               columns={1}
               items={[
-                { label: "Provider", value: c.payment.provider ?? "None selected" },
+                { label: "Offered at checkout", value: c.payment.providers.length ? c.payment.providers.join(", ") : "None selected" },
                 { label: "Provider connection", value: <Badge tone={c.payment.providerImplementation === "stripe_live" ? "warning" : c.payment.providerImplementation === "not_connected" ? "neutral" : "info"}>{{ stripe_live: "Stripe, LIVE keys (real money)", stripe_test: "Stripe, test mode", fake: "Development fake (no money)", not_connected: "Not connected" }[c.payment.providerImplementation]}</Badge> },
                 { label: "API credentials", value: stateBadge(c.payment.credentials) },
                 { label: "Webhook secret", value: stateBadge(c.payment.webhookSecret) },
+                { label: "PayPal", value: c.payment.paypal.listed || c.payment.paypal.implementation !== "not_connected" ? <Badge tone={c.payment.paypal.implementation === "paypal_live" ? "warning" : c.payment.paypal.implementation === "not_connected" ? "danger" : "info"}>{{ paypal_live: "PayPal, LIVE (real money)", paypal_sandbox: "PayPal, sandbox", not_connected: "Not connected" }[c.payment.paypal.implementation]}{c.payment.paypal.listed ? "" : " (not offered)"}</Badge> : "Not offered" },
               ]}
             />
-            <p className="mt-3 text-xs text-fg-muted">The Stripe adapter is built in and is used when PAYMENT_PROVIDER=stripe with valid keys. It has been tested here only against a stubbed Stripe; a Stripe test-mode run is still required before live keys (docs/PAYMENTS-STRIPE.md).</p>
+            <p className="mt-3 text-xs text-fg-muted">Stripe (card) and PayPal are built in; PAYMENT_PROVIDERS lists which are offered at checkout. Both have been tested here only against stubbed provider APIs: a Stripe test-mode run and a PayPal sandbox run are still required before live credentials (docs/PAYMENTS-STRIPE.md, docs/PAYMENTS-PAYPAL.md).</p>
           </Panel>
           <Panel title="Platform">
             <KV

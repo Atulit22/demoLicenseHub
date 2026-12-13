@@ -34,16 +34,17 @@ export function SupportReply({ ticketId, status }: { ticketId: string; status: s
 
 /**
  * Decide a customer's report that a licence key does not work. "Replace" withdraws the reported key for good (it is never resold) and assigns a
- * different key of the same product; "Withdraw only" does the first half; "Decline" changes nothing. The server checks every rule again and says
+ * different key of the same product THAT THE ADMINISTRATOR CHOOSES (manual fulfilment: never picked automatically); "Withdraw only" does the first half; "Decline" changes nothing. The server checks every rule again and says
  * why when it refuses (no stock, a payment dispute open, key already withdrawn). The note is shown to the customer: never put a key in it.
  */
-export function LicenceReportDecision({ ticketId, replacementAvailable }: { ticketId: string; replacementAvailable: boolean }) {
+export function LicenceReportDecision({ ticketId, replacementAvailable, candidates }: { ticketId: string; replacementAvailable: boolean; candidates: { id: string; supplier: string | null; addedAt: string; expiresAt: string | null }[] }) {
   const { state, run, busy } = useSaver();
+  const [chosen, setChosen] = useState("");
   const [decision, setDecision] = useState<"replace" | "invalidate" | "decline">(replacementAvailable ? "replace" : "decline");
   async function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     const f = new FormData(e.currentTarget);
-    await run(() => call(`/api/admin/support/${ticketId}/licence-decision`, { method: "POST", body: { confirm: true, decision, note: String(f.get("note") ?? "") } }), {
+    await run(() => call(`/api/admin/support/${ticketId}/licence-decision`, { method: "POST", body: { confirm: true, decision, note: String(f.get("note") ?? ""), ...(decision === "replace" ? { replacementInventoryId: chosen } : {}) } }), {
       saved: decision === "replace" ? "The key was withdrawn and a replacement assigned. The customer has been emailed." : decision === "invalidate" ? "The key was withdrawn. The customer has been emailed." : "Report declined. The customer has been emailed.",
     });
   }
@@ -60,10 +61,19 @@ export function LicenceReportDecision({ ticketId, replacementAvailable }: { tick
         ]}
         hint={replacementAvailable ? undefined : "No available key of this product is in stock to replace it with. Restock first, or withdraw the key without a replacement."}
       />
+      {decision === "replace" && (
+        <SelectInput
+          label="Replacement key (you choose it; nothing is assigned automatically)"
+          value={chosen}
+          onChange={(e) => setChosen(e.target.value)}
+          options={[{ value: "", label: "Select a key…" }, ...candidates.map((k, i) => ({ value: k.id, label: `#${i + 1} · ${k.supplier ?? "no supplier"} · added ${k.addedAt.slice(0, 10)}${k.expiresAt ? ` · expires ${k.expiresAt.slice(0, 10)}` : ""} · ref ${k.id.slice(-6)}` }))]}
+          hint="Only in-stock, unexpired keys of this product are listed. The key's value is never shown here."
+        />
+      )}
       {decision !== "decline" && <p className="text-xs text-fg-muted">The reported key becomes invalid and is never sold again. This cannot be undone here.</p>}
       <TextArea label="Note to the customer" name="note" rows={3} required minLength={5} maxLength={1000} hint="The customer reads this on the ticket. Never include a licence key." />
       <div className="flex flex-wrap items-center gap-3">
-        <SubmitButton busy={busy} tone={decision === "decline" ? "primary" : "danger"}>{decision === "replace" ? "Replace key" : decision === "invalidate" ? "Withdraw key" : "Decline report"}</SubmitButton>
+        <SubmitButton busy={busy} disabled={decision === "replace" && chosen === ""} tone={decision === "decline" ? "primary" : "danger"}>{decision === "replace" ? "Replace key" : decision === "invalidate" ? "Withdraw key" : "Decline report"}</SubmitButton>
         <SaveMessage state={state} />
       </div>
     </form>

@@ -30,7 +30,7 @@ async function Content({ params }: { params: IdParams }) {
     return (
       <>
         <PageHead back={{ href: "/admin/support", label: "Support" }} title={t.subject} description={<span className="font-mono">{t.number}</span>} />
-        <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_320px]">
+        <div className="grid grid-cols-1 gap-4 lg:grid-cols-[minmax(0,1fr)_320px]">
           <div className="space-y-4">
             <Panel title="Conversation">
               <ol className="space-y-3">
@@ -75,7 +75,7 @@ async function Content({ params }: { params: IdParams }) {
                 <p className="mt-3 text-xs text-fg-muted">The key itself is never shown here. Use the supplier and batch details above to claim a credit or replacement from the supplier.</p>
                 {lr.status === "open" && (can(ctx, "licences:manage") && canManage ? (
                   <div className="mt-4 border-t border-line pt-4">
-                    <LicenceReportDecision ticketId={t.id} replacementAvailable={lr.replacementAvailable} />
+                    <LicenceReportDecision ticketId={t.id} replacementAvailable={lr.replacementAvailable} candidates={lr.replacementCandidates} />
                   </div>
                 ) : (
                   <Notice tone="info">Deciding a licence report needs licences:manage and support:manage.</Notice>

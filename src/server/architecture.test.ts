@@ -67,6 +67,7 @@ test(".env.example lists exactly the variables the code reads, with no values fi
   );
   for (const v of ["CATALOGUE_APPROVED_DIR"]) read.delete(v); // optional build/runtime override documented in data/catalogue/README.md
   read.delete("NODE_ENV");
+  read.delete("FULFILMENT_MODE"); // REMOVED setting: config.ts and envCheck.ts read it only to refuse it (fulfilment is always manual), so it is deliberately not documented
   read.delete("NEXT_RUNTIME"); // set by Next itself (tells the catalogue it runs under Next, where its cache exists)
   read.delete("NEXT_PHASE"); // set by Next itself (commerce/config.ts stays quiet while `next build` prerenders)
   for (const v of ["NETLIFY", "AWS_LAMBDA_FUNCTION_NAME", "URL"]) read.delete(v); // set by the Netlify platform itself (docs/NETLIFY.md), never by an operator

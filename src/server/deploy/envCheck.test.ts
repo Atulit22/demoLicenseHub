@@ -123,6 +123,11 @@ test("tax rules, SMTP, MFA, hold minutes and browser-exposed secrets", () => {
   assert.ok(fails(checkEnv({ ...GOOD, [PUB + "JOBS_SECRET"]: JOBS }, "staging")).includes("NEXT_PUBLIC_*"));
 });
 
+test("FULFILMENT_MODE no longer exists: unset is fine, ANY value (auto, manual, a typo) fails, so nobody believes automatic delivery is still available", () => {
+  assert.deepEqual(levels(checkEnv({ ...GOOD }, "staging"), "FULFILMENT_MODE"), []);
+  for (const v of ["auto", "manual", "automatic", "AUTO ", "yes", "0"]) assert.deepEqual(levels(checkEnv({ ...GOOD, FULFILMENT_MODE: v }, "production"), "FULFILMENT_MODE"), ["FAIL"], v);
+});
+
 test("no finding ever contains a value, a fragment of one, a host or a user name (every value is a sentinel, good and bad alike)", () => {
   const sentinels: Record<string, string> = {
     NEXT_PUBLIC_SITE_URL: "http://sentinelsite.invalid/path-zz91",

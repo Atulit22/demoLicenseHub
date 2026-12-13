@@ -17,6 +17,15 @@ test("production policy: same-origin scripts and connections, no eval, no plugin
   assert.equal(/https?:\/\/[a-z]/i.test(header), false, "no third-party origin is allowed");
 });
 
+test("checkout policy (PayPal offered): PayPal's SDK origins for scripts, frames and connections, nothing else widened", () => {
+  const base = cspDirectives({ dev: false });
+  const d = cspDirectives({ dev: false, paypal: true });
+  for (const k of ["script-src", "connect-src", "frame-src"]) for (const o of ["https://www.paypal.com", "https://*.paypal.com", "https://*.paypalobjects.com"]) assert.ok(d[k].includes(o), `${k} ${o}`);
+  for (const k of ["default-src", "style-src", "img-src", "font-src", "object-src", "base-uri", "frame-ancestors", "form-action"]) assert.deepEqual(d[k], base[k], k);
+  assert.equal(d["script-src"].includes("'unsafe-eval'"), false);
+  assert.equal(base["frame-src"], undefined, "the site-wide policy allows no frame source beyond default-src 'self'");
+});
+
 test("development policy adds only what hot reload needs", () => {
   const dev = cspDirectives({ dev: true });
   assert.ok(dev["script-src"].includes("'unsafe-eval'"));

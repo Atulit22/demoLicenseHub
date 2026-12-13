@@ -1053,7 +1053,7 @@ test("GET /api/commerce/status says only whether ordering is open: closed when t
     assert.equal(res.status, 200);
     return json(res);
   };
-  assert.deepEqual(await status(ENABLED_ENV), { open: true, countries: ["XX"] });
+  assert.deepEqual(await status(ENABLED_ENV), { open: true, countries: ["XX"], paymentMethods: [{ key: "fake", label: "Test payment (development)" }] });
   assert.deepEqual(await status({ ...ENABLED_ENV, TAX_RULES_JSON: undefined }), { open: false, countries: [] }, "commerce requested but tax rules missing: not open");
   assert.deepEqual(await status({}), { open: false, countries: [] });
 });

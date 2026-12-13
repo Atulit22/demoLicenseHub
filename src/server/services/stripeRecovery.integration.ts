@@ -111,7 +111,7 @@ test("REPRODUCTION: a payment whose session id was never stored is paid at Strip
   const res = await webhook(completed("evt_r1", session(cs, { orderId: order.id, paymentId: p.id })));
   assert.equal(res.status, 200, `webhook answered ${res.status} ${JSON.stringify(await json(res))}`);
   const row = await t.db.order.findUniqueOrThrow({ where: { id: order.id } });
-  assert.deepEqual([row.paymentStatus, row.fulfilmentStatus], ["paid", "fulfilled"]);
+  assert.deepEqual([row.paymentStatus, row.fulfilmentStatus], ["paid", "unfulfilled"]);
 });
 
 async function started() {
@@ -134,7 +134,7 @@ test("the checkout request carries the payment attempt id to Stripe as metadata"
   assert.equal(q.get("metadata[orderId]"), order.id);
 });
 
-test("recovery: the reference is attached exactly once, the order is fulfilled once, a duplicate and a concurrent pair change nothing", async () => {
+test("recovery: the reference is attached exactly once, the order is paid once and nothing is delivered, a duplicate and a concurrent pair change nothing", async () => {
   const { order, p, cs } = await started();
   await lose(p.id);
   const evt = completed("evt_a", session(cs, { orderId: order.id, paymentId: p.id }));
@@ -142,8 +142,8 @@ test("recovery: the reference is attached exactly once, the order is fulfilled o
   assert.deepEqual([a.status, b.status], [200, 200]);
   assert.equal((await t.db.payment.findUniqueOrThrow({ where: { id: p.id } })).providerPaymentId, cs);
   assert.equal(await t.db.invoice.count(), 1);
-  assert.equal(await t.db.licenceInventory.count({ where: { status: "assigned" } }), 1);
-  assert.equal(await t.db.licenceAssignment.count(), 1);
+  assert.equal(await t.db.licenceInventory.count({ where: { status: "assigned" } }), 0); // payment delivers nothing
+  assert.equal(await t.db.licenceAssignment.count(), 0);
   assert.equal((await json(await webhook(evt))).outcome, "duplicate");
   assert.equal(await t.db.invoice.count(), 1);
   assert.deepEqual(await inventoryViolations(t), []);
@@ -230,7 +230,7 @@ test("attachment FAILS (database error): no success response, payment stays pend
   const res = await webhook(completed("evt_after", session(`cs_test_${order.id}:pay-key-0001`, { orderId: order.id, paymentId: p.id })));
   assert.equal(res.status, 200);
   const row = await t.db.order.findUniqueOrThrow({ where: { id: order.id } });
-  assert.deepEqual([row.paymentStatus, row.fulfilmentStatus], ["paid", "fulfilled"]);
+  assert.deepEqual([row.paymentStatus, row.fulfilmentStatus], ["paid", "unfulfilled"]);
 });
 
 test("attachment returns 'conflict' (the session id is already on another payment): no success response, nothing overwritten, a person is told", async () => {
@@ -245,12 +245,12 @@ test("attachment returns 'conflict' (the session id is already on another paymen
   assert.equal((await exceptions("payment_reference_unsaved")).length, 1);
 });
 
-test("ordinary path is unchanged: normal checkout stores the reference, pays and fulfils; a healthy payment raises nothing", async () => {
+test("ordinary path is unchanged: normal checkout stores the reference, pays and waits for staff; a healthy payment raises nothing", async () => {
   const { order, p, cs } = await started();
   assert.match(cs, /^cs_test_/);
   assert.equal((await webhook(completed("evt_ok", session(cs, { orderId: order.id, paymentId: p.id })))).status, 200);
   const row = await t.db.order.findUniqueOrThrow({ where: { id: order.id } });
-  assert.deepEqual([row.paymentStatus, row.fulfilmentStatus], ["paid", "fulfilled"]);
+  assert.deepEqual([row.paymentStatus, row.fulfilmentStatus], ["paid", "unfulfilled"]);
   assert.equal(await t.db.opsException.count(), 0);
 });
 
@@ -302,7 +302,7 @@ test("missing or partial metadata (a session created before the attempt id was s
   assert.equal(await ensureProviderReference(t.db, p.id, "stripe", "cs_test_different"), "conflict", "never overwritten");
   assert.equal((await webhook(evt)).status, 200);
   const row = await t.db.order.findUniqueOrThrow({ where: { id: order.id } });
-  assert.deepEqual([row.paymentStatus, row.fulfilmentStatus], ["paid", "fulfilled"]);
+  assert.deepEqual([row.paymentStatus, row.fulfilmentStatus], ["paid", "unfulfilled"]);
   assert.equal((await t.db.opsException.findUniqueOrThrow({ where: { id: open.id } })).status, "resolved", "the exception closes itself");
 });
 
@@ -542,7 +542,7 @@ test("payment_unmatched survives a matched reference whose settlement is REJECTE
 
   assert.equal((await webhook(completed("evt_right_amount", session(cs, undefined)))).status, 200);
   const done = await t.db.order.findUniqueOrThrow({ where: { id: order.id } });
-  assert.deepEqual([done.paymentStatus, done.fulfilmentStatus], ["paid", "fulfilled"]);
+  assert.deepEqual([done.paymentStatus, done.fulfilmentStatus], ["paid", "unfulfilled"]);
   assert.equal((await t.db.opsException.findUniqueOrThrow({ where: { id: open.id } })).status, "resolved", "closed by the settlement, not before");
   assert.equal((await exceptions("payment_event_rejected"))[0].status, "open", "a suspicious event is left for a person");
 });

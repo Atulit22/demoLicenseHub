@@ -11,7 +11,7 @@ import { transitionStoredOrder } from "../repositories/orders";
 import { setLogSink } from "../logger";
 import { inventoryViolations } from "../testing/invariants";
 import { startTestDatabase, type TestDatabase } from "../testing/testdb";
-import { ADDRESS, CONSENT, createCustomer, createVariant, customerSession, ENABLED_ENV, NOW, SITE, testDeps } from "../testing/fixtures";
+import { ADDRESS, CONSENT, createCustomer, createVariant, customerSession, ENABLED_ENV, NOW, staffFulfil, SITE, testDeps } from "../testing/fixtures";
 import { buildHandlers } from "./handlers";
 
 const fake = createFakePaymentProvider({ webhookSecret: ENABLED_ENV.PAYMENT_WEBHOOK_SECRET });
@@ -88,6 +88,7 @@ test("the inventory equation and every cross-table invariant hold after each ste
 
   const pa = await startPay(a, oa, "pay-key-inv-a");
   assert.equal((await hook("payment.paid", pa)).status, 200);
+  assert.equal((await staffFulfil(t.db, oa)).ok, true); // payment never delivers: staff select the keys
   await noViolations("payment + fulfilment");
 
   const pb = await startPay(b, ob, "pay-key-inv-b");
@@ -182,6 +183,7 @@ test("after a refund the customer can no longer list or reveal that order's lice
   const who = await buyer("refund@example.test");
   const orderId = (await json(await placeOrder(who, v.publicId, 1, "order-key-refund-1"))).order.id as string;
   assert.equal((await hook("payment.paid", await startPay(who, orderId, "pay-key-refund-1"))).status, 200);
+  assert.equal((await staffFulfil(t.db, orderId)).ok, true); // payment never delivers: staff select the key
   const assignment = await t.db.licenceAssignment.findFirstOrThrow();
   const reveal = () => shop().licenceReveal(req("POST", `/api/orders/${orderId}/licences/${assignment.id}/reveal`, { as: who.as, body: {} }), ctx({ id: orderId, assignmentId: assignment.id }));
   assert.equal((await reveal()).status, 200, "a paid order shows its licence");
@@ -202,6 +204,7 @@ test("an undelivered or sold key cannot be pulled out of an order by the admin d
   const disable = (id: string) => admin().licenceDisablePost(req("POST", `/api/admin/licences/${id}/disable`, { body: { confirm: true, reason: "Trying to pull it" } }), ctx({ id }));
   assert.equal((await disable(held.id)).status, 422, "reserved");
   assert.equal((await hook("payment.paid", await startPay(who, orderId, "pay-key-nodis-1"))).status, 200);
+  assert.equal((await staffFulfil(t.db, orderId)).ok, true); // payment never delivers: staff select the key
   assert.equal((await disable(held.id)).status, 422, "sold");
   assert.equal((await t.db.licenceInventory.findUniqueOrThrow({ where: { id: held.id } })).status, "assigned");
   await noViolations("disable refusals");
@@ -255,6 +258,7 @@ test("a failed import and a failed fulfilment write no key to the logs or the er
   const who = await buyer("leak@example.test");
   const orderId = (await json(await placeOrder(who, v.publicId, 1, "order-key-leak-1"))).order.id as string;
   assert.equal((await hook("payment.paid", await startPay(who, orderId, "pay-key-leak-1"))).status, 200);
+  assert.equal((await staffFulfil(t.db, orderId)).ok, true); // payment never delivers: staff select the key
   const everything = logs.join("\n") + JSON.stringify(await t.db.fulfilmentEvent.findMany()) + JSON.stringify(await t.db.adminAuditLog.findMany()) + JSON.stringify(await t.db.orderStatusEvent.findMany());
   assert.equal(KEYS.some((k) => everything.includes(k)), false, "no raw key in logs, audit, fulfilment trail or order events");
   await noViolations("log hygiene run");
@@ -308,6 +312,7 @@ test("the admin can see which order consumed a key and what happened to it, with
   const who = await buyer("trail2@example.test");
   const orderId = (await json(await placeOrder(who, v.publicId, 1, "order-key-trail2-1"))).order.id as string;
   assert.equal((await hook("payment.paid", await startPay(who, orderId, "pay-key-trail2-1"))).status, 200);
+  assert.equal((await staffFulfil(t.db, orderId)).ok, true); // payment never delivers: staff select the key
   const assignment = await t.db.licenceAssignment.findFirstOrThrow();
   assert.equal((await shop().licenceReveal(req("POST", `/api/orders/${orderId}/licences/${assignment.id}/reveal`, { as: who.as, body: {} }), ctx({ id: orderId, assignmentId: assignment.id }))).status, 200);
 
@@ -317,7 +322,7 @@ test("the admin can see which order consumed a key and what happened to it, with
   assert.equal(KEYS.some((k) => text.includes(k)), false);
   const { data } = JSON.parse(text);
   assert.equal(data.licence.order.id, orderId, "which order consumed this key");
-  assert.deepEqual(data.trail.map((e: { type: string }) => e.type), ["licence_reserved", "licence_assigned", "licence_delivered"]);
+  assert.deepEqual(data.trail.map((e: { type: string }) => e.type), ["licence_reserved", "licence_reserved", "licence_assigned", "licence_delivered"]); // the checkout hold, then the staff selection
   // the untouched key has no history
   const other = await t.db.licenceInventory.findFirstOrThrow({ where: { id: { not: assignment.inventoryId } } });
   const untouched = JSON.parse(await (await admin().licenceGet(req("GET", `/api/admin/licences/${other.id}`), ctx({ id: other.id }))).text()).data;

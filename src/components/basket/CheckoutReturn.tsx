@@ -4,7 +4,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { useAuth } from "@/components/auth/AuthProvider";
 import { Button, ButtonLink } from "@/components/ui/Button";
-import { getOrder, restoreBasket, returnOutcome, RETURN_GIVE_UP_MS, RETURN_POLL_MS, type OrderView, type ReturnOutcome } from "@/lib/checkout/checkout";
+import { capturePayment, checkoutErrorText, getOrder, restoreBasket, returnOutcome, RETURN_GIVE_UP_MS, RETURN_POLL_MS, type OrderView, type ReturnOutcome } from "@/lib/checkout/checkout";
 import { formatPrice } from "@/lib/format";
 import { useBasket } from "./BasketProvider";
 
@@ -16,7 +16,13 @@ const ID_RE = /^[A-Za-z0-9_-]{8,64}$/;
  * with ?order=... proves nothing, the server's answer does.
  */
 export function CheckoutReturn() {
-  const orderId = useSearchParams().get("order") ?? "";
+  const params = useSearchParams();
+  const orderId = params.get("order") ?? "";
+  // PayPal sends the buyer back with ?token=<PayPal order>&PayerID=... after they APPROVED. Approval is not payment: our server must capture.
+  // The parameters only tell this page to ask; which payment is captured, and whether it was, is decided by the server and PayPal.
+  const approvedAtProvider = params.has("PayerID") || params.has("token");
+  const captureAsked = useRef(false);
+  const [captureError, setCaptureError] = useState<string | null>(null);
   const { status: authStatus, customer } = useAuth();
   const router = useRouter();
   const { refreshCart } = useBasket();
@@ -34,6 +40,13 @@ export function CheckoutReturn() {
     if (!valid || authStatus !== "ready" || !customer || settled || gone) return;
     started.current ||= Date.now();
     let live = true;
+    if (approvedAtProvider && !captureAsked.current) {
+      captureAsked.current = true;
+      void capturePayment(orderId).then((res) => {
+        // An unknown outcome is left to the polling below (and to PayPal's webhook); a clear refusal is shown.
+        if (live && !res.ok && (res.error.code === "payment_declined" || res.error.code === "payment_not_capturable")) setCaptureError(checkoutErrorText(res.error.code, res.status, res.error.message));
+      });
+    }
     let timer: ReturnType<typeof setTimeout> | undefined;
     const tick = async () => {
       const res = await getOrder(orderId);
@@ -48,7 +61,7 @@ export function CheckoutReturn() {
       live = false;
       clearTimeout(timer);
     };
-  }, [valid, orderId, authStatus, customer, settled, gone]);
+  }, [valid, orderId, authStatus, customer, settled, gone, approvedAtProvider]);
 
   const tryAgain = async () => {
     setRetrying(true);
@@ -76,13 +89,24 @@ export function CheckoutReturn() {
     );
   }
   if (outcome === "preparing") {
-    return <Panel title="Payment received" tone="success" live>We&rsquo;re preparing your licence now. This page updates by itself; you can also find it under your orders in a moment.</Panel>;
+    return <Panel title="Payment received" tone="success" live>Thank you. Our team checks each order before the licence is released, so this can take a little while. We&rsquo;ll email you as soon as it&rsquo;s ready, and you can leave this page: your order is in your account.<Links /></Panel>;
   }
   if (outcome === "fulfilment_problem") {
     return (
       <Panel title="Payment received, licence delayed" tone="warning">
         Order {order!.orderNumber} is paid, but we hit a problem assigning your licence. You have not lost anything: we&rsquo;ll sort it out and email you. You can check your orders at any time.
         <Links />
+      </Panel>
+    );
+  }
+  if (captureError) {
+    return (
+      <Panel title="The payment didn't go through" tone="error">
+        {captureError}
+        <div className="mt-4 flex flex-wrap gap-3">
+          <Button type="button" onClick={() => void tryAgain()} disabled={retrying}>{retrying ? "Restoring your basket…" : "Try again"}</Button>
+          <ButtonLink href="/products" variant="outline">Keep shopping</ButtonLink>
+        </div>
       </Panel>
     );
   }

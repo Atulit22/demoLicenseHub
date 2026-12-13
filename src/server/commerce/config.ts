@@ -11,9 +11,19 @@ export interface CommerceConfig {
   problems: string[];
   siteUrl: string | null;
   databaseConfigured: boolean;
+  /** The default provider: the first of paymentProviders (kept for code and screens that show one). null = none configured. */
   paymentProvider: string | null;
+  /**
+   * Every provider customers may choose at checkout, in display order, and whose webhooks are accepted. PAYMENT_PROVIDERS (comma
+   * separated, e.g. "stripe,paypal"); when unset, the single PAYMENT_PROVIDER (the original setting, still supported).
+   */
+  paymentProviders: string[];
+  /** Stripe's secret key (and the development fake's placeholder). PAYMENT_SECRET_KEY. */
   paymentSecretKey: string | null;
+  /** Stripe's webhook signing secret (and the development fake's signing secret). PAYMENT_WEBHOOK_SECRET. */
   paymentWebhookSecret: string | null;
+  /** PayPal (PAYPAL_CLIENT_ID, PAYPAL_CLIENT_SECRET, PAYPAL_WEBHOOK_ID, PAYPAL_ENVIRONMENT). null unless all four are present and valid. */
+  paypal: PayPalConfig | null;
   /** How long starting a payment holds the order's licence keys (ms). PAYMENT_HOLD_MINUTES: whole minutes, 5 to 120, default 30. */
   paymentHoldMs: number;
   /** 32 bytes, base64. Encrypts licence keys at rest. */
@@ -37,6 +47,43 @@ export interface CommerceConfig {
 }
 
 type Env = Record<string, string | undefined>;
+
+const clean = (v: string | undefined) => (v && v.trim() ? v.trim() : null);
+
+export interface PayPalConfig {
+  clientId: string;
+  clientSecret: string;
+  webhookId: string;
+  /** Never defaulted: sandbox or live must be stated, so a deployment cannot take real money by accident. */
+  environment: "sandbox" | "live";
+}
+
+/** The payment providers this code can run. "fake" moves no money and is refused in production (providers/index.ts). */
+export const KNOWN_PAYMENT_PROVIDERS = ["stripe", "paypal", "fake"] as const;
+
+/** PAYMENT_PROVIDERS, else PAYMENT_PROVIDER: lower case, de-duplicated, in the order given. Unknown names are kept so they can be reported. */
+export function parsePaymentProviders(env: Env): string[] {
+  const raw = clean(env.PAYMENT_PROVIDERS) ?? clean(env.PAYMENT_PROVIDER) ?? "";
+  return [...new Set(raw.split(",").map((p) => p.trim().toLowerCase()).filter(Boolean))];
+}
+
+/** The PayPal settings when complete and well-formed, otherwise null; `problems` names what is wrong (never a value). */
+export function parsePayPalConfig(env: Env): { config: PayPalConfig | null; problems: string[] } {
+  const clientId = clean(env.PAYPAL_CLIENT_ID);
+  const clientSecret = clean(env.PAYPAL_CLIENT_SECRET);
+  const webhookId = clean(env.PAYPAL_WEBHOOK_ID);
+  const environment = clean(env.PAYPAL_ENVIRONMENT)?.toLowerCase() ?? null;
+  const problems: string[] = [];
+  if (!clientId) problems.push("PAYPAL_CLIENT_ID is not set");
+  else if (!/^[A-Za-z0-9_-]{20,128}$/.test(clientId)) problems.push("PAYPAL_CLIENT_ID does not look like a PayPal REST app client id");
+  if (!clientSecret) problems.push("PAYPAL_CLIENT_SECRET is not set");
+  else if (!/^[A-Za-z0-9_-]{20,128}$/.test(clientSecret)) problems.push("PAYPAL_CLIENT_SECRET does not look like a PayPal REST app secret");
+  if (!webhookId) problems.push("PAYPAL_WEBHOOK_ID is not set (the id of the webhook registered for this site in the PayPal developer dashboard)");
+  else if (!/^[A-Za-z0-9]{5,64}$/.test(webhookId)) problems.push("PAYPAL_WEBHOOK_ID does not look like a PayPal webhook id");
+  if (!environment) problems.push("PAYPAL_ENVIRONMENT is not set (sandbox or live)");
+  else if (environment !== "sandbox" && environment !== "live") problems.push("PAYPAL_ENVIRONMENT must be sandbox or live");
+  return { config: problems.length === 0 ? { clientId: clientId!, clientSecret: clientSecret!, webhookId: webhookId!, environment: environment as "sandbox" | "live" } : null, problems };
+}
 
 const EMAIL_RE = /^[^\s@,;<>"]{1,64}@[^\s@,;<>"]{1,185}\.[^\s@,;<>"]{2,24}$/;
 export const MAX_OPS_ALERT_EMAILS = 5;
@@ -69,7 +116,6 @@ export const CHECKOUT_EXPIRY_MARGIN_S = 60;
  */
 export const PAYMENT_HOLD_MARGIN_MS = 3 * 60_000;
 
-const clean = (v: string | undefined) => (v && v.trim() ? v.trim() : null);
 
 /** PAYMENT_HOLD_MINUTES: the default when unset, the number when it is a whole number within bounds, otherwise null (invalid). */
 export function parsePaymentHoldMinutes(raw: string | undefined): number | null {
@@ -85,7 +131,9 @@ const reportedProblems = new Set<string>();
 
 export function loadConfig(env: Env = process.env): CommerceConfig {
   const siteUrl = clean(env.NEXT_PUBLIC_SITE_URL);
-  const paymentProvider = clean(env.PAYMENT_PROVIDER);
+  const paymentProviders = parsePaymentProviders(env);
+  const paymentProvider = paymentProviders[0] ?? null;
+  const paypal = parsePayPalConfig(env);
   const paymentSecretKey = clean(env.PAYMENT_SECRET_KEY);
   const paymentWebhookSecret = clean(env.PAYMENT_WEBHOOK_SECRET);
   const taxRulesJson = clean(env.TAX_RULES_JSON);
@@ -98,6 +146,9 @@ export function loadConfig(env: Env = process.env): CommerceConfig {
 
   const holdMinutes = parsePaymentHoldMinutes(env.PAYMENT_HOLD_MINUTES);
   const holdValid = holdMinutes !== null;
+  // Fulfilment is ALWAYS manual: there is no setting. A leftover FULFILMENT_MODE (from the short-lived opt-in) keeps commerce closed rather than
+  // being silently ignored, so nobody believes automatic delivery is still available.
+  const removedFulfilmentSetting = clean(env.FULFILMENT_MODE) !== null;
 
   const cap = (raw: string | undefined) => {
     const v = clean(raw);
@@ -125,9 +176,14 @@ export function loadConfig(env: Env = process.env): CommerceConfig {
     if (!databaseConfigured) problems.push("DATABASE_URL is not set");
     if (!siteUrl) problems.push("NEXT_PUBLIC_SITE_URL is not set");
     if (!paymentProvider) problems.push("PAYMENT_PROVIDER is not set");
-    if (!paymentSecretKey) problems.push("PAYMENT_SECRET_KEY is not set");
-    if (!paymentWebhookSecret) problems.push("PAYMENT_WEBHOOK_SECRET is not set");
+    for (const p of paymentProviders) if (!(KNOWN_PAYMENT_PROVIDERS as readonly string[]).includes(p)) problems.push(`PAYMENT_PROVIDERS names an unknown payment provider (${p.replace(/[^a-z0-9_-]/g, "").slice(0, 20)}); use stripe and/or paypal`);
+    // Stripe (and the development fake) use PAYMENT_SECRET_KEY / PAYMENT_WEBHOOK_SECRET, exactly as before PayPal existed.
+    const usesStripeSecrets = paymentProviders.includes("stripe") || paymentProviders.includes("fake");
+    if (usesStripeSecrets && !paymentSecretKey) problems.push("PAYMENT_SECRET_KEY is not set");
+    if (usesStripeSecrets && !paymentWebhookSecret) problems.push("PAYMENT_WEBHOOK_SECRET is not set");
+    if (paymentProviders.includes("paypal")) problems.push(...paypal.problems);
     if (!encryptionKey) problems.push("ENCRYPTION_KEY must be 32 bytes, base64-encoded");
+    if (removedFulfilmentSetting) problems.push("FULFILMENT_MODE no longer exists: licences are never delivered automatically, staff select the key and approve every paid order. Remove the variable");
     if (!holdValid) problems.push(`PAYMENT_HOLD_MINUTES must be a whole number from ${MIN_PAYMENT_HOLD_MINUTES} to ${MAX_PAYMENT_HOLD_MINUTES} (minutes; at least as long as the payment provider's checkout page stays open)`);
     if (firstCap.bad) problems.push("FRAUD_FIRST_ORDER_CAP_CENTS must be a whole number of cents greater than zero");
     if (dailyCap.bad) problems.push("FRAUD_DAILY_SPEND_CAP_CENTS must be a whole number of cents greater than zero");
@@ -149,8 +205,10 @@ export function loadConfig(env: Env = process.env): CommerceConfig {
     siteUrl,
     databaseConfigured,
     paymentProvider,
+    paymentProviders,
     paymentSecretKey,
     paymentWebhookSecret,
+    paypal: paymentProviders.includes("paypal") ? paypal.config : null,
     paymentHoldMs: (holdMinutes ?? DEFAULT_PAYMENT_HOLD_MINUTES) * 60_000,
     encryptionKey,
     taxRulesJson,

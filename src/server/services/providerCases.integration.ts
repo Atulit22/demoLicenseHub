@@ -15,7 +15,7 @@ import { setLogSink } from "../logger";
 import { claimDue, markFailed, markSent, MAX_ATTEMPTS } from "../repositories/emailOutbox";
 import { executeRefund, requestRefund } from "../repositories/refunds";
 import { startTestDatabase, type TestDatabase } from "../testing/testdb";
-import { ADDRESS, CONSENT, createCustomer, createVariant, ENABLED_ENV, NOW, SITE, testDeps } from "../testing/fixtures";
+import { ADDRESS, CONSENT, createCustomer, createVariant, ENABLED_ENV, staffFulfil, NOW, SITE, testDeps } from "../testing/fixtures";
 import { buildHandlers } from "./handlers";
 
 const WHSEC = "whsec_cases_test";
@@ -145,6 +145,8 @@ async function paidOrder(sku = "K1", intent = PI) {
   const evt = { id: `evt_paid_${sku}`, type: "checkout.session.completed", data: { object: { id: cs, object: "checkout.session", amount_total: payment.amountCents, currency: "eur", status: "complete", payment_status: "paid", metadata: { orderId: order.id, paymentId: payment.id } } } };
   assert.equal((await deliver(evt)).status, 200);
   (world.sessionsByIntent[intent] ??= []).push({ id: cs, object: "checkout.session", payment_intent: intent, amount_total: payment.amountCents, currency: "eur" });
+  // Payment never delivers: a person selects the key and approves (the subject of these tests is what happens AFTER delivery).
+  assert.equal((await staffFulfil(t.db, order.id)).ok, true);
   assert.equal((await t.db.order.findUniqueOrThrow({ where: { id: order.id } })).status, "fulfilled");
   return { order, payment: await t.db.payment.findUniqueOrThrow({ where: { id: payment.id } }), cs, customerEmail: `${sku.toLowerCase()}@example.test` };
 }

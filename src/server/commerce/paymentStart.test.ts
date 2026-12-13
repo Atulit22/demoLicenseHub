@@ -45,7 +45,7 @@ test("payment hold: default 30 minutes, set by PAYMENT_HOLD_MINUTES, and a bad v
   assert.equal(PAYMENT_HOLD_MS, DEFAULT_PAYMENT_HOLD_MINUTES * 60_000);
   assert.equal(loadConfig({}).paymentHoldMs, 30 * 60_000);
   assert.equal(loadConfig({ PAYMENT_HOLD_MINUTES: "45" }).paymentHoldMs, 45 * 60_000);
-  const full = { COMMERCE_ENABLED: "true", NEXT_PUBLIC_SITE_URL: "https://x.test", DATABASE_URL: "postgresql://x", PAYMENT_PROVIDER: "p", PAYMENT_SECRET_KEY: "s", PAYMENT_WEBHOOK_SECRET: "w", ENCRYPTION_KEY: Buffer.alloc(32, 1).toString("base64"), TAX_RULES_JSON: "[]" };
+  const full = { COMMERCE_ENABLED: "true", NEXT_PUBLIC_SITE_URL: "https://x.test", DATABASE_URL: "postgresql://x", PAYMENT_PROVIDER: "stripe", PAYMENT_SECRET_KEY: "s", PAYMENT_WEBHOOK_SECRET: "w", ENCRYPTION_KEY: Buffer.alloc(32, 1).toString("base64"), TAX_RULES_JSON: "[]" };
   assert.equal(loadConfig(full).enabled, true);
   for (const bad of ["0", "4", "5", "10", "29", "121", "-5", "1.5", "abc", "99999"]) {
     const c = loadConfig({ ...full, PAYMENT_HOLD_MINUTES: bad });
@@ -56,7 +56,7 @@ test("payment hold: default 30 minutes, set by PAYMENT_HOLD_MINUTES, and a bad v
 });
 
 test("payment hold: below 30 is refused, exactly 30 and anything up to 120 is accepted", () => {
-  const full = { COMMERCE_ENABLED: "true", NEXT_PUBLIC_SITE_URL: "https://x.test", DATABASE_URL: "postgresql://x", PAYMENT_PROVIDER: "p", PAYMENT_SECRET_KEY: "s", PAYMENT_WEBHOOK_SECRET: "w", ENCRYPTION_KEY: Buffer.alloc(32, 1).toString("base64"), TAX_RULES_JSON: "[]" };
+  const full = { COMMERCE_ENABLED: "true", NEXT_PUBLIC_SITE_URL: "https://x.test", DATABASE_URL: "postgresql://x", PAYMENT_PROVIDER: "stripe", PAYMENT_SECRET_KEY: "s", PAYMENT_WEBHOOK_SECRET: "w", ENCRYPTION_KEY: Buffer.alloc(32, 1).toString("base64"), TAX_RULES_JSON: "[]" };
   assert.equal(parsePaymentHoldMinutes("29"), null, "below");
   assert.equal(parsePaymentHoldMinutes("30"), 30, "equal");
   assert.equal(parsePaymentHoldMinutes("31"), 31, "above");

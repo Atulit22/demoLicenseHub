@@ -17,7 +17,7 @@ import { setLogSink } from "../logger";
 import { MemoryMailTransport } from "../mail/transport";
 import { buildHandlers } from "../services/handlers";
 import { inventoryViolations } from "../testing/invariants";
-import { ADDRESS, CONSENT, createVariant, ENABLED_ENV, NOW, SITE, testDeps } from "../testing/fixtures";
+import { ADDRESS, CONSENT, createVariant, ENABLED_ENV, NOW, SITE, testDeps, staffFulfil } from "../testing/fixtures";
 import { startTestDatabase, type TestDatabase } from "../testing/testdb";
 
 const ROLES_SQL = readFileSync(join(process.cwd(), "prisma", "roles.sql"), "utf8");
@@ -92,6 +92,8 @@ test("the whole purchase path runs as the restricted role: import, cart, order, 
     assert.equal(pay.status, 201, JSON.stringify(await json(pay)));
     const p = await app.payment.findFirstOrThrow({ where: { orderId } });
     assert.equal((await hook(fake.signEvent({ id: `evt-roles-paid-${n}`, type: "payment.paid", providerPaymentId: p.providerPaymentId!, amountCents: p.amountCents, currency: p.currency }))).status, 200);
+    assert.equal((await app.order.findUniqueOrThrow({ where: { id: orderId } })).fulfilmentStatus, "unfulfilled", "payment alone delivers nothing");
+    assert.equal((await staffFulfil(app, orderId)).ok, true, "staff select the key and approve, as the restricted role");
     assert.equal((await app.order.findUniqueOrThrow({ where: { id: orderId } })).fulfilmentStatus, "fulfilled");
     return { orderId, payment: p };
   }

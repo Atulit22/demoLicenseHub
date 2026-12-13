@@ -22,6 +22,7 @@ import { listExceptions } from "../repositories/opsExceptions";
 import { listProviderCases } from "../repositories/providerCases";
 import { getEffectiveNavigation } from "../repositories/navigation";
 import { outboxCounts, recentOutbox } from "../repositories/emailOutbox";
+import { getOrderEmailStages } from "../repositories/orderEmails";
 import { latestRuns, listJobRuns } from "../repositories/jobRuns";
 import { listInvitations } from "../repositories/adminLifecycle";
 import { findAdminById } from "../repositories/auth";
@@ -281,9 +282,22 @@ export async function orderDetail(ctx: ReadCtx, id: string) {
   return com.getOrderDetail(ctx.db, id);
 }
 
+/** The customer emails of one order as separate stages (receipt, welcome, licence ready), each with its own status. */
+export async function orderEmailStages(ctx: ReadCtx, id: string) {
+  requirePermission(ctx.session, "orders:read");
+  return getOrderEmailStages(ctx.db, id);
+}
+
+/** What a staff member may select for each line of a paid order (manual fulfilment). Needs the permission that approves. */
+export async function orderSelectableKeys(ctx: ReadCtx, id: string) {
+  requirePermission(ctx.session, "licences:manage");
+  return com.getSelectableKeys(ctx.db, id, new Date());
+}
+
 export async function payments(ctx: ReadCtx, sp: SearchInput) {
   requirePermission(ctx.session, "payments:read");
-  const filter = { q: searchText(sp), status: paymentStatusParam(sp) };
+  const rawProvider = typeof sp.provider === "string" ? sp.provider : undefined;
+  const filter = { q: searchText(sp), status: paymentStatusParam(sp), provider: rawProvider && /^[a-z]{2,20}$/.test(rawProvider) ? rawProvider : undefined };
   const [list, webhooks] = await Promise.all([com.listPayments(ctx.db, filter, pageOf(sp), sortDir(sp, "desc")), com.listWebhookEvents(ctx.db, 15)]);
   return { list, webhooks, filter };
 }

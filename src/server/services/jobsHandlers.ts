@@ -5,7 +5,7 @@
 //   404  unknown job name
 
 import { jsonError, jsonOk, route, type ApiDeps, type Handler } from "../commerce/http";
-import { resolvePaymentProvider } from "../commerce/providers";
+import { providerForPayment, resolvePaymentProvider } from "../commerce/providers";
 import { jobNamed, runJob } from "../jobs";
 import { defaultMailTransport } from "../mail/transport";
 
@@ -22,7 +22,7 @@ export function buildJobsHandlers(deps: Partial<ApiDeps> = {}) {
         if (!job) return jsonError(404, "unknown_job");
         const env = deps.env ?? process.env;
         const mail = deps.mail ?? defaultMailTransport(env);
-        const outcome = await runJob(job, "schedule", { db, now: deps.now ?? (() => new Date()), mail, payments: resolvePaymentProvider(config.paymentProvider, { env, webhookSecret: config.paymentWebhookSecret }), env });
+        const outcome = await runJob(job, "schedule", { db, now: deps.now ?? (() => new Date()), mail, payments: resolvePaymentProvider(config.paymentProvider, { env, webhookSecret: config.paymentWebhookSecret }), providerFor: (key) => providerForPayment(key, config, env), env });
         if (outcome.status === "failed") return jsonOk({ job: job.name, status: "failed", error: outcome.error }, 500);
         return jsonOk({ job: job.name, ...outcome });
       },

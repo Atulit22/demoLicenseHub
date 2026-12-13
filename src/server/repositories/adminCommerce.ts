@@ -228,7 +228,7 @@ export interface OrderDetail {
   consent: { termsVersion: string | null; termsAcceptedAt: Date | null; withdrawalAckVersion: string | null; withdrawalAckAt: Date | null; ipRecorded: boolean } | null;
   items: { id: string; productName: string; variantLabel: string | null; publisherName: string; sku: string | null; productSnapshot: unknown; quantity: number; unitPriceCents: number; taxRateBps: number; taxCents: number; totalCents: number; licencesAssigned: number; licences: { assigned: number; delivered: number; revoked: number } }[];
   events: { fromStatus: string | null; toStatus: string; actor: string; reason: string | null; createdAt: Date }[];
-  payments: { id: string; provider: string; providerPaymentId: string | null; amountCents: number; currency: string; status: string; failureCode: string | null; createdAt: Date }[];
+  payments: { id: string; provider: string; providerPaymentId: string | null; providerTransactionId: string | null; amountCents: number; currency: string; status: string; failureCode: string | null; createdAt: Date }[];
   /** The refund ledger for this order, oldest first. */
   refunds: { id: string; paymentId: string; orderItemId: string | null; amountCents: number; currency: string; reason: string; status: string; actor: string; providerRefundId: string | null; failureCode: string | null; attempts: number; createdAt: Date; completedAt: Date | null }[];
   /** Derived, never stored: what each payment can still be refunded for. */
@@ -244,7 +244,7 @@ export async function getOrderDetail(db: Db, id: string): Promise<OrderDetail | 
       customer: { select: { id: true, email: true, name: true } },
       termsVersion: true, termsAcceptedAt: true, withdrawalAckVersion: true, withdrawalAckAt: true, consentIpHash: true,
       items: { select: { ...orderSelect.items.select, _count: { select: { assignments: true } } }, orderBy: { id: "asc" } },
-      payments: { select: { id: true, provider: true, providerPaymentId: true, amountCents: true, currency: true, status: true, failureCode: true, createdAt: true }, orderBy: { createdAt: "asc" }, take: 50 },
+      payments: { select: { id: true, provider: true, providerPaymentId: true, providerTransactionId: true, amountCents: true, currency: true, status: true, failureCode: true, createdAt: true }, orderBy: { createdAt: "asc" }, take: 50 },
     },
   });
   if (!row) return null;
@@ -278,6 +278,8 @@ export interface PaymentRow {
   order: { id: string; orderNumber: string };
   provider: string;
   providerPaymentId: string | null;
+  /** Stripe payment intent / PayPal capture id: the id the provider's own reports and dashboard use for the money. */
+  providerTransactionId: string | null;
   amountCents: number;
   currency: string;
   status: string;
@@ -289,12 +291,12 @@ export async function listPayments(db: Db, f: { q?: string; status?: Prisma.Paym
   const where: Prisma.PaymentWhereInput = {
     ...(f.status ? { status: f.status } : {}),
     ...(f.provider ? { provider: f.provider } : {}),
-    ...(f.q ? { OR: [{ id: { contains: f.q } }, { providerPaymentId: { contains: f.q, mode: "insensitive" } }, { order: { orderNumber: { contains: f.q, mode: "insensitive" } } }] } : {}),
+    ...(f.q ? { OR: [{ id: { contains: f.q } }, { providerPaymentId: { contains: f.q, mode: "insensitive" } }, { providerTransactionId: { contains: f.q, mode: "insensitive" } }, { order: { orderNumber: { contains: f.q, mode: "insensitive" } } }] } : {}),
   };
   const [rows, total] = await Promise.all([
     db.payment.findMany({
       where, orderBy: [{ createdAt: dir }, { id: "asc" }], ...skipTake(page),
-      select: { id: true, provider: true, providerPaymentId: true, amountCents: true, currency: true, status: true, failureCode: true, createdAt: true, order: { select: { id: true, orderNumber: true } } },
+      select: { id: true, provider: true, providerPaymentId: true, providerTransactionId: true, amountCents: true, currency: true, status: true, failureCode: true, createdAt: true, order: { select: { id: true, orderNumber: true } } },
     }),
     db.payment.count({ where }),
   ]);
@@ -721,4 +723,41 @@ export async function getLicenceTrail(db: Db, id: string, limit = 30): Promise<L
     WHERE detail->'licenceIds' @> to_jsonb(${id}::text)
     ORDER BY "createdAt" ASC, id ASC LIMIT ${limit}`;
   return rows.map((r) => ({ type: r.type, actor: r.actor, at: r.createdAt, orderId: r.orderId }));
+}
+
+// =============================== manual fulfilment: what staff may choose, and what the customer was told ===============================
+
+export interface SelectableKey {
+  /** The inventory entry (never the key itself: no listing leaks a key). */
+  id: string;
+  /** "held": reserved for this very line at checkout (a stock hold, not a selection). "available": in stock. */
+  state: "held" | "available";
+  supplier: string | null;
+  addedAt: Date;
+  expiresAt: Date | null;
+}
+
+export interface SelectableLine {
+  orderItemId: string;
+  quantity: number;
+  keys: SelectableKey[];
+}
+
+/** For each line of an order: the inventory entries a staff member may select (held for this line, or in stock, same product, not expired). At most 200 per line. */
+export async function getSelectableKeys(db: Db, orderId: string, now: Date): Promise<SelectableLine[]> {
+  const items = await db.orderItem.findMany({ where: { orderId }, select: { id: true, variantId: true, quantity: true }, orderBy: { id: "asc" } });
+  const out: SelectableLine[] = [];
+  for (const i of items) {
+    if (!i.variantId) { out.push({ orderItemId: i.id, quantity: i.quantity, keys: [] }); continue; }
+    const rows = await db.licenceInventory.findMany({
+      where: { variantId: i.variantId, AND: [{ OR: [{ status: "available" }, { status: "reserved", reservedForOrderItemId: i.id }, { status: "reserved", reservedUntil: { lte: now } }] }, { OR: [{ expiresAt: null }, { expiresAt: { gt: now } }] }] },
+      select: { id: true, reservedForOrderItemId: true, createdAt: true, expiresAt: true, supplier: { select: { name: true } } },
+      orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+      take: 200,
+    });
+    const keys = rows.map((r): SelectableKey => ({ id: r.id, state: r.reservedForOrderItemId === i.id ? "held" : "available", supplier: r.supplier?.name ?? null, addedAt: r.createdAt, expiresAt: r.expiresAt }));
+    keys.sort((a, b) => Number(b.state === "held") - Number(a.state === "held"));
+    out.push({ orderItemId: i.id, quantity: i.quantity, keys });
+  }
+  return out;
 }

@@ -766,6 +766,9 @@ model Payment {
   order             Order         @relation(fields: [orderId], references: [id])
   provider          String
   providerPaymentId String?
+  /// The provider's id of the money movement (Stripe payment intent pi_..., PayPal capture id), recorded when the payment is paid. For
+  /// reconciliation against the provider's own reports; nothing is decided from it.
+  providerTransactionId String?
   /// Client-independent key that makes "create this payment" safe to repeat.
   idempotencyKey    String        @unique
   amountCents       Int
@@ -779,6 +782,7 @@ model Payment {
   @@unique([provider, providerPaymentId])
   @@index([orderId])
   @@index([createdAt])
+  @@index([provider, providerTransactionId])
 }
 
 enum RefundStatus {
@@ -1092,6 +1096,8 @@ model LicenceAssignment {
   inventoryId    String           @unique
   inventory      LicenceInventory @relation(fields: [inventoryId], references: [id])
   assignedAt     DateTime         @default(now())
+  /// Who assigned this key: the staff member's id ("admin:<id>") for a key chosen at order approval. Null on rows created before this was recorded.
+  assignedBy     String?
   deliveredAt    DateTime?
   revokedAt      DateTime?
   /// Customer reports that this key does not work, and the report (if any) whose replacement this assignment is.

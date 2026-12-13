@@ -53,6 +53,16 @@ export function launchReadiness(i: ReadinessInput): ReadinessReport {
     impl === "stripe_live" ? "Stripe with live keys." : impl === "stripe_test" ? "Stripe in TEST mode: no real money moves. Switch to live keys only after the test-mode checklist (docs/PAYMENTS-STRIPE.md)." : impl === "fake" ? "The development fake is active: no money moves." : c.payment.credentials === "invalid" ? "The API key is not a Stripe secret key." : "No payment provider is connected.",
     "Deployment environment (PAYMENT_PROVIDER, PAYMENT_SECRET_KEY)",
   );
+  if (c.payment.paypal.listed) {
+    const pp = c.payment.paypal.implementation;
+    add(
+      "paypal",
+      "PayPal",
+      pp === "paypal_live" ? "ready" : pp === "paypal_sandbox" ? "attention" : "missing",
+      pp === "paypal_live" ? "PayPal with LIVE credentials." : pp === "paypal_sandbox" ? "PayPal SANDBOX: no real money moves. Switch to live credentials only after the sandbox checklist (docs/PAYMENTS-PAYPAL.md)." : `PayPal is offered but not usable: ${c.payment.paypal.problems.join("; ") || "credentials missing"}.`,
+      "Deployment environment (PAYPAL_CLIENT_ID, PAYPAL_CLIENT_SECRET, PAYPAL_WEBHOOK_ID, PAYPAL_ENVIRONMENT)",
+    );
+  }
   add("payment_webhook", "Payment webhook secret", c.payment.webhookSecret === "configured" ? "ready" : "missing", c.payment.webhookSecret === "configured" ? "Set." : "PAYMENT_WEBHOOK_SECRET is not set, so payment confirmations cannot be verified.", "Deployment environment");
   add("encryption", "Licence key encryption", c.encryption.licenceKeyEncryption === "configured" ? "ready" : "missing", c.encryption.licenceKeyEncryption === "configured" ? "A valid ENCRYPTION_KEY is set." : c.encryption.licenceKeyEncryption === "invalid" ? "ENCRYPTION_KEY is set but is not 32 bytes in base64." : "ENCRYPTION_KEY is not set: keys cannot be stored or shown.", "Deployment environment");
   add("tax_rules", "Tax rules", c.tax.rules === "configured" ? "ready" : "missing", c.tax.rules === "configured" ? "A rule list is present. This check cannot tell whether the rates are right: the owner or an accountant must confirm them." : c.tax.rules === "invalid" ? "TAX_RULES_JSON is not a valid list." : "TAX_RULES_JSON is not set: the owner has not supplied the tax rules.", "Deployment environment (TAX_RULES_JSON)");

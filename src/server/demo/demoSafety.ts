@@ -102,7 +102,9 @@ export function evaluateDemoTarget(env: Env, args: DemoArgs, opts: { needsEncryp
   if (env.NODE_ENV === "production") errors.push("NODE_ENV=production: demo seeding is refused in a production process");
   if (host && !LOCAL_HOSTS.has(host) && !args.allowRemote) errors.push(`DATABASE_URL points at ${host}, not this machine; add --allow-remote if this is the demo database`);
 
-  const provider = (env.PAYMENT_PROVIDER ?? "").trim().toLowerCase();
+  const providers = (env.PAYMENT_PROVIDERS ?? env.PAYMENT_PROVIDER ?? "").split(",").map((p) => p.trim().toLowerCase()).filter(Boolean);
+  const provider = providers.includes("fake") ? "fake" : providers.includes("stripe") ? "stripe" : (providers[0] ?? "");
+  if (providers.includes("paypal") && (env.PAYPAL_ENVIRONMENT ?? "").trim().toLowerCase() !== "sandbox") errors.push("PAYPAL_ENVIRONMENT must be sandbox in the demo environment (PayPal LIVE moves real money)");
   const siteHost = hostOf(env.NEXT_PUBLIC_SITE_URL);
   if (provider === "fake" && !(siteHost && LOCAL_HOSTS.has(siteHost))) {
     errors.push("PAYMENT_PROVIDER=fake is only allowed with a local NEXT_PUBLIC_SITE_URL (localhost): a public site must never run the fake payment provider");

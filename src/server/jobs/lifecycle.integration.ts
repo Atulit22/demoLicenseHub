@@ -7,12 +7,12 @@ import { after, before, beforeEach, test } from "node:test";
 import { buildAdminApi } from "../admin/api";
 import { createFakePaymentProvider } from "../commerce/providers/fake";
 import { setLogSink } from "../logger";
-import { processEventAndFulfil } from "../repositories/payments";
+import { settleProviderEvent } from "../repositories/payments";
 import { MemoryMailTransport } from "../mail/transport";
 import { buildHandlers } from "../services/handlers";
 import { inventoryViolations } from "../testing/invariants";
 import { startTestDatabase, type TestDatabase } from "../testing/testdb";
-import { ADDRESS, CONSENT, createCustomer, createVariant, ENABLED_ENV, NOW, SITE, testDeps } from "../testing/fixtures";
+import { ADDRESS, CONSENT, createCustomer, createVariant, ENABLED_ENV, NOW, SITE, staffFulfil, testDeps } from "../testing/fixtures";
 import { jobNamed, runJob, type JobContext } from "./index";
 import { STALE_GIVE_UP_MS, STALE_GRACE_MS } from "./settleStalePayments";
 
@@ -119,7 +119,7 @@ test("expiry never touches an order with a payment in flight, a paid order, or o
 
 const STALE = HOLD_MS + STALE_GRACE_MS + MIN;
 
-test("stale payment the provider says is PAID: the order is paid and fulfilled, the customer emailed, no key assigned twice", async () => {
+test("stale payment the provider says is PAID: the scheduled job records the payment and holds the key, but NEVER assigns or delivers it; staff approve", async () => {
   const { alice } = await setup(1);
   const orderId = await placeOrder(alice, 1, "order-key-0001");
   const p = await startPayment(alice, orderId);
@@ -130,14 +130,24 @@ test("stale payment the provider says is PAID: the order is paid and fulfilled, 
   const out = await run("settleStalePayments", at(STALE));
   assert.equal(out.status === "succeeded" && out.summary.settledPaid, 1);
   const row = await orderRow(orderId);
-  assert.deepEqual([row.paymentStatus, row.fulfilmentStatus, row.status], ["paid", "fulfilled", "fulfilled"]);
-  assert.deepEqual(await keyStates(), { assigned: 1 });
-  assert.deepEqual((await mails()).map((m) => m.template), ["licence_ready"]);
+  assert.deepEqual([row.paymentStatus, row.fulfilmentStatus, row.status], ["paid", "unfulfilled", "paid"], "paid and waiting for the team");
+  assert.deepEqual(await keyStates(), { reserved: 1 }, "held, never assigned by a job");
+  assert.equal(await t.db.licenceAssignment.count(), 0);
+  assert.deepEqual((await mails()).map((m) => m.template), ["payment_received"], "a receipt, never a licence email");
 
   // concurrent and repeated runs: nothing more happens
   await Promise.all([run("settleStalePayments", at(STALE + MIN)), run("settleStalePayments", at(STALE + MIN))]);
-  assert.deepEqual(await keyStates(), { assigned: 1 });
+  assert.deepEqual(await keyStates(), { reserved: 1 });
+  assert.equal(await t.db.licenceAssignment.count(), 0);
   assert.equal((await mails()).length, 1);
+
+  // the hold survives the expiry sweep while the order waits for review
+  const sweep = await run("releaseExpiredReservations", at(STALE + 24 * 60 * MIN));
+  assert.equal(sweep.status, "succeeded");
+  assert.deepEqual(await keyStates(), { reserved: 1 });
+  assert.equal((await staffFulfil(t.db, orderId, { now: at(STALE + 24 * 60 * MIN) })).ok, true, "staff then select the key and approve");
+  assert.deepEqual(await keyStates(), { assigned: 1 });
+  assert.deepEqual((await mails()).map((m) => m.template), ["payment_received", "licence_ready"]);
   assert.deepEqual(await inventoryViolations(t), []);
 });
 
@@ -233,8 +243,8 @@ test("a payment that is already closed is not re-polled by the stale job: the pr
 
 test("a late capture with no provider available still leaves the refund REQUESTED and the exception open for a person", async () => {
   const { orderId, p, base } = await failThenLatePay();
-  // processEventAndFulfil without a provider (nothing to execute the refund through)
-  const out = await processEventAndFulfil(t.db, "fake", { id: "evt-paid-late-2", type: "payment.paid", ...base }, NOW);
+  // settleProviderEvent without a provider (nothing to execute the refund through)
+  const out = await settleProviderEvent(t.db, "fake", { id: "evt-paid-late-2", type: "payment.paid", ...base }, NOW);
   assert.equal(out.outcome, "late_capture");
   const [refund] = await t.db.refund.findMany();
   assert.deepEqual([refund.status, refund.amountCents, refund.attempts], ["requested", p.amountCents, 0], "asked for, not yet handed to a provider");
@@ -245,7 +255,7 @@ test("a late capture with no provider available still leaves the refund REQUESTE
 
 // ---------- D2: fulfilment failure and retry ----------
 
-test("a paid order that cannot be fulfilled is flagged and the customer told; restocking and retrying fulfils it, closes the flag and emails the licence", async () => {
+test("a paid order whose held key was lost stays paid and waiting: staff cannot approve without a key to select, and approve once stock exists", async () => {
   const { alice } = await setup(1);
   const orderId = await placeOrder(alice, 1, "order-key-0001");
   const p = await startPayment(alice, orderId);
@@ -255,33 +265,33 @@ test("a paid order that cannot be fulfilled is flagged and the customer told; re
 
   const paid = await webhook(fake.signEvent({ id: "evt-paid-1", type: "payment.paid", providerPaymentId, amountCents: p.amountCents, currency: p.currency as never }));
   assert.equal(paid.status, 200);
-  assert.equal((await json(paid)).fulfilment, "failed");
+  assert.equal((await json(paid)).fulfilment, "awaiting_review");
   const stuck = await orderRow(orderId);
-  assert.deepEqual([stuck.paymentStatus, stuck.fulfilmentStatus], ["paid", "failed"]);
-  const [ex] = await exceptions();
-  assert.deepEqual([ex.type, ex.severity, ex.status, ex.orderId], ["fulfilment_failed", "critical", "open", orderId]);
-  assert.deepEqual((await mails()).map((m) => m.template), ["fulfilment_delayed"]);
+  assert.deepEqual([stuck.paymentStatus, stuck.fulfilmentStatus], ["paid", "unfulfilled"]);
+  assert.deepEqual((await mails()).map((m) => m.template), ["payment_received"]);
 
-  // retry with no stock: still failed, still one exception, still one email
-  const retry1 = await shop().fulfilmentPost(req("POST", "/api/fulfilment", { as: "admin:test-admin", body: { orderId } }));
-  assert.equal(retry1.status, 409);
-  assert.equal((await exceptions()).length, 1);
+  // approval with no selectable key is refused and changes nothing
+  const noStock = await staffFulfil(t.db, orderId);
+  assert.deepEqual([noStock.ok, noStock.ok ? null : noStock.code], [false, "invalid_choice"]);
+  assert.equal((await shop().fulfilmentPost(req("POST", "/api/fulfilment", { as: "admin:test-admin", body: { orderId } }))).status, 422);
+  assert.equal(await t.db.licenceAssignment.count(), 0);
   assert.equal((await mails()).length, 1);
 
-  // restock, retry from the order page's endpoint
+  // restock; staff select the new key and approve
   await importKeys("L1-SKU", ["L1-KEY-NEW"]);
-  const retry2 = await shop().fulfilmentPost(req("POST", "/api/fulfilment", { as: "admin:test-admin", body: { orderId } }));
+  const fresh = await t.db.licenceInventory.findFirstOrThrow({ where: { status: "available" } });
+  const item = await t.db.orderItem.findFirstOrThrow({ where: { orderId } });
+  const retry2 = await shop().fulfilmentPost(req("POST", "/api/fulfilment", { as: "admin:test-admin", body: { orderId, keys: { [item.id]: [fresh.id] } } }));
   assert.equal(retry2.status, 200);
   const done = await orderRow(orderId);
   assert.deepEqual([done.fulfilmentStatus, done.status], ["fulfilled", "fulfilled"]);
-  assert.deepEqual((await exceptions()).map((e) => [e.status, e.resolvedBy]), [["resolved", "system"]]);
   const sent = await mails();
-  assert.deepEqual(sent.map((m) => m.template), ["fulfilment_delayed", "licence_ready"]);
+  assert.deepEqual(sent.map((m) => m.template), ["payment_received", "licence_ready"]);
   for (const m of sent) assert.equal((m.textBody + (m.htmlBody ?? "")).includes("L1-KEY"), false, "a licence key is never in an email");
   assert.deepEqual(await inventoryViolations(t), []);
 
-  // a second retry is harmless
-  assert.equal((await shop().fulfilmentPost(req("POST", "/api/fulfilment", { as: "admin:test-admin", body: { orderId } }))).status, 200);
+  // a second approval is harmless
+  assert.equal((await shop().fulfilmentPost(req("POST", "/api/fulfilment", { as: "admin:test-admin", body: { orderId, keys: { [item.id]: [fresh.id] } } }))).status, 200);
   assert.equal((await mails()).length, 2);
 });
 

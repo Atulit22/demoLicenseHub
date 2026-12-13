@@ -4,7 +4,7 @@
 // SECRECY RULE: a finding is built only from fixed wording and the NAME of a variable. No value, no part of a value, no host name, no user
 // name and no length of a secret is ever put in a message (a test feeds sentinel values through every check and searches the output).
 
-import { parsePaymentHoldMinutes, parseOpsAlertEmails } from "../commerce/config";
+import { parsePaymentHoldMinutes, parseOpsAlertEmails, parsePaymentProviders } from "../commerce/config";
 import { parseTaxConfig } from "../commerce/tax";
 
 export type Level = "PASS" | "FAIL" | "WARNING";
@@ -145,24 +145,52 @@ export function checkEnv(env: Env, mode: Mode, options: { expectedSiteUrl?: stri
   else if (hopsRaw !== "1") add("WARNING", "TRUSTED_PROXY_HOPS", "not 1; Netlify's edge is the one proxy unless another CDN or proxy sits in front of it");
   else add("PASS", "TRUSTED_PROXY_HOPS", "1 (confirm on the live site that the rate limiter sees visitor addresses: docs/NETLIFY.md)");
 
-  // ---- 7. payments ----
-  const provider = val(env.PAYMENT_PROVIDER);
-  if (!provider) missingForCommerce("PAYMENT_PROVIDER", "use stripe");
-  else if (provider !== "stripe") add("FAIL", "PAYMENT_PROVIDER", provider === "fake" ? "fake moves no money and is refused in production; use stripe" : "must be stripe");
-  else add("PASS", "PAYMENT_PROVIDER", "stripe");
+  // ---- 7. payments (Stripe and/or PayPal) ----
+  const listName = val(env.PAYMENT_PROVIDERS) ? "PAYMENT_PROVIDERS" : "PAYMENT_PROVIDER";
+  const providers = parsePaymentProviders(env);
+  if (val(env.PAYMENT_PROVIDERS) && val(env.PAYMENT_PROVIDER) && parsePaymentProviders({ PAYMENT_PROVIDER: env.PAYMENT_PROVIDER }).join(",") !== providers.join(",")) add("WARNING", "PAYMENT_PROVIDER", "ignored: PAYMENT_PROVIDERS is set and takes precedence; remove one of them to avoid confusion");
+  if (providers.length === 0) missingForCommerce("PAYMENT_PROVIDER", "use stripe, paypal, or PAYMENT_PROVIDERS=stripe,paypal");
+  else if (providers.includes("fake")) add("FAIL", listName, "includes fake, which moves no money and is refused in production; use stripe and/or paypal");
+  else if (providers.some((p) => p !== "stripe" && p !== "paypal")) add("FAIL", listName, "must name only stripe and/or paypal");
+  else add("PASS", listName, providers.length > 1 ? "stripe and paypal (customers choose at checkout)" : providers[0]);
+  // With no provider named, Stripe's variables are still reported (Stripe was the only provider before PayPal; most deployments use it).
+  const stripeListed = providers.length === 0 || providers.includes("stripe");
+  const paypalListed = providers.includes("paypal");
 
-  const sk = val(env.PAYMENT_SECRET_KEY);
-  if (!sk) missingForCommerce("PAYMENT_SECRET_KEY", "Stripe secret or restricted key");
-  else {
-    const m = /^(sk|rk)_(test|live)_[A-Za-z0-9]{16,}$/.exec(sk);
-    if (!m || PLACEHOLDER.test(sk)) add("FAIL", "PAYMENT_SECRET_KEY", "must be a Stripe sk_/rk_ test or live key (wrong prefix, too short, or a placeholder)");
-    else if (m[2] === "live") add(production ? "PASS" : "FAIL", "PAYMENT_SECRET_KEY", production ? "a LIVE key: real money; only after the production gate is signed off" : "a LIVE key in staging mode: refused, use a test key");
-    else add(production ? "WARNING" : "PASS", "PAYMENT_SECRET_KEY", production ? "a TEST key: no real money moves (right for the first rehearsal, wrong for launch)" : "a test-mode key");
-    if (m && m[1] === "rk") add("WARNING", "PAYMENT_SECRET_KEY", "restricted key: it needs Checkout Sessions (write, read) and Refunds (write)");
+  if (stripeListed) {
+    const sk = val(env.PAYMENT_SECRET_KEY);
+    if (!sk) missingForCommerce("PAYMENT_SECRET_KEY", "Stripe secret or restricted key");
+    else {
+      const m = /^(sk|rk)_(test|live)_[A-Za-z0-9]{16,}$/.exec(sk);
+      if (!m || PLACEHOLDER.test(sk)) add("FAIL", "PAYMENT_SECRET_KEY", "must be a Stripe sk_/rk_ test or live key (wrong prefix, too short, or a placeholder)");
+      else if (m[2] === "live") add(production ? "PASS" : "FAIL", "PAYMENT_SECRET_KEY", production ? "a LIVE key: real money; only after the production gate is signed off" : "a LIVE key in staging mode: refused, use a test key");
+      else add(production ? "WARNING" : "PASS", "PAYMENT_SECRET_KEY", production ? "a TEST key: no real money moves (right for the first rehearsal, wrong for launch)" : "a test-mode key");
+      if (m && m[1] === "rk") add("WARNING", "PAYMENT_SECRET_KEY", "restricted key: it needs Checkout Sessions (write, read) and Refunds (write)");
+    }
+    const wh = val(env.PAYMENT_WEBHOOK_SECRET);
+    if (!wh) missingForCommerce("PAYMENT_WEBHOOK_SECRET", "the whsec_ signing secret of the Stripe endpoint");
+    else add(/^whsec_[A-Za-z0-9]{16,}$/.test(wh) && !PLACEHOLDER.test(wh) ? "PASS" : "FAIL", "PAYMENT_WEBHOOK_SECRET", /^whsec_[A-Za-z0-9]{16,}$/.test(wh) && !PLACEHOLDER.test(wh) ? "has the whsec_ prefix" : "must start with whsec_ and be the endpoint's real signing secret (not a placeholder)");
   }
-  const wh = val(env.PAYMENT_WEBHOOK_SECRET);
-  if (!wh) missingForCommerce("PAYMENT_WEBHOOK_SECRET", "the whsec_ signing secret of the Stripe endpoint");
-  else add(/^whsec_[A-Za-z0-9]{16,}$/.test(wh) && !PLACEHOLDER.test(wh) ? "PASS" : "FAIL", "PAYMENT_WEBHOOK_SECRET", /^whsec_[A-Za-z0-9]{16,}$/.test(wh) && !PLACEHOLDER.test(wh) ? "has the whsec_ prefix" : "must start with whsec_ and be the endpoint's real signing secret (not a placeholder)");
+
+  if (paypalListed) {
+    const id = val(env.PAYPAL_CLIENT_ID);
+    if (!id) missingForCommerce("PAYPAL_CLIENT_ID", "the client id of the PayPal REST app (developer dashboard > Apps & Credentials)");
+    else add(/^[A-Za-z0-9_-]{20,128}$/.test(id) && !PLACEHOLDER.test(id) ? "PASS" : "FAIL", "PAYPAL_CLIENT_ID", /^[A-Za-z0-9_-]{20,128}$/.test(id) && !PLACEHOLDER.test(id) ? "looks like a PayPal client id" : "does not look like a PayPal REST app client id (or is a placeholder)");
+    const secret = val(env.PAYPAL_CLIENT_SECRET);
+    if (!secret) missingForCommerce("PAYPAL_CLIENT_SECRET", "the secret of the same PayPal REST app");
+    else add(/^[A-Za-z0-9_-]{20,128}$/.test(secret) && !PLACEHOLDER.test(secret) ? "PASS" : "FAIL", "PAYPAL_CLIENT_SECRET", /^[A-Za-z0-9_-]{20,128}$/.test(secret) && !PLACEHOLDER.test(secret) ? "set" : "does not look like a PayPal REST app secret (or is a placeholder)");
+    const hook = val(env.PAYPAL_WEBHOOK_ID);
+    if (!hook) missingForCommerce("PAYPAL_WEBHOOK_ID", "the id of the webhook registered for /api/payments/webhook/paypal on this site");
+    else add(/^[A-Za-z0-9]{5,64}$/.test(hook) && !PLACEHOLDER.test(hook) ? "PASS" : "FAIL", "PAYPAL_WEBHOOK_ID", /^[A-Za-z0-9]{5,64}$/.test(hook) && !PLACEHOLDER.test(hook) ? "set" : "does not look like a PayPal webhook id (or is a placeholder)");
+    const ppEnv = val(env.PAYPAL_ENVIRONMENT)?.toLowerCase() ?? null;
+    if (!ppEnv) missingForCommerce("PAYPAL_ENVIRONMENT", "sandbox or live; never defaulted");
+    else if (ppEnv === "live") add(production ? "PASS" : "FAIL", "PAYPAL_ENVIRONMENT", production ? "LIVE: real money; only after the production gate is signed off" : "LIVE in staging mode: refused, use sandbox");
+    else if (ppEnv === "sandbox") add(production ? "WARNING" : "PASS", "PAYPAL_ENVIRONMENT", production ? "SANDBOX: no real money moves (right for the first rehearsal, wrong for launch)" : "sandbox");
+    else add("FAIL", "PAYPAL_ENVIRONMENT", "must be sandbox or live");
+  }
+
+  // Fulfilment is always manual (staff select the key and approve each paid order). The old FULFILMENT_MODE setting no longer exists.
+  if (val(env.FULFILMENT_MODE) !== null) add("FAIL", "FULFILMENT_MODE", "no longer exists: licences are never delivered automatically. Remove the variable");
 
   if (env.PAYMENT_HOLD_MINUTES !== undefined && val(env.PAYMENT_HOLD_MINUTES) !== null) add(parsePaymentHoldMinutes(env.PAYMENT_HOLD_MINUTES) === null ? "FAIL" : "PASS", "PAYMENT_HOLD_MINUTES", parsePaymentHoldMinutes(env.PAYMENT_HOLD_MINUTES) === null ? "must be a whole number from 30 to 120" : "within 30 to 120");
 
@@ -227,10 +255,10 @@ export function checkEnv(env: Env, mode: Mode, options: { expectedSiteUrl?: stri
   add("PASS", "REFUND_REVEALED_KEYS", revealed === "allow" ? "allow: refunds of already-revealed keys are possible with an acknowledgement (a business decision)" : "deny (the default)");
 
   // ---- 11. cross-checks ----
-  const secrets: Array<[string, string | null]> = [["ENCRYPTION_KEY", keyRaw], ["JOBS_SECRET", jobs], ["PAYMENT_SECRET_KEY", sk], ["PAYMENT_WEBHOOK_SECRET", wh]];
+  const secrets: Array<[string, string | null]> = [["ENCRYPTION_KEY", keyRaw], ["JOBS_SECRET", jobs], ["PAYMENT_SECRET_KEY", val(env.PAYMENT_SECRET_KEY)], ["PAYMENT_WEBHOOK_SECRET", val(env.PAYMENT_WEBHOOK_SECRET)], ["PAYPAL_CLIENT_SECRET", val(env.PAYPAL_CLIENT_SECRET)]];
   const reused = secrets.filter(([, a], i) => a && secrets.some(([, b], j) => j !== i && a === b)).map(([n]) => n);
   add(reused.length ? "FAIL" : "PASS", "SECRETS", reused.length ? `${reused.join(", ")} share one value: every secret must be its own` : "no two secrets share a value");
-  const publicSecrets = Object.keys(env).filter((k) => /^NEXT_PUBLIC_(DATABASE|PAYMENT|ENCRYPTION|SECRET|KEY|JOBS|SMTP)/.test(k));
+  const publicSecrets = Object.keys(env).filter((k) => /^NEXT_PUBLIC_(DATABASE|PAYMENT|ENCRYPTION|SECRET|KEY|JOBS|SMTP|PAYPAL_(CLIENT_)?SECRET)/.test(k));
   if (publicSecrets.length) add("FAIL", "NEXT_PUBLIC_*", `${publicSecrets.join(", ")} would be published to every browser: remove`);
   else add("PASS", "NEXT_PUBLIC_*", "no secret-named variable is exposed to browsers");
   return out;

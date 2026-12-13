@@ -100,7 +100,12 @@ interface Session {
   metadata?: Record<string, string> | null;
 }
 
-export function createStripeProvider(o: StripeOptions): PaymentProvider {
+/** Stripe verifies webhooks locally (HMAC over the raw body), so its verifyWebhook is synchronous. */
+export interface StripeProvider extends PaymentProvider {
+  verifyWebhook(input: { rawBody: string; headers: Readonly<Record<string, string | undefined>> }): ProviderEvent | ProviderActivityEvent;
+}
+
+export function createStripeProvider(o: StripeOptions): StripeProvider {
   const f = o.fetch ?? fetch;
   const now = o.now ?? (() => new Date());
   const minutes = Math.min(1440, Math.max(30, o.sessionMinutes ?? 30));
@@ -125,6 +130,7 @@ export function createStripeProvider(o: StripeOptions): PaymentProvider {
 
   return {
     key: "stripe",
+    label: "Card",
 
     async createCheckout(input: CreateCheckoutInput) {
       const s = await call<Session & { url: string }>(
@@ -150,7 +156,19 @@ export function createStripeProvider(o: StripeOptions): PaymentProvider {
     async retrievePayment(providerPaymentId: string): Promise<ProviderPaymentState> {
       const s = await call<Session>("GET", `/checkout/sessions/${encodeURIComponent(providerPaymentId)}`);
       const status = s.status === "complete" && s.payment_status === "paid" ? "paid" : s.status === "expired" ? "failed" : "pending";
-      return { status, amountCents: s.amount_total, currency: currencyOf(s.currency) };
+      return { status, amountCents: s.amount_total, currency: currencyOf(s.currency), transactionId: typeof s.payment_intent === "string" && OBJECT_ID_RE.test(s.payment_intent) ? s.payment_intent : null };
+    },
+
+    async paymentSummary(providerPaymentId: string) {
+      // The session with its payment intent and latest charge expanded: the charge carries the total refunded by anyone (Dashboard included).
+      const s = await call<Omit<Session, "payment_intent"> & { payment_intent: string | { id?: unknown; latest_charge?: { amount_refunded?: unknown } | string | null } | null }>("GET", `/checkout/sessions/${encodeURIComponent(providerPaymentId)}?expand[]=payment_intent.latest_charge`);
+      const status = s.status === "complete" && s.payment_status === "paid" ? "paid" : s.status === "expired" ? "failed" : "pending";
+      const pi = s.payment_intent;
+      const piId = typeof pi === "string" ? pi : typeof pi?.id === "string" ? pi.id : null;
+      const charge = typeof pi === "object" && pi && typeof pi.latest_charge === "object" ? pi.latest_charge : null;
+      const refunded = charge?.amount_refunded;
+      if (status === "paid" && (typeof refunded !== "number" || !Number.isSafeInteger(refunded) || refunded < 0)) throw new PaymentProviderError("unknown", "malformed_response", "Stripe did not report the refunded amount");
+      return { status, amountCents: s.amount_total, currency: currencyOf(s.currency), transactionId: piId && OBJECT_ID_RE.test(piId) ? piId : null, refundedCents: typeof refunded === "number" ? refunded : 0 } as const;
     },
 
     async expireCheckout(providerPaymentId: string) {
@@ -257,7 +275,7 @@ export function createStripeProvider(o: StripeOptions): PaymentProvider {
         if (typeof objectId !== "string" || !OBJECT_ID_RE.test(objectId)) throw new IgnoredWebhookEvent(`${evt.type} without a usable object id`);
         return { id: evt.id!, type, objectId, livemode: typeof evt.livemode === "boolean" ? evt.livemode : null, providerEventType: evt.type!.slice(0, 60) };
       };
-      const base = () => ({ id: evt.id!, providerPaymentId: session.id, amountCents: session.amount_total, currency: currencyOf(session.currency), ...(paymentRef ? { paymentRef } : {}) });
+      const base = () => ({ id: evt.id!, providerPaymentId: session.id, amountCents: session.amount_total, currency: currencyOf(session.currency), ...(paymentRef ? { paymentRef } : {}), ...(typeof session.payment_intent === "string" && OBJECT_ID_RE.test(session.payment_intent) ? { transactionId: session.payment_intent } : {}) });
       switch (evt.type) {
         case "checkout.session.completed":
           return { ...base(), type: session.payment_status === "paid" ? "payment.paid" : "payment.pending" };

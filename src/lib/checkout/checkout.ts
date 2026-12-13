@@ -43,8 +43,18 @@ export const quoteCart = (countryCode: string, couponCode: string | null = null)
 export const placeOrder = (address: BillingAddress, idempotencyKey: string, couponCode: string | null = null) =>
   api<{ order: OrderView }>("/api/orders", { method: "POST", body: { billingAddress: address, consent: currentConsent(), ...(couponCode ? { couponCode } : {}) }, headers: { "Idempotency-Key": idempotencyKey } });
 
-export const startPayment = (orderId: string, idempotencyKey: string) =>
-  api<{ payment: { id: string; status: string }; redirectUrl: string | null }>("/api/payments", { method: "POST", body: { orderId }, headers: { "Idempotency-Key": idempotencyKey } });
+/** Starts the payment with the chosen method (`provider` = a key from the commerce status; omitted = the shop's default). */
+export const startPayment = (orderId: string, idempotencyKey: string, provider?: string) =>
+  api<{ payment: { id: string; status: string; provider?: string; providerReference?: string | null }; redirectUrl: string | null }>("/api/payments", { method: "POST", body: provider ? { orderId, provider } : { orderId }, headers: { "Idempotency-Key": idempotencyKey } });
+
+/**
+ * After the customer approved at the provider (PayPal), asks OUR server to take the money. The server decides which payment, captures it
+ * at the provider and applies the provider's answer; this page then reads the order's state like any other return.
+ */
+export const capturePayment = (orderId: string) => api<{ captured: boolean; outcome: string }>("/api/payments/capture", { method: "POST", body: { orderId } });
+
+/** The payment key for one attempt with one method: switching method (after a cancel) is a new attempt, never a replay of the old one. */
+export const paymentKeyForMethod = (orderKey: string, method: string): string => `${orderKey}-pay-${method}`;
 
 export const getOrder = (orderId: string) => api<{ order: OrderView }>(`/api/orders/${encodeURIComponent(orderId)}`);
 
@@ -89,7 +99,15 @@ export function checkoutErrorText(code: string, status = 0, message?: string): s
     case "payments_not_configured":
       return "Payments are not available yet, so this order can't be paid. Nothing has been charged.";
     case "payment_provider_error":
-      return "The payment service did not respond. Your order is saved; try again in a moment. Nothing has been charged.";
+      return message ?? "The payment service did not respond. Your order is saved; try again in a moment. Nothing has been charged.";
+    case "payment_method_unavailable":
+      return message ?? "That payment method is not available. Please choose another.";
+    case "payment_declined":
+      return message ?? "The payment method was declined. Nothing was charged. Please choose another way to pay.";
+    case "payment_not_capturable":
+      return message ?? "This checkout has closed, so nothing was charged. Please start again.";
+    case "payment_conflict":
+      return message ?? "A payment for this order was already started. Return to your basket and start again.";
     case "reservation_unavailable":
     case "item_unavailable":
     case "order_not_payable":

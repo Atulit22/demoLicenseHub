@@ -7,7 +7,7 @@ import { LicenceError } from "../commerce/licence";
 import { decryptSecret } from "../commerce/security";
 import { parseTaxConfig } from "../commerce/tax";
 import { startTestDatabase, type TestDatabase } from "../testing/testdb";
-import { ADDRESS, createCustomer, createVariant, ENABLED_ENV, NOW, TEST_KEY } from "../testing/fixtures";
+import { ADDRESS, createCustomer, createVariant, ENABLED_ENV, NOW, staffFulfil, TEST_KEY } from "../testing/fixtures";
 import { addCartItem, getOrCreateCart } from "./carts";
 import { assignInTransaction, countAvailable, fulfilOrder, invalidateLicenceKey, markDelivered, releaseExpiredReservations, releaseReservation, reserveInTransaction, revokeLicenceKey, stockLicenceKey } from "./licences";
 import { createOrderFromCart, getOrderById } from "./orders";
@@ -157,7 +157,7 @@ test("rollback: if a later line cannot be assigned, no reservation or assignment
   await t.sql(`CREATE FUNCTION fail_assign() RETURNS trigger AS $$ BEGIN RAISE EXCEPTION 'simulated failure'; END $$ LANGUAGE plpgsql`);
   await t.sql(`CREATE TRIGGER fail_assign BEFORE INSERT ON "LicenceAssignment" FOR EACH ROW EXECUTE FUNCTION fail_assign()`);
   try {
-    await assert.rejects(fulfilOrder(t.db, order.id, { id: "admin:t" }, NOW), /simulated failure/);
+    await assert.rejects(staffFulfil(t.db, order.id, { actor: "admin:t" }), /simulated failure/);
   } finally {
     await t.sql(`DROP TRIGGER fail_assign ON "LicenceAssignment"`);
     await t.sql(`DROP FUNCTION fail_assign()`);
@@ -170,17 +170,19 @@ test("rollback: if a later line cannot be assigned, no reservation or assignment
 
 // ---------- concurrency ----------
 
-test("two orders racing for the same single key: exactly one gets it, the other is told there is none", async () => {
+test("two staff members selecting the same single key for two orders: exactly one assignment, the other approval is refused and changes nothing", async () => {
   const v = await createVariant(t.db, { key: "k" });
   const a = await paidOrder(v.publicId, 1);
   const b = await paidOrder(v.publicId, 1);
   // Keys are stocked after the orders exist: an order created while keys are available reserves them at creation.
   await stock(v.id, 1);
-  const [ra, rb] = await Promise.all([fulfilOrder(t.db, a.id, { id: "admin:1" }, NOW), fulfilOrder(t.db, b.id, { id: "admin:2" }, NOW)]);
+  const [ra, rb] = await Promise.all([staffFulfil(t.db, a.id, { actor: "admin:1" }), staffFulfil(t.db, b.id, { actor: "admin:2" })]);
   const outcomes = [ra, rb].map((r) => (r.ok ? "fulfilled" : r.code)).sort();
-  assert.deepEqual(outcomes, ["fulfilled", "insufficient_stock"]);
+  assert.deepEqual(outcomes, ["fulfilled", "invalid_choice"]);
   assert.equal(await t.db.licenceAssignment.count(), 1);
   assert.deepEqual(await statuses(), ["assigned"]);
+  const losers = await t.db.order.findMany({ where: { fulfilmentStatus: "unfulfilled" } });
+  assert.equal(losers.length, 1, "the order that lost the race is untouched and can be approved with another key");
 });
 
 test("many orders racing for a few keys: every key is assigned to exactly one order, none twice, none lost", async () => {
@@ -188,9 +190,11 @@ test("many orders racing for a few keys: every key is assigned to exactly one or
   const orders = await Promise.all(Array.from({ length: 6 }, () => paidOrder(v.publicId, 1)));
   // Keys are stocked after the orders exist: an order created while keys are available reserves them at creation.
   await stock(v.id, 4);
-  const results = await Promise.all(orders.map((o, i) => fulfilOrder(t.db, o.id, { id: `admin:${i}` }, NOW)));
+  // Six staff members each select a key; keys 0 and 1 are selected twice (orders 4 and 5 contend with orders 0 and 1).
+  const keyIds = (await t.db.licenceInventory.findMany({ orderBy: [{ createdAt: "asc" }, { id: "asc" }] })).map((k) => k.id);
+  const results = await Promise.all(orders.map((o, i) => staffFulfil(t.db, o.id, { actor: `admin:${i}`, choice: { [o.items[0].id]: [keyIds[i % 4]] } })));
   assert.equal(results.filter((r) => r.ok).length, 4);
-  assert.equal(results.filter((r) => !r.ok && r.code === "insufficient_stock").length, 2);
+  assert.equal(results.filter((r) => !r.ok && r.code === "invalid_choice").length, 2);
   const assignments = await t.db.licenceAssignment.findMany();
   assert.equal(assignments.length, 4);
   assert.equal(new Set(assignments.map((a) => a.inventoryId)).size, 4); // no key assigned twice
@@ -204,37 +208,45 @@ test("fulfil: a paid order gets one key per unit, fulfilment and the order becom
   const v = await createVariant(t.db, { key: "k" });
   await stock(v.id, 3);
   const order = await paidOrder(v.publicId, 2);
-  const r = await fulfilOrder(t.db, order.id, { id: "admin:1" }, NOW);
+  const r = await staffFulfil(t.db, order.id, { actor: "admin:1" });
   assert.ok(r.ok && !r.already);
   const o = (await getOrderById(t.db, order.id))!;
   assert.deepEqual([o.status, o.paymentStatus, o.fulfilmentStatus], ["fulfilled", "paid", "fulfilled"]);
   assert.deepEqual(o.events.map((e) => [e.from, e.to, e.actor]).slice(-2), [["paid", "processing", "admin:1"], ["processing", "fulfilled", "admin:1"]]);
+  const made = await t.db.licenceAssignment.findMany();
+  assert.deepEqual(made.map((a) => a.assignedBy), ["admin:1", "admin:1"], "the staff member who assigned each key is recorded");
+  assert.ok(made.every((a) => a.assignedAt.getTime() === NOW.getTime()), "and when");
   assert.deepEqual(await statuses(), ["assigned", "assigned", "available"]);
-  const again = await fulfilOrder(t.db, order.id, { id: "admin:1" }, NOW);
+  const again = await staffFulfil(t.db, order.id, { actor: "admin:1" });
   assert.ok(again.ok && again.already);
   assert.equal(await t.db.licenceAssignment.count(), 2);
   assert.equal((await getOrderById(t.db, order.id))!.events.length, o.events.length);
 });
 
-test("fulfil refuses unpaid orders and unknown orders; a shortage fails fulfilment visibly without inventing a key, and a restock lets a retry succeed", async () => {
+test("fulfil refuses unpaid and unknown orders, and an approval without a complete key selection completes nothing: no key is invented or taken, and a later selection works", async () => {
   const v = await createVariant(t.db, { key: "k" });
   const order = await paidOrder(v.publicId, 2);
-  assert.deepEqual(await fulfilOrder(t.db, "missing", { id: "a" }, NOW), { ok: false, code: "order_not_found" });
+  assert.deepEqual(await staffFulfil(t.db, "missing", { actor: "a" }), { ok: false, code: "order_not_found" });
   await t.sql(`UPDATE "Order" SET status='pending', "paymentStatus"='unpaid' WHERE id=$1`, [order.id]);
-  const unpaid = await fulfilOrder(t.db, order.id, { id: "a" }, NOW);
+  const unpaid = await staffFulfil(t.db, order.id, { actor: "a" });
   assert.deepEqual(!unpaid.ok && unpaid.code, "order_not_ready");
   await t.sql(`UPDATE "Order" SET status='paid', "paymentStatus"='paid' WHERE id=$1`, [order.id]);
 
   await stock(v.id, 1); // one key for a two-unit order
-  const short = await fulfilOrder(t.db, order.id, { id: "a" }, NOW);
-  assert.deepEqual(!short.ok && short.code, "insufficient_stock");
+  const short = await staffFulfil(t.db, order.id, { actor: "a" });
+  assert.deepEqual(!short.ok && short.code, "invalid_choice", "one key cannot cover two units");
   assert.equal(await t.db.licenceInventory.count(), 1); // nothing invented
   assert.deepEqual(await statuses(), ["available"]); // nothing taken
-  const failed = (await getOrderById(t.db, order.id))!;
-  assert.deepEqual([failed.status, failed.fulfilmentStatus], ["processing", "failed"]);
+  const untouched = (await getOrderById(t.db, order.id))!;
+  assert.deepEqual([untouched.status, untouched.fulfilmentStatus], ["paid", "unfulfilled"]);
+  // No selection at all, or an empty one, completes nothing either.
+  const none = await fulfilOrder(t.db, order.id, { id: "a" }, NOW, undefined, undefined, undefined);
+  const empty = await fulfilOrder(t.db, order.id, { id: "a" }, NOW, undefined, undefined, {});
+  assert.deepEqual([!none.ok && none.code, !empty.ok && empty.code], ["invalid_choice", "invalid_choice"]);
+  assert.equal(await t.db.licenceAssignment.count(), 0);
 
   await stock(v.id, 1, "TEST-RESTOCK");
-  const retried = await fulfilOrder(t.db, order.id, { id: "a" }, NOW);
+  const retried = await staffFulfil(t.db, order.id, { actor: "a" });
   assert.ok(retried.ok);
   assert.equal((await getOrderById(t.db, order.id))!.fulfilmentStatus, "fulfilled");
 });
@@ -243,7 +255,7 @@ test("delivery, revocation and invalidation follow the licence state machine", a
   const v = await createVariant(t.db, { key: "k" });
   await stock(v.id, 2);
   const order = await paidOrder(v.publicId, 1);
-  await fulfilOrder(t.db, order.id, { id: "a" }, NOW);
+  await staffFulfil(t.db, order.id, { actor: "a" });
   const item = order.items[0];
   assert.equal(await markDelivered(t.db, item.id, NOW), 1);
   const assignment = await t.db.licenceAssignment.findFirstOrThrow();

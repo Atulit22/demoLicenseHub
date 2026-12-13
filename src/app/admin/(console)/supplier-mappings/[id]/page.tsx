@@ -30,7 +30,7 @@ async function Content({ params }: { params: IdParams }) {
     return (
       <>
         <PageHead back={{ href: "/admin/supplier-mappings", label: "Supplier mappings" }} title={m.supplierSku} description={<span className="flex flex-wrap items-center gap-1.5"><Link href={`/admin/suppliers/${m.supplier.id}`} className="hover:underline">{m.supplier.name}</Link><StatusBadge value={m.mappingStatus} /><Badge tone={m.authorisation === "authorised" ? "success" : "neutral"}>{AUTHORISATION_TEXT[m.authorisation]}</Badge></span>} />
-        <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_22rem]">
+        <div className="grid grid-cols-1 gap-4 xl:grid-cols-[minmax(0,1fr)_22rem]">
           <div className="space-y-4">
             <Panel title="Mapping" description={canMap ? undefined : "You can view this mapping but not change it."}>
               <MappingForm mode="edit" mappingId={m.id} suppliers={suppliers} readOnly={!canMap} initial={{ supplierId: m.supplier.id, supplierSku: m.supplierSku, supplierName: m.supplierName, variant: m.variant ? { id: m.variant.id, name: m.variant.name } : null, status: m.mappingStatus }} />

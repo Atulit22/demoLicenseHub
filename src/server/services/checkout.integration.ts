@@ -9,7 +9,7 @@ import { setLogSink } from "../logger";
 import { getOrderDetail } from "../repositories/adminCommerce";
 import { inventoryViolations } from "../testing/invariants";
 import { startTestDatabase, type TestDatabase } from "../testing/testdb";
-import { ADDRESS, CONSENT, createCustomer, createVariant, ENABLED_ENV, NOW, SITE, testDeps } from "../testing/fixtures";
+import { ADDRESS, CONSENT, createCustomer, createVariant, ENABLED_ENV, staffFulfil, NOW, SITE, testDeps } from "../testing/fixtures";
 import { buildHandlers } from "./handlers";
 
 let t: TestDatabase;
@@ -147,7 +147,7 @@ test("a price that moved is reported at quote time, with the order's own error c
 
 test("commerce status lists exactly the countries the tax rules cover, and none while closed", async () => {
   const open = await json(await shop().commerceStatus(req("GET", "/api/commerce/status")));
-  assert.deepEqual(open, { open: true, countries: ["XX"] });
+  assert.deepEqual(open, { open: true, countries: ["XX"], paymentMethods: [{ key: "fake", label: "Test payment (development)" }] });
   const rules = JSON.stringify([{ id: "a", country: "DE", taxClass: "standard", rateBps: 100 }, { id: "b", country: "AE", taxClass: "standard", rateBps: 0 }, { id: "c", country: "DE", taxClass: "zero", rateBps: 0 }]);
   assert.deepEqual((await json(await shop({ ...ENABLED_ENV, TAX_RULES_JSON: rules }).commerceStatus(req("GET", "/api/commerce/status")))).countries, ["AE", "DE"]);
   assert.deepEqual(await json(await shop({ ...ENABLED_ENV, TAX_RULES_JSON: undefined }).commerceStatus(req("GET", "/api/commerce/status"))), { open: false, countries: [] });
@@ -256,17 +256,19 @@ test("starting a payment returns the fake provider's page with same-site return 
   assert.equal(url.searchParams.get("cancel"), `${SITE}/checkout?cancelled=${orderId}`);
 });
 
-test("the fake page's 'pay' settles the order exactly like a webhook: paid, fulfilled, key delivered to the account", async () => {
+test("the fake page's 'pay' settles the order exactly like a webhook: paid and waiting for staff, key held and not delivered; staff then deliver it", async () => {
   const { alice } = await setup(1);
   const orderId = (await json(await order(alice, "order-key-0001"))).order.id as string;
   const providerPaymentId = new URL(await startPayment(alice, orderId)).searchParams.get("payment")!;
   const res = await shop().devFakePayment(req("POST", "/api/dev/fake-payment", { body: { providerPaymentId, outcome: "paid" } }));
   assert.equal(res.status, 200);
   const row = await t.db.order.findUniqueOrThrow({ where: { id: orderId } });
-  assert.deepEqual([row.paymentStatus, row.fulfilmentStatus], ["paid", "fulfilled"]);
-  assert.deepEqual(await keyStates(), { assigned: 1 });
+  assert.deepEqual([row.paymentStatus, row.fulfilmentStatus], ["paid", "unfulfilled"]);
+  assert.deepEqual(await keyStates(), { reserved: 1 }, "held for the order, not assigned: payment never delivers");
   // pressing it again changes nothing
   assert.equal((await shop().devFakePayment(req("POST", "/api/dev/fake-payment", { body: { providerPaymentId, outcome: "paid" } }))).status, 200);
+  assert.deepEqual(await keyStates(), { reserved: 1 });
+  assert.equal((await staffFulfil(t.db, orderId)).ok, true);
   assert.deepEqual(await keyStates(), { assigned: 1 });
   assert.deepEqual(await inventoryViolations(t), []);
 });

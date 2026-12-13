@@ -133,7 +133,7 @@ export function QuietButton({ children, ...props }: ButtonHTMLAttributes<HTMLBut
 // ---------- confirmation ----------
 
 /** An accessible modal (the native <dialog>: focus is trapped, Escape closes it) for anything destructive or hard to undo. */
-export function ConfirmDialog({ open, title, children, confirmLabel, tone = "danger", busy, onConfirm, onCancel }: { open: boolean; title: string; children: ReactNode; confirmLabel: string; tone?: "primary" | "danger"; busy?: boolean; onConfirm: () => void; onCancel: () => void }) {
+export function ConfirmDialog({ open, title, children, confirmLabel, tone = "danger", busy, confirmDisabled = false, onConfirm, onCancel }: { open: boolean; confirmDisabled?: boolean; title: string; children: ReactNode; confirmLabel: string; tone?: "primary" | "danger"; busy?: boolean; onConfirm: () => void; onCancel: () => void }) {
   const ref = useRef<HTMLDialogElement>(null);
   const titleId = useId();
   useEffect(() => {
@@ -150,7 +150,7 @@ export function ConfirmDialog({ open, title, children, confirmLabel, tone = "dan
       </div>
       <div className="flex justify-end gap-2 border-t border-line bg-surface-muted px-5 py-3">
         <QuietButton onClick={onCancel} disabled={busy}>Cancel</QuietButton>
-        <button type="button" onClick={onConfirm} disabled={busy} className={cx("h-9 rounded-store-sm px-4 text-[13px] font-semibold disabled:opacity-60", tone === "danger" ? "bg-danger text-white hover:opacity-90" : "bg-action text-on-action hover:bg-action-hover")}>
+        <button type="button" onClick={onConfirm} disabled={busy || confirmDisabled} className={cx("h-9 rounded-store-sm px-4 text-[13px] font-semibold disabled:opacity-60", tone === "danger" ? "bg-danger text-white hover:opacity-90" : "bg-action text-on-action hover:bg-action-hover")}>
           {busy ? "Working…" : confirmLabel}
         </button>
       </div>
@@ -159,7 +159,7 @@ export function ConfirmDialog({ open, title, children, confirmLabel, tone = "dan
 }
 
 /** A button that asks first, then calls an endpoint and refreshes the page (or goes to `then`). */
-export function ConfirmAction({ label, title, children, confirmLabel, request, saved, then, tone = "danger", className }: { label: string; title: string; children: ReactNode; confirmLabel: string; request: () => Promise<AdminResult<unknown>>; saved?: string; then?: string; tone?: "primary" | "danger"; className?: string }) {
+export function ConfirmAction({ label, title, children, confirmLabel, request, saved, then, tone = "danger", className, disabled = false }: { label: string; title: string; children: ReactNode; confirmLabel: string; request: () => Promise<AdminResult<unknown>>; saved?: string; then?: string; tone?: "primary" | "danger"; className?: string; /** The confirm button is disabled until the dialog's own requirement is met. */ disabled?: boolean }) {
   const router = useRouter();
   const [open, setOpen] = useState(false);
   const { state, run, busy, reset } = useSaver();
@@ -175,7 +175,7 @@ export function ConfirmAction({ label, title, children, confirmLabel, request, s
       <button type="button" onClick={() => { reset(); setOpen(true); }} className={cx("h-8 rounded-store-sm border px-3 text-xs font-medium", tone === "danger" ? "border-danger/40 text-danger hover:bg-danger-soft" : "border-line-strong text-fg hover:bg-surface-muted", className)}>
         {label}
       </button>
-      <ConfirmDialog open={open} title={title} confirmLabel={confirmLabel} tone={tone} busy={busy} onConfirm={confirm} onCancel={() => setOpen(false)}>{children}</ConfirmDialog>
+      <ConfirmDialog open={open} title={title} confirmLabel={confirmLabel} tone={tone} busy={busy} confirmDisabled={disabled} onConfirm={confirm} onCancel={() => setOpen(false)}>{children}</ConfirmDialog>
       {state.status === "error" && <SaveMessage state={state} />}
     </div>
   );

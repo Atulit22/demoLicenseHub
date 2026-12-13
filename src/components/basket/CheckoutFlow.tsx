@@ -1,17 +1,18 @@
 "use client";
 
 import Link from "next/link";
-import { useSearchParams } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { useAuth } from "@/components/auth/AuthProvider";
 import { Field, Notice } from "@/components/auth/fields";
 import { ProductVisual } from "@/components/catalogue/ProductVisual";
 import { Button, ButtonLink } from "@/components/ui/Button";
 import { api, type SavedAddress } from "@/lib/auth/client";
-import { checkoutErrorText, newIdempotencyKey, paymentKeyFor, placeOrder, quoteCart, restoreBasket, startPayment, type BillingAddress, type Quote } from "@/lib/checkout/checkout";
+import { capturePayment, checkoutErrorText, newIdempotencyKey, paymentKeyFor, paymentKeyForMethod, placeOrder, quoteCart, restoreBasket, startPayment, type BillingAddress, type Quote } from "@/lib/checkout/checkout";
 import { LEGAL } from "@/lib/legal";
 import { formatPrice } from "@/lib/format";
 import { useBasket } from "./BasketProvider";
+import { PayPalButtons } from "./PayPalButtons";
 
 const selectClass = "h-10 w-full rounded-store-sm border border-line-strong bg-surface px-3 text-sm text-fg focus-visible:border-primary focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-primary/40";
 
@@ -31,8 +32,9 @@ const EMPTY: BillingAddress = { name: "", company: null, line1: "", line2: null,
  * visit, a disabled button while it runs, and a server that returns the same order for the same key.
  */
 export function CheckoutFlow() {
-  const { ready, commerceOpen, countries, lines, itemCount, error: basketError, refreshCart, acceptPriceChanges, openDrawer } = useBasket();
+  const { ready, commerceOpen, countries, paymentMethods, paypal, lines, itemCount, error: basketError, refreshCart, acceptPriceChanges, openDrawer } = useBasket();
   const { status: authStatus, customer } = useAuth();
+  const router = useRouter();
   const search = useSearchParams();
   const cancelledOrder = search.get("cancelled");
 
@@ -53,6 +55,14 @@ export function CheckoutFlow() {
   const [coupon, setCoupon] = useState<string | null>(null);
   const [couponError, setCouponError] = useState<string | null>(null);
   const [couponBusy, setCouponBusy] = useState(false);
+  // Payment method: the server lists what is offered (Stripe "Card", "PayPal"); the first is preselected.
+  const [methodChoice, setMethodChoice] = useState<string | null>(null);
+  const method = methodChoice && paymentMethods.some((m) => m.key === methodChoice) ? methodChoice : (paymentMethods[0]?.key ?? null);
+  /** PayPal's SDK could not load: PayPal is still offered, through PayPal's own page (redirect). */
+  const [paypalFallback, setPaypalFallback] = useState(false);
+  const [paypalNotice, setPaypalNotice] = useState<string | null>(null);
+  /** The order PayPal's window is open for (created on our server by the button's createOrder). */
+  const paypalOrder = useRef<string | null>(null);
   const orderKey = useRef<string>("");
   // Synchronous re-entry guard: state updates are batched, so three quick clicks would otherwise all pass the `busy` check.
   const submitting = useRef(false);
@@ -177,7 +187,7 @@ export function CheckoutFlow() {
         } else if (order.error.code === "insufficient_stock" || order.error.code === "not_orderable") await refreshCart();
         return;
       }
-      const pay = await startPayment(order.data.order.id, paymentKeyFor(orderKey.current));
+      const pay = await startPayment(order.data.order.id, method && method !== "stripe" && method !== "fake" ? paymentKeyForMethod(orderKey.current, method) : paymentKeyFor(orderKey.current), method ?? undefined);
       if (!pay.ok) {
         submitting.current = false;
         setBusy(false);
@@ -187,8 +197,93 @@ export function CheckoutFlow() {
       setRedirecting(true); // keep the page from showing an "empty basket" while the browser leaves
       window.location.assign(pay.data.redirectUrl ?? `/checkout/return?order=${encodeURIComponent(order.data.order.id)}`);
     },
-    [address, canPlace, refreshCart, coupon],
+    [address, canPlace, refreshCart, coupon, method],
   );
+
+  // ---------- PayPal (JavaScript SDK buttons) ----------
+
+  /** After PayPal was closed or failed: the order's items go back in the basket and the next attempt is a new order (new key). */
+  const abandonPaypalOrder = useCallback(async () => {
+    const id = paypalOrder.current;
+    paypalOrder.current = null;
+    orderKey.current = newIdempotencyKey();
+    submitting.current = false;
+    setBusy(false);
+    if (id) await restoreBasket(id);
+    await refreshCart();
+  }, [refreshCart]);
+
+  const paypalCanStart = useCallback(() => {
+    setPaypalNotice(null);
+    if (canPlace && !submitting.current) {
+      setErrors([]);
+      return true;
+    }
+    if (!submitting.current) setErrors([!verified ? "Verify your email address to place an order." : "Complete your billing details and tick both boxes above before paying."]);
+    return false;
+  }, [canPlace, verified]);
+
+  const paypalCreateOrder = useCallback(async (): Promise<string> => {
+    submitting.current = true;
+    setBusy(true);
+    const order = await placeOrder({ ...address, vatId: null }, orderKey.current, coupon);
+    if (!order.ok) {
+      submitting.current = false;
+      setBusy(false);
+      if (order.error.code === "coupon_invalid") setCoupon(null);
+      if (order.error.code === "price_changed") {
+        setQuote(null);
+        setPriceChanged(true);
+      } else if (order.error.code === "insufficient_stock" || order.error.code === "not_orderable") await refreshCart();
+      throw new Error(checkoutErrorText(order.error.code, order.status, order.error.message ?? order.error.details?.[0]));
+    }
+    paypalOrder.current = order.data.order.id;
+    const pay = await startPayment(order.data.order.id, paymentKeyForMethod(orderKey.current, "paypal"), "paypal");
+    const ref = pay.ok ? pay.data.payment.providerReference : null;
+    if (!pay.ok || !ref) {
+      await abandonPaypalOrder();
+      throw new Error(pay.ok ? "PayPal could not be opened. Nothing was charged. Please try again." : checkoutErrorText(pay.error.code, pay.status, pay.error.message));
+    }
+    return ref;
+  }, [address, coupon, refreshCart, abandonPaypalOrder]);
+
+  const paypalApprove = useCallback(async (): Promise<"done" | "restart"> => {
+    const id = paypalOrder.current;
+    if (!id) return "done";
+    // OUR server captures at PayPal and applies PayPal's answer; the return page then shows the order's real state.
+    const res = await capturePayment(id);
+    if (!res.ok && res.error.code === "payment_declined") {
+      setErrors([checkoutErrorText(res.error.code, res.status, res.error.message)]);
+      return "restart"; // PayPal lets the customer pick another funding source in the same window
+    }
+    if (!res.ok && res.error.code === "payment_not_capturable") {
+      setErrors([checkoutErrorText(res.error.code, res.status, res.error.message)]);
+      await abandonPaypalOrder();
+      return "done";
+    }
+    // Captured, or an unknown outcome (the return page waits for PayPal's confirmation either way).
+    setRedirecting(true);
+    router.push(`/checkout/return?order=${encodeURIComponent(id)}`);
+    return "done";
+  }, [abandonPaypalOrder, router]);
+
+  const paypalCancel = useCallback(() => {
+    setPaypalNotice("PayPal was closed before paying. Nothing was charged.");
+    void abandonPaypalOrder();
+  }, [abandonPaypalOrder]);
+
+  const paypalError = useCallback(
+    (message: string) => {
+      setErrors([message]);
+      if (paypalOrder.current) void abandonPaypalOrder();
+      else {
+        submitting.current = false;
+        setBusy(false);
+      }
+    },
+    [abandonPaypalOrder],
+  );
+  const usePaypalButtons = method === "paypal" && paypal !== null && !paypalFallback && quote !== null;
 
   // ---------- states before the form ----------
 
@@ -321,13 +416,37 @@ export function CheckoutFlow() {
           <Button type="button" variant="outline" onClick={() => void resend()} disabled={resent !== "idle"}>{resent === "sent" ? "Verification email sent" : resent === "sending" ? "Sending…" : "Send the link again"}</Button>
         </div>
       )}
+      {paymentMethods.length > 1 && (
+        <fieldset className="rounded-store border border-line bg-surface px-5 py-4">
+          <legend className="px-1 text-sm font-semibold">Payment method</legend>
+          <div className="mt-1 flex flex-wrap gap-3">
+            {paymentMethods.map((m) => (
+              <label key={m.key} className={`flex min-h-11 cursor-pointer items-center gap-2 rounded-store-sm border px-4 text-sm ${method === m.key ? "border-primary" : "border-line-strong"}`}>
+                <input type="radio" name="paymentMethod" value={m.key} checked={method === m.key} onChange={() => { setMethodChoice(m.key); setErrors([]); setPaypalNotice(null); }} disabled={busy || redirecting} className="size-4" />
+                {m.label}
+              </label>
+            ))}
+          </div>
+        </fieldset>
+      )}
+      {paypalNotice && <Notice kind="info">{paypalNotice}</Notice>}
       {errors.length > 0 && <Notice kind="error">{errors.join(" ")}</Notice>}
       <div className="space-y-2">
-        <Button type="submit" size="lg" disabled={!canPlace} className="w-full" aria-busy={busy}>
-          {busy ? "Placing your order…" : quote ? `Place order and pay ${formatPrice(quote.totalCents)}` : "Place order and pay"}
-        </Button>
-        {!quote && <p className="text-xs text-fg-subtle">Choose your billing country to see the total including tax.</p>}
-        <p className="text-xs text-fg-subtle">You will be taken to the payment page. Nothing is charged until you pay there.</p>
+        {usePaypalButtons ? (
+          <>
+            <p className="text-sm font-medium">Pay {formatPrice(quote!.totalCents)} with PayPal</p>
+            <PayPalButtons clientId={paypal!.clientId} currency={quote!.currency} canStart={paypalCanStart} createOrder={paypalCreateOrder} onApprove={paypalApprove} onCancel={paypalCancel} onError={paypalError} onUnavailable={() => setPaypalFallback(true)} />
+            <p className="text-xs text-fg-subtle">PayPal opens in a window. Your order is placed when you continue in PayPal, and nothing is charged until you approve the payment there.</p>
+          </>
+        ) : (
+          <>
+            <Button type="submit" size="lg" disabled={!canPlace} className="w-full" aria-busy={busy}>
+              {busy ? "Placing your order…" : quote ? `Place order and pay ${formatPrice(quote.totalCents)}${method === "paypal" ? " with PayPal" : ""}` : "Place order and pay"}
+            </Button>
+            {!quote && <p className="text-xs text-fg-subtle">Choose your billing country to see the total including tax.</p>}
+            <p className="text-xs text-fg-subtle">You will be taken to the payment page. Nothing is charged until you pay there.</p>
+          </>
+        )}
       </div>
     </form>
   );
