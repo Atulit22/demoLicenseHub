@@ -12,7 +12,7 @@ Status: **configured and build-verified locally; not yet deployed or verified on
 | File | Purpose |
 |---|---|
 | `netlify.toml` | Build command, build Node version (22, as in CI), functions directory. No plugin entry and no `publish` directory (the adapter is automatic and Netlify recommends not pinning it). |
-| `netlify/functions/jobs-*.mts` | Six Scheduled Functions: `sendEmails` and `releaseExpiredReservations` every minute, `settleStalePayments` every 5 minutes, `alertOperators` every 15 minutes, `checkIntegrity` hourly at minute 0, `reconcilePayments` hourly at minute 30 (all UTC cron). |
+| `netlify/functions/jobs-*.mts` | Six Scheduled Functions on staggered UTC crons: `sendEmails` every 5 minutes, `releaseExpiredReservations` and `settleStalePayments` every 10, `alertOperators` every 15, `checkIntegrity` (:42) and `reconcilePayments` (:22) hourly; the exact minutes are in docs/JOBS.md. |
 | `src/server/jobs/netlifyTrigger.ts` | What each scheduled function runs: `POST https://<site>/api/internal/jobs/<name>` with `Authorization: Bearer $JOBS_SECRET`. Fails loudly on any non-2xx, refuses redirects and plain http. |
 | `scripts/check-deploy-env.ts`, `src/server/deploy/envCheck.ts` | `npm run deploy:check-env`: validates the environment and prints only PASS, FAIL or WARNING (section 11). |
 | `src/server/db/prisma.ts` | `poolSettings()`: a small per-instance connection pool on a serverless host (see section 4). Unchanged behaviour everywhere else. |
@@ -139,10 +139,9 @@ and secrets must never be placed there.
 6. Configure the Stripe webhook (section 5).
 7. Scheduled functions only run on **published production deploys**: after the first production deploy, open **Logs > Functions** and confirm the six
    `jobs-*` functions appear and run; use "Run now" once each. Then check **Admin > System > Jobs** shows each job's last run.
-8. Check the plan: per-minute schedules, function invocations and the 60 s limit must fit your Netlify plan. Netlify's documentation does not state the
-   minimum interval; per-minute is expected to work but is unconfirmed until step 7 shows runs every minute. If the plan will not run per minute,
-   email delivery and reservation release lag (they still work, only later); the fallback is an external scheduler calling the same endpoint
-   (`docs/JOBS.md`).
+8. Check the credits (section "Scheduling" below): the Free plan has 300 credits a month with a hard limit that also pays for deploys and bandwidth. After the
+   first week read **Usage** and compare it with the estimate; do not leave the site on Free unattended until you have. Schedules are no faster than every 5 minutes, so
+   the unconfirmed one-minute minimum no longer matters.
 9. Add a failure alert (Netlify log drain or notification) on function errors; a failing trigger is thrown, not swallowed.
 10. `checkIntegrity` (read-only integrity invariants, `docs/JOBS.md`) runs hourly at minute 0 UTC. A violation is raised as a critical exception on Admin > Exceptions, so watch that page: a green function run only means the check ran.
 
@@ -289,20 +288,66 @@ Those are proven only by the deploy checks in section 8 and the runbook in secti
    be PASS (a FAIL here means the app would refuse ordering). Only then set `COMMERCE_ENABLED=true` yourself in Netlify.
 3. Before any production launch: `--mode production` with the live values.
 
-## Scheduling: decision record (2026-12-13)
+## Scheduling
 
-**Status: APPROVAL REQUIRED** for any paid plan or external service. Nothing has been bought or created.
+**Decision (provisional, 2026-12-13): stay on the Netlify Free plan with the schedules below.** Nothing was bought and no external scheduler was created. Whether a paid plan is needed is decided from real usage after the first deploy (APPROVAL REQUIRED to spend anything).
 
-What is known from Netlify's own billing page (credit-based plans): Free = 300 credits a month **with a hard limit and no recharge**; functions compute (serverless, scheduled and background) costs 10 credits per GB-hour; the lowest paid plan (Personal) includes 1,000 credits with optional auto-recharge (500 credits for $5). Its price is on netlify.com/pricing and was not read. Netlify's scheduled-functions page was **not** read directly, so the minimum cron interval and the scheduled-function time limit (30 s is what this repo's docs assume) are **unconfirmed**; secondary sources say one minute is the floor.
+### What Netlify states (official pages read 2026-12-13)
 
-Load this design creates (arithmetic, not a measurement): the six schedules fire about 3,300 times a day (2 x 1,440 + 288 + 96 + 24 + 24), roughly 100,000 a month, and every firing makes one more request to the app's own job route, so about 200,000 function runs a month. Credits depend on memory and run time, which only the first deployment can measure. On the Free plan a hard limit that is reached would stop the site, not only the jobs. Treat Free as unsuitable until Logs > Functions and the Usage page show the real consumption.
+Scheduled functions: all plans; UTC cron; run only on **published production deploys** (not previews or branch deploys); 30-second execution limit; no payload; cannot be called by URL ("Run now" in the dashboard is for testing); the page states **no** minimum interval and **no** retry behaviour. Credits (credit-based plans): Free = 300 a month with a **hard limit and no recharge**; a production deploy 15; bandwidth 20 per GB; web requests 2 per 10,000; **functions compute (serverless, scheduled and background functions) 10 per GB-hour**; server compute 3 per GB-hour; default function memory 1 GB; the lowest paid plan (Personal) includes 1,000 credits, with optional auto-recharge of 500 credits for $5 (its price is on netlify.com/pricing, not read). Not stated on those pages: how duration is rounded, whether a scheduled invocation counts as a web request, and whether the Next.js runtime's route handlers are "functions compute" or "server compute". The estimates below take the **functions** rate (the dearer) and count one web request per tick.
 
-Options (decide after the first deploy shows real usage; none is selected):
+### What each job needs (the cadence is in `src/server/jobs/schedule.ts`)
 
-| Option | Cost | Notes |
+| Job | Interval | Why this is enough | Never loosen past |
+|---|---|---|---|
+| `sendEmails` | 5 min | A receipt, "licence ready" or support notice waits at most 5 minutes. Token emails (verification, reset, invitation) are sent directly, not through the outbox. Retry backoff (1, 2, 4 ... minutes) is rounded up to the next run. | 5 min |
+| `releaseExpiredReservations` | 10 min | Housekeeping only: the next buyer takes a lapsed hold inside the reservation query itself (`repositories/reservations.ts`), a payment is refused once its hold has gone, and a paid order is never touched. The cost of lateness is stock shown as held and an unpaid order shown as pending for up to 10 minutes longer. | half the shortest hold, 15 min |
+| `settleStalePayments` | 10 min | Safety net for a missed webhook or a closed tab: it only looks at payments older than the hold plus 10 minutes, so it already acts late by design. A payment that arrives after its hold took the late-capture path (refund requested, no licence). It never assigns or delivers a key. | 15 min |
+| `reconcilePayments` | 60 min | Read-only comparison with Stripe/PayPal over the last 7 days. | 60 min |
+| `checkIntegrity` | 60 min | Read-only invariants; any violation is a critical exception. | 60 min |
+| `alertOperators` | 15 min | Low-stock and new-ticket emails to the operators, and the stale-job watchdog. | 30 min |
+
+The stale-job alarm fires after 5 times a job's interval without a start (25 minutes for `sendEmails`, 50 for the two 10-minute jobs), so a stopped scheduler is raised on Admin > Exceptions and emailed within that time. The minutes are staggered (`sendEmails` on multiples of 5, the rest at distinct offsets) so no two jobs start in the same minute: simultaneous cold starts would compete for the serverless connection pool (3 connections per instance).
+
+### Safety properties (what is tested, and where)
+
+| Property | Evidence |
+|---|---|
+| Authentication | Bearer `JOBS_SECRET`, compared timing-safely against a hash; 503 when no secret is configured (never open); 401 on a wrong or missing one; the trigger refuses redirects and any non-https origin (`jobs.integration.ts` "refuses callers without the secret", `netlifyTrigger.test.ts`). `GET` is accepted with the same secret (for Vercel Cron) and is unused on Netlify. |
+| Duplicate and concurrent runs | One `running` row per job (partial unique index): a second trigger is answered `skipped` and is a success; a dead run's lease lapses after 5 to 15 minutes and is taken over; two simultaneous triggers through the endpoint run once (`jobs.integration.ts`). Each job is also idempotent by itself (row locks, status checks, dedupe keys). |
+| Retries | Netlify documents none, and none is needed: every job is idempotent and the next tick repeats the work. The email outbox has its own backoff and dead-letter handling. |
+| Failure visibility | A failed trigger throws, so it appears in Logs > Functions; a failed run is a `JobRun` row on Admin > System > Jobs; a stopped job raises `job_stale` (exception plus email); `checkIntegrity` watches `alertOperators`. A function-error notification must still be configured in Netlify (step 9). |
+| Cadence cannot drift | `schedule.test.ts` and `netlifyTrigger.test.ts`: each cron literal equals `schedule.ts`; no two jobs share a firing minute; every interval stays within the bounds above; the registry text and the watchdog read the same numbers. |
+| UTC | All crons are UTC and no job's business rule depends on the clock hour; the hold and grace periods are durations. |
+
+### Usage estimate: measured versus assumed
+
+**Measured** (`npm run jobs:measure`, embedded PostgreSQL on the development machine, empty queue, 30 runs each): SQL statements per run and local wall time. This says nothing about Netlify or a remote database.
+
+| Job | SQL statements per run | Local median |
 |---|---|---|
-| Keep the six Netlify scheduled functions on a paid plan | plan price + credits | No new moving parts. Check Usage after a week. |
-| External scheduler calls the same endpoints (`POST /api/internal/jobs/<name>`, `Authorization: Bearer $JOBS_SECRET`) and the Netlify scheduled functions are deleted | free tiers exist for 1-minute schedules (verify current terms) | Reuses the existing registry, auth, `JobRun` rows and overlap guard. The secret is held by a third party; HTTPS only. |
-| Both at once | both | Safe (overlap guard answers `skipped`), but wasteful. Only as a migration step. |
+| `sendEmails` | 9 | 2.8 ms |
+| `releaseExpiredReservations` | 7 | 2.7 ms |
+| `settleStalePayments` | 4 | 1.5 ms |
+| `reconcilePayments` | 4 | 2.1 ms |
+| `checkIntegrity` | 34 | 10.4 ms |
+| `alertOperators` | 19 | 6.0 ms |
 
-Why no code change is needed for the external option: the job route is the single entry point; the Netlify functions are only callers. Authentication (503 without a secret, 401 on a wrong one), per-job single-run lease, idempotent jobs, `JobRun` history and the `job_stale` watchdog (`alertOperators` raises a critical exception when a job has not started within 5 intervals, and `checkIntegrity` watches `alertOperators`) apply to every caller. Before relying on any scheduler, confirm on the deployed site that **Admin > System > Jobs** shows six jobs with recent runs, and that Admin > Exceptions shows no `job_stale`.
+**Counted** (arithmetic, 30-day month): the old schedule (1, 1, 5, 60, 60, 15 minutes) made 99,360 ticks, so 198,720 function runs; the new one makes 8,640 + 4,320 + 4,320 + 720 + 720 + 2,880 = **21,600 ticks, 43,200 function runs** (78% fewer). Each tick is two runs: the scheduled function, which waits for the whole HTTP call, and the app's job route.
+
+**Assumed, not measured** (`python scripts/jobs-usage-estimate.py`): 1 GB memory; 50 ms of route overhead plus the measured statements at a database round trip of 10, 30 or 80 ms (a managed database is not on this machine); the scheduled function adds 150 ms; a cold start adds about 1.5 s to the route and 0.3 s to the scheduled function. Two cold-start models bracket the unknown:
+
+| Credits per month, jobs only | RTT 10 ms | RTT 30 ms | RTT 80 ms |
+|---|---|---|---|
+| Old schedule, warm (only hourly jobs cold) | 147 | 237 | 461 |
+| **New schedule, warm** | **44** | **67** | **125** |
+| Old schedule, pessimistic (every job at 5+ minutes cold) | 253 | 342 | 567 |
+| New schedule, pessimistic | 229 | 252 | 309 |
+
+(Regenerate with `python scripts/jobs-usage-estimate.py` after any change to the schedule or the assumptions.) Reading them: with the new schedule the jobs take about 15% to 40% of the 300 credits if instances stay warm and the database is close, and 75% to all of it if every run is a cold start. In the pessimistic case the schedule barely helps, because cold-start time, not the number of runs, is what costs; only the first week's real usage can tell which case holds. **Free is therefore not safe to leave unattended**: a production deploy costs 15 credits (the budget allows about ten), each GB of bandwidth costs 20 (the storefront's images and pages share the same 300), and reaching the hard limit would stop the site, not only the jobs.
+
+### Recommended path (no spending without approval)
+
+1. After the first production deploy, read **Usage** for one week. The real numbers replace the assumptions above; Admin > System > Jobs shows each run's duration for the app's side.
+2. If projected usage stays under about 60% of 300 including bandwidth, stay on Free. If not, pick one of: Personal plan (1,000 credits, price on netlify.com/pricing, **APPROVAL REQUIRED**), or an external scheduler calling the same endpoints (`docs/JOBS.md` crontab) with the Netlify scheduled functions deleted (**APPROVAL REQUIRED** for any paid service; free tiers exist, terms unverified). The external option needs no code change and removes the double function run per tick.
+3. Whatever is chosen, keep the secret only in the host's and the scheduler's secret stores, https only, one secret per environment.

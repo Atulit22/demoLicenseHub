@@ -196,7 +196,7 @@ Added to `src/server/services/paypal.integration.ts` (now 24 tests, 24/24 pass):
 
 `scripts/smtp-verify.ts` (`npm run smtp:verify`) checks `SMTP_URL`/`MAIL_FROM`, connects and authenticates, and can send one marked message to a test mailbox through the application's own transport; it never prints the URL or password. Checked here: unset configuration exits 3 (SKIP); a malformed `MAIL_FROM` exits 1; `--offline` passes on a well-formed pair; against the local SMTP sink the connect and send path works and the sink receives one message for the given recipient (it correctly labels a local host as not an external provider). Procedure and pass criteria: `docs/SMTP-EXTERNAL-VERIFICATION.md`. **No external provider has been contacted; external SMTP is BLOCKED** on credentials and a test mailbox.
 
-### R12. Netlify scheduling (decision record, no purchase)
+### R12. Netlify scheduling (superseded by R14; kept as written on 2026-12-13 morning)
 
 See the end of `docs/NETLIFY.md`. Status **APPROVAL REQUIRED**: the Free plan (300 credits, hard limit) is probably too small for about 200,000 function runs a month, and Netlify's scheduled-functions page itself was not read, so the one-minute minimum is unconfirmed. The external-scheduler alternative needs no code change.
 
@@ -237,3 +237,32 @@ Not committed: `e2e-fail-admin.png` (a modified, tracked failure screenshot over
 | 16 | Legal, tax, seller identity, catalogue, stock | **BLOCKED** on the owner (P12) | |
 
 Counted honestly: of 16 requirement areas, **6 are VERIFIED at the local level** (1, 4-local, 5, 6, 7-automated, 9-local; items 4 and 9 carry an external or managed-service remainder), 7 are IMPLEMENTED with remaining work that needs credentials, an environment or approval (2, 3, 8, 11, 12, 13, 15), 1 is IN PROGRESS (14), 1 needs the owner (16) and 1 is partly verified earlier but not re-run (10). **None is verified at sandbox, staging or production level.** That is not 100%, and no percentage is claimed.
+
+
+---
+
+## Session of 2026-12-13, part 2 (provisional decision: Netlify Free)
+
+### R14. Scheduling: cadence redesign for the Netlify Free plan (L2 offline; platform behaviour NOT verified)
+
+Owner decision: Netlify Free is the provisional plan; nothing was bought and no external scheduler was created. Netlify's own pages (read 2026-12-13): scheduled functions on all plans, UTC, published deploys only, 30-second limit; Free = 300 credits a month, hard limit; deploy 15 credits, bandwidth 20 per GB, web requests 2 per 10,000, functions compute 10 per GB-hour at 1 GB. The pages state no minimum cron interval and no retry behaviour.
+
+Change (code): `src/server/jobs/schedule.ts` is now the single source of each job's interval; the registry text, the stale-job watchdog (`alertOperators`, `checkIntegrity`) and the six `netlify/functions/jobs-*.mts` crons follow it. New cadence: `sendEmails` 5 min (was 1), `releaseExpiredReservations` 10 (was 1), `settleStalePayments` 10 (was 5), `alertOperators` 15, `reconcilePayments` and `checkIntegrity` hourly; minutes staggered so no two jobs share a firing minute (cron comma lists). Why each is safe is argued from the code in `docs/NETLIFY.md` "Scheduling": a lapsed hold is taken over inside the reservation query, payment is refused after the hold, the stale job only acts after hold + 10 minutes, and no job allocates or delivers a key. Ticks per month fall from 99,360 to 21,600 (function runs from 198,720 to 43,200). Tests: new `schedule.test.ts` and `cronCadence.ts` (cron literal equals the interval; no shared minute; business bounds such as email at most 5 minutes and holds at most half the shortest hold; alarm within a working day); `netlifyTrigger.test.ts` now compares against `schedule.ts`; `jobs.integration.ts`, `alertOperators.integration.ts`, `lifecycle.integration.ts` (50 tests) pass on the new constants.
+
+Measured (`npm run jobs:measure`, embedded PostgreSQL, empty queue): 4 to 34 SQL statements and 1.5 to 10.4 ms per run (table in `docs/NETLIFY.md`). Estimated, **not measured**: 44 to 125 credits a month for the jobs if instances stay warm, 229 to 309 if every run is a cold start, for database round trips of 10 to 80 ms (`scripts/jobs-usage-estimate.py`). Conclusion recorded in the docs: Free is not safe to leave unattended; read Usage for a week after the first deploy (APPROVAL REQUIRED for any later spending). **Status: IMPLEMENTED and tested offline; platform execution BLOCKED until a deploy is approved.**
+
+### R15. Production-mode security, smoke, SEO and dependency checks (L4-local)
+
+Logs `logs/2026-12-13-prodmode-*.log`; production build on a throw-away database. security:probes **31/31**; smoke **passed, 2 skipped**; `npm audit --omit=dev` **0 vulnerabilities**; SEO audit **151/154** (unchanged: three pages over the 300 KB HTML budget). Page-weight cause measured and recorded in `LICENSEHUB_PERFORMANCE_REPORT.md`: inline box-art SVG on every card, serialised twice. Not fixed (needs a visual review). Limits: local build, local database, not staging; CSP still report-only; no external scanner or penetration test.
+
+### R16. Backup and restore preparation (tooling L2-local; managed database BLOCKED)
+
+`scripts/restore-verify.ts` (`npm run restore:verify`) and `docs/BACKUP-RESTORE.md`. Drill log `logs/2026-12-13-restore-verify-drill.log`: passes on a healthy database; exits 1 for a wrong key, a corrupted ciphertext and a missing migration. No dump was restored (`pg_dump` is not installed here) and no Neon operation was performed. **Status: IMPLEMENTED; real restore drill BLOCKED** (tools, Neon, approval).
+
+### R17. Fixed in passing
+
+`checkIntegrity` had the 15-minute interval of `alertOperators` hard-coded for the watchdog; it now reads `schedule.ts`.
+
+### R18. Final integrated run after R14-R17 (L3 + production build)
+
+Code fingerprint **`9f0c9abb99f51d51`** (full `1fc09473b0465cb0`, 842 files), identical before and after. `npm run typecheck` exit 0; `npm run lint` exit 0; `npm run test:all` exit 0: unit **528** tests, 528 pass, 0 fail, 0 skipped (R13 had 524; the 4 new are `schedule.test.ts`); integration **746**, 746 pass, 0 fail, 0 skipped, 341.6 s; `npm run build` exit 0. Log: `logs/2026-12-13-final-suite-9f0c9abb.log`. The browser suites (R9) were run on the earlier tree; since then only job cadence, the watchdog constants, new scripts and documentation changed, none of which the browser suites exercise, but they were **not re-run** on this fingerprint. The production-mode checks (R15) ran on a build of the tree at code fingerprint `842860cdf1616447`, taken before `checkIntegrity`'s constant change and the restore tooling; they were not repeated either.

@@ -10,7 +10,7 @@ load-balancer health check and an external uptime monitor at it. It never reveal
 On Netlify the schedules below are configured in `netlify/functions/` (docs/NETLIFY.md).
 
 See `docs/JOBS.md`. In production schedule, with `Authorization: Bearer $JOBS_SECRET`:
-`sendEmails` every minute, `releaseExpiredReservations` every minute, `settleStalePayments` every 5 minutes and `checkIntegrity` hourly (names are case-sensitive; the
+`sendEmails` every 5 minutes, `releaseExpiredReservations` and `settleStalePayments` every 10 minutes, `alertOperators` every 15 minutes and `checkIntegrity` and `reconcilePayments` hourly (docs/JOBS.md) (names are case-sensitive; the
 list in `docs/JOBS.md` is the registry in `src/server/jobs/index.ts`).
 Admin > Jobs shows the last run of each and the email queue (including dead letters). Each dead letter is also on Admin > Exceptions with a "Send again" action; fix the mail provider first, because a re-sent message gets one attempt only.
 
@@ -33,7 +33,7 @@ Recommended:
    pg_restore --no-owner --dbname=licensehub_restore_check licensehub-YYYY-MM-DD.dump
    DATABASE_URL=postgresql://.../licensehub_restore_check npx prisma migrate status   # must say "up to date"
    ```
-   and confirm in a staging deployment pointed at it (with the production `ENCRYPTION_KEY`) that an existing customer can reveal a key.
+   then `DATABASE_URL=<that database> ENCRYPTION_KEY=<production key> npm run restore:verify` (read-only; docs/BACKUP-RESTORE.md), and confirm in a staging deployment pointed at it (with the production `ENCRYPTION_KEY`) that an existing customer can reveal a key.
 
 ## Recovery
 

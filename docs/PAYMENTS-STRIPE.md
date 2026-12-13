@@ -250,7 +250,7 @@ and the token emails (verify email, password reset, admin invitation). Any provi
    MAIL_FROM="LicenseHub <no-reply@your-domain>"
    ```
 3. Admin > Configuration must show **SMTP (real delivery)**. Register a test account and confirm the verification email arrives.
-4. Schedule the jobs (docs/JOBS.md), at least `sendEmails` and `releaseExpiredReservations` every minute and `settleStalePayments` every 5 minutes: `POST /api/internal/jobs/sendEmails` (and so on) with `Authorization: Bearer $JOBS_SECRET`. Names are case-sensitive.
+4. Schedule the jobs (docs/JOBS.md), at least `sendEmails` (every 5 minutes), `releaseExpiredReservations` and `settleStalePayments` (every 10 minutes), at the minutes in docs/JOBS.md: `POST /api/internal/jobs/sendEmails` (and so on) with `Authorization: Bearer $JOBS_SECRET`. Names are case-sensitive.
 
 ## 3. Also required before taking real orders
 

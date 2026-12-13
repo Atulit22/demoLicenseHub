@@ -49,3 +49,8 @@ pg_dump/pg_restore do not exist on this machine, so the drill is a **cold file-l
 | F-S7 | Info | COOP header added | Done |
 
 Not assessed: PayPal code (in progress elsewhere), infrastructure (Vercel/Neon settings, secret storage, TLS), social-engineering/admin process, denial of service beyond the load tests.
+
+
+## Addendum 2026-12-13: re-run on a production build
+
+Production build (`next build`, `next start`, `NODE_ENV=production`) on a throw-away database with the fixtures; logs in `docs/verification/logs/2026-12-13-prodmode-*.log`. `npm run security:probes`: **31 of 31** probes passed (development routes closed, jobs endpoint refuses callers without the secret, administrator cookie flags and two-step gate, CSRF and request-shape refusals, no account enumeration, weak passwords, reflected XSS and SQL-injection strings, unsigned webhooks, customer-data boundaries, response headers, rate limiting). `npm run smoke`: **all passed, 2 skipped** (the 404 for a draft product needs `--hidden`; HSTS is not checked over plain http). `npm audit --omit=dev`: **0 vulnerabilities**. Not re-run: `security:sweep` (needs the development server and the fake provider; it passed in an earlier session), and no independent penetration test, SAST tool or external scan has been done. This is local evidence on a local build, not staging evidence, and CSP is still report-only.

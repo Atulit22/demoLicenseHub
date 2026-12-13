@@ -35,3 +35,17 @@ Note: Lighthouse produced some **failed runs (score 0)** under CPU contention in
 * **Failure behaviour under load:** see load report: correct but with congestion collapse above capacity; in the in-process purchase test (service layer, no HTTP) 1,000 simultaneous checkouts produced no 5xx or inconsistent state. That is a correctness result, not HTTP capacity: concurrent HTTP readers were demonstrated only up to about 250 on a 4-instance local setup, and 500 and 1,000 failed.
 * **Backup and recovery:** local cold-backup drill passed (security audit); Neon PITR and a pg_dump drill are not done.
 * **Jobs:** overlap guard verified (5 simultaneous triggers: 1 ran, 4 skipped, none left `running`); Vercel Cron scheduling is untested and Hobby plans allow daily crons only (plan P5).
+
+
+## Addendum 2026-12-13: page weight on a production build (measured)
+
+Local `next start`, throw-away database with the fixtures and the 54-product reference catalogue, no commerce. SEO audit (`node scripts/seo-audit.mjs http://localhost:3300`): 151 of 154 checks pass, the same three failures as before: HTML over 300 KB on `/`, `/products` and one product page.
+
+| Page | Raw HTML | gzip |
+|---|---|---|
+| `/` | 683 KB | 97 KB |
+| `/products` | 704 KB | 123 KB |
+| `/products/adobe-creative-cloud-pro` | 365 KB | 65 KB |
+| `/categories` | 202 KB | 36 KB |
+
+Composition of `/products` (704 KB): 177 inline SVGs = 166 KB (about 40 product-card box arts of 3.7 to 4.6 KB each, the rest icons); the Next.js flight data in `self.__next_f.push` scripts = 357 KB (119 scripts; it serialises the same card markup a second time, so the box art is paid for twice); remaining HTML without scripts and SVG = 178 KB. The navigation is not the cause (a product name from the menu occurs twice in the page). **Cause: per-card inline SVG box art, doubled by the flight data.** Not fixed in this session because the fix, serving each product's box art as a cacheable image route (`/art/<slug>.svg`) and referencing it with `<img>`, changes how every product card is rendered and needs a visual review; it also needs alt text and an `Cache-Control` policy. Expected effect, unmeasured: roughly halving `/products` and `/`. On Netlify the transfer matters in credits (bandwidth is 20 credits per GB on credit-based plans): at 100 to 125 KB gzip a page, about 8,000 to 10,000 page views use 1 GB. This remains Q5 (Open).
