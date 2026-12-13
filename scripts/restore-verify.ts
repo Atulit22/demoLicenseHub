@@ -3,6 +3,7 @@
 //
 //   DATABASE_URL=<the restored, disposable database> ENCRYPTION_KEY=<the production key> npm run restore:verify
 //   npm run restore:verify -- --expect-orders 1234 --expect-keys 5600     (optional: the counts the source database had when the dump was taken)
+//   --sample N decrypts N keys instead of 5 (a drill on a small database should use --sample 100000: every key).
 //
 // Checks: (1) every migration in prisma/migrations is applied and none failed; (2) the application's own integrity invariants hold (the same ones the
 // hourly checkIntegrity job runs); (3) key custody: a sample of stored licence keys decrypts with ENCRYPTION_KEY and each decrypted key reproduces its
@@ -46,7 +47,7 @@ try {
   row(violations.length === 0 ? "PASS" : "FAIL", violations.length === 0 ? "integrity: every invariant holds" : `integrity: ${violations.map((v) => `${v.check.key} (${v.ids.length})`).join(", ")}`);
 
   // (3) key custody
-  const sample = await db.$queryRaw<{ id: string; keyCiphertext: string; keyFingerprint: string }[]>`SELECT id, "keyCiphertext", "keyFingerprint" FROM "LicenceInventory" ORDER BY "createdAt", id LIMIT 5`;
+  const sample = await db.$queryRaw<{ id: string; keyCiphertext: string; keyFingerprint: string }[]>`SELECT id, "keyCiphertext", "keyFingerprint" FROM "LicenceInventory" ORDER BY "createdAt", id LIMIT ${Number(arg("sample") ?? 5)}`;
   if (sample.length === 0) row("INFO", "key custody: no licence key in this database, so nothing could be decrypted (this proves nothing about the key)");
   else {
     let good = 0;

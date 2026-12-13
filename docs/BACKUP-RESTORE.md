@@ -1,6 +1,6 @@
 # Backup and restore
 
-**Status: PREPARED, not yet performed against a managed database.** Neon (or any managed PostgreSQL) has not been touched, and `pg_dump` / `pg_restore` are not installed on the development machine, so no logical dump has been restored here. What is verified locally is the **check that proves a restore is good** (`npm run restore:verify`). Nothing in this file has been run against production data. Any Neon operation (creating a branch, a restore, a dump) needs the owner's explicit approval.
+**Status: a local cold-physical backup and restore drill PASSED (2026-12-13, `scripts/backup-restore-drill.sh`, 14 of 14; ledger R20). A `pg_dump` logical dump and any managed-database (Neon) restore are NOT done:** `pg_dump` / `pg_restore` are not installed here and Neon was not touched. Nothing in this file has been run against production data. Any Neon operation (creating a branch, a restore, a dump) needs the owner's explicit approval.
 
 ## What must be backed up
 
