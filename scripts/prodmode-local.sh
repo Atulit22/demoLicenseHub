@@ -28,8 +28,8 @@ case "${1:-}" in
     export JOBS_SECRET="$(node -e "console.log(require('crypto').randomBytes(24).toString('hex'))")"
     export COMMERCE_ENABLED=true PAYMENT_PROVIDER=fake PAYMENT_SECRET_KEY=fixture-payment-secret PAYMENT_WEBHOOK_SECRET=fixture-webhook-secret
     npm run db:migrate > "$STATE/setup.log" 2>&1 && npm run db:seed >> "$STATE/setup.log" 2>&1 && npm run db:fixtures >> "$STATE/setup.log" 2>&1 || { tail -20 "$STATE/setup.log"; exit 1; }
+    export NEXT_PUBLIC_SITE_URL="https://lh-staging.example.test" # inlined at BUILD time (canonical URLs), so it must be set before the build
     [ "${2:-}" = "--no-build" ] || { npm run build > "$STATE/build.log" 2>&1 || { tail -30 "$STATE/build.log"; exit 1; }; }
-    export NEXT_PUBLIC_SITE_URL="https://lh-staging.example.test"
     NODE_ENV=production npx next start -p "$PORT_WEB" > "$STATE/web.log" 2>&1 &
     echo $! > "$STATE/web.pid"
     for i in $(seq 1 30); do curl -s -o /dev/null "http://localhost:$PORT_WEB/" && break; sleep 2; done
