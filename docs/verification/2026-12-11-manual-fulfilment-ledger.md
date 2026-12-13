@@ -167,3 +167,35 @@ Findings and fixes:
 
 Limits: Chrome and headless-Edge emulation only; no real phone, no Safari/Firefox, no screen reader; 7 colours were not parseable by the contrast script and were not checked; the checkbox target size was not enlarged.
 Status: the two edits above (`globals.css`, `grid-cols-1`) postdate the R6 full run. R6 must be re-run on a new fingerprint before the tree is called verified.
+
+
+---
+
+## Session of 2026-12-13
+
+Fingerprints are produced by `scripts/tree-fingerprint.sh` (`full` = every non-ignored file except `docs/verification/logs/`; `code` = the same without `docs/` and `*.md`, so writing a result into this ledger does not change the fingerprint of the code it describes). The R6 fingerprint above (`5f3b9469e5b4d8ea`) was computed with the earlier one-line method and is not comparable with these.
+
+### R9. Browser suites against the manual-fulfilment flow (L4, dev server with the fake payment provider)
+
+Setup: embedded PostgreSQL on a throw-away database (`licensehub_e2e_throwaway`, new data directory per run), per-run `ENCRYPTION_KEY`, `next dev --webpack -p 3217` with `--max-old-space-size=6144`, Edge via the repo's CDP driver. Tree fingerprint (old method) at the start of runs 3 and 4: `28d0bc6192124563`; no file changed between them.
+
+| Run | Log | Result |
+|---|---|---|
+| 1 | `logs/2026-12-13-browser-suites-run1-before-manual-fulfilment-fix.log` | `e2e:checkout` and `e2e:features` **failed**: both still expected automatic delivery ("Your licence is ready", fulfilled right after payment). They were stale against the manual-only requirement (the files said so in a header). Not a product defect: the product correctly left the order paid and unfulfilled. |
+| 2 | `logs/2026-12-13-browser-suites-run2-f9-and-admin-warmup-failures.log` | checkout 128/128 after the suite rework; features F9 failed because the test never clicked "View licences" (licence lines load on request); admin aborted on a dev-server reload race. |
+| 3 | `logs/2026-12-13-browser-suites-run3.log` | warmup exit 0; **checkout 128/128**, **features 38/38**, **a11y 39/39** (axe, desktop and phone; no new serious or critical violations); admin aborted at "product page after create" (14 of 52+ checks ran: the run fails its own minimum). |
+| 4 | `logs/2026-12-13-browser-suites-run4-admin-first.log` | fresh server and database, admin first: **admin 64/64, 0 failed, 1 SKIP** (A9 layout checks need a compiled stylesheet; the webpack dev server has none). |
+
+Reworked suites: S2 now asserts payment assigns nothing and queues no licence email, then an administrator selects the held key and approves through `POST /api/fulfilment` in a second browser; S8 and S9 follow. F2 does the same; F9 opens the order's licences first. `e2e:warmup` also compiles the publisher and category pages. Evidence level: **L4 browser, dev server, fake provider, Chrome/Edge only**. Not shown: production build (the fake provider is refused there), mobile devices, Safari/Firefox, real payments, real email. The run-3 admin abort and the run-4 pass are the same code; the cause (dev-server hot reload after about 200 compiled routes) is documented in `e2e/README.md` and is **not** proven by this evidence beyond: the server log shows the new page rendered and the browser returned to the form, and the flow works on a warm server.
+
+### R10. PayPal offline: failure recovery and duplicates (L2, fake PayPal)
+
+Added to `src/server/services/paypal.integration.ts` (now 24 tests, 24/24 pass): PayPal down during capture (5xx, nothing paid, key still held, one capture after recovery); ambiguous capture (PayPal captured but the answer was lost: the shop re-reads PayPal, pays once, asks to capture once, delivers nothing); the same loss settled by the `CAPTURE.COMPLETED` webhook instead; one webhook delivered six times concurrently (one event row, one invoice, one capture); PayPal unreachable during signature verification (5xx so PayPal redelivers, no event recorded); a refund while PayPal is down (recorded `failed`, customer not shown as refunded, retry with the same key refunds once, `attempts` = 2); an ambiguous refund (PayPal refunded, answer lost: the retry adopts PayPal's own refund id and never refunds twice). No application defect was found; two of my first assertions were wrong about behaviour that was already correct. PayPal **sandbox**: still **BLOCKED** (no `PAYPAL_*` credentials; procedure in `docs/PAYMENTS-PAYPAL.md` section 4 and `docs/PAYMENTS-TEST-RUNS.md`).
+
+### R11. External SMTP: tooling prepared, verification BLOCKED
+
+`scripts/smtp-verify.ts` (`npm run smtp:verify`) checks `SMTP_URL`/`MAIL_FROM`, connects and authenticates, and can send one marked message to a test mailbox through the application's own transport; it never prints the URL or password. Checked here: unset configuration exits 3 (SKIP); a malformed `MAIL_FROM` exits 1; `--offline` passes on a well-formed pair; against the local SMTP sink the connect and send path works and the sink receives one message for the given recipient (it correctly labels a local host as not an external provider). Procedure and pass criteria: `docs/SMTP-EXTERNAL-VERIFICATION.md`. **No external provider has been contacted; external SMTP is BLOCKED** on credentials and a test mailbox.
+
+### R12. Netlify scheduling (decision record, no purchase)
+
+See the end of `docs/NETLIFY.md`. Status **APPROVAL REQUIRED**: the Free plan (300 credits, hard limit) is probably too small for about 200,000 function runs a month, and Netlify's scheduled-functions page itself was not read, so the one-minute minimum is unconfirmed. The external-scheduler alternative needs no code change.

@@ -1,7 +1,4 @@
-// NOT UPDATED FOR MANUAL FULFILMENT (2026-12-11): this script was written when payment delivered the licence automatically. Payment now only
-// marks the order paid and waits for staff to select the key and approve (POST /api/fulfilment with keys). The steps that expect a delivered
-// licence right after "Pay successfully" (the "Your licence is ready" page, fulfilled status, key reveal) must be reworked so the administrator
-// approves the order in Admin > Orders first. It could not be run in the environment that made this change, so treat it as stale until reworked.
+// Manual-only fulfilment (updated 2026-12-13): payment only marks the order paid; the administrator then selects the key and approves (POST /api/fulfilment).
 // Browser journeys for discount codes, invoices, support and refund requests, reports, business settings and narrow screens.
 // Run AFTER e2e/checkout.mjs on the same throw-away database and dev server (see e2e/README.md). Same rules: every check compares an observed
 // value (page, HTTP response, database row) with an expected one and can fail; nothing unverifiable is reported as a pass.
@@ -110,7 +107,13 @@ async function main() {
       await b.clickText("Pay successfully", "button").catch(() => {});
       try { await b.waitFor(`location.pathname === '/checkout/return'`, 4000); break; } catch { /* not hydrated yet */ }
     }
-    await b.waitFor(`document.body.innerText.includes('ready')`, 60000, "licence ready on the return page");
+    await b.waitFor(`document.body.innerText.includes('Payment received')`, 60000, "payment received (awaiting team review) on the return page");
+    const awaiting = await one(`SELECT o."paymentStatus", o."fulfilmentStatus", (SELECT count(*)::int FROM "LicenceAssignment" la JOIN "OrderItem" oi ON oi.id = la."orderItemId" WHERE oi."orderId" = o.id) AS assigned FROM "Order" o WHERE o.id = $1`, [order.id]);
+    eq(awaiting, { paymentStatus: "paid", fulfilmentStatus: "unfulfilled", assigned: 0 }, "F2 payment alone assigns nothing: the order is paid and awaiting team review");
+    // STAFF step: the administrator selects the key held for the line and approves (the endpoint the console's "Select keys and approve" uses).
+    const line = await one(`SELECT oi.id AS item, (SELECT i.id FROM "LicenceInventory" i WHERE i."reservedForOrderItemId" = oi.id AND i.status = 'reserved' LIMIT 1) AS key FROM "OrderItem" oi WHERE oi."orderId" = $1`, [order.id]);
+    must(!!line.key, "F2 a key is held for the paid order's line", JSON.stringify(line));
+    eq((await a.js(`fetch('/api/fulfilment', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ orderId: ${JSON.stringify(order.id)}, keys: { ${JSON.stringify(line.item)}: [${JSON.stringify(line.key)}] } }) }).then(r => r.status)`)), 200, "F2 the administrator's key selection and approval is accepted");
     const paid = await one(`SELECT o."paymentStatus", o."fulfilmentStatus", (SELECT count(*)::int FROM "CouponRedemption" r WHERE r."orderId" = o.id) AS redemptions, (SELECT number FROM "Invoice" i WHERE i."orderId" = o.id) AS invoice FROM "Order" o WHERE o.id = $1`, [order.id]);
     eq({ p: paid.paymentStatus, f: paid.fulfilmentStatus, r: paid.redemptions, inv: /^INV-\d{4}-\d{6}$/.test(paid.invoice ?? "") }, { p: "paid", f: "fulfilled", r: 1, inv: true }, "F2 paid and fulfilled, one redemption recorded, invoice numbered");
 
@@ -178,6 +181,9 @@ async function main() {
     eq(sold.status, "assigned", "F9 the F2 order's key has not been shown to the customer");
     await sql(`UPDATE "LicenceInventory" SET "expiresAt" = (now() AT TIME ZONE 'UTC') - interval '1 hour', "expiryRef" = 'E2E-SUPPLIER-REF' WHERE id = $1`, [sold.inventoryId]);
     await b.goto(`${BASE}/account/orders`);
+    // licence lines load on request: open the F2 order's card first
+    await b.waitFor(`[...document.querySelectorAll('li')].some(li => li.querySelector('h3')?.textContent.includes(${JSON.stringify(order.orderNumber)}))`, 30000, "the F2 order's card");
+    await b.js(`[...[...document.querySelectorAll('li')].find(li => li.querySelector('h3')?.textContent.includes(${JSON.stringify(order.orderNumber)})).querySelectorAll('button')].find(x => x.textContent.trim() === 'View licences').click()`);
     await b.waitFor(`document.body.innerText.includes('has expired and cannot be shown')`, 60000, "the expiry warning");
     const card = await b.js(`(() => { const al = [...document.querySelectorAll('[role=alert]')].find((e) => e.textContent.includes('has expired and cannot be shown')); const li = al.closest('li'); const names = [...li.querySelectorAll('button')].map((x) => x.textContent.trim()); return { instructions: /replacement or a refund/.test(al.textContent), showButton: names.includes('Show licence key'), supportButton: names.includes('Contact support about this expired key') }; })()`);
     eq(card, { instructions: true, showButton: false, supportButton: true }, "F9 the customer sees the expiry warning with support instructions, no Show-key button, and a way to contact support");

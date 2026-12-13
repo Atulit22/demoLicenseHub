@@ -288,3 +288,21 @@ Those are proven only by the deploy checks in section 8 and the runbook in secti
 2. After the Stripe endpoint exists and before deploy 2 (`COMMERCE_ENABLED=true`): run it with the final values. Every payment, tax and mail line must now
    be PASS (a FAIL here means the app would refuse ordering). Only then set `COMMERCE_ENABLED=true` yourself in Netlify.
 3. Before any production launch: `--mode production` with the live values.
+
+## Scheduling: decision record (2026-12-13)
+
+**Status: APPROVAL REQUIRED** for any paid plan or external service. Nothing has been bought or created.
+
+What is known from Netlify's own billing page (credit-based plans): Free = 300 credits a month **with a hard limit and no recharge**; functions compute (serverless, scheduled and background) costs 10 credits per GB-hour; the lowest paid plan (Personal) includes 1,000 credits with optional auto-recharge (500 credits for $5). Its price is on netlify.com/pricing and was not read. Netlify's scheduled-functions page was **not** read directly, so the minimum cron interval and the scheduled-function time limit (30 s is what this repo's docs assume) are **unconfirmed**; secondary sources say one minute is the floor.
+
+Load this design creates (arithmetic, not a measurement): the six schedules fire about 3,300 times a day (2 x 1,440 + 288 + 96 + 24 + 24), roughly 100,000 a month, and every firing makes one more request to the app's own job route, so about 200,000 function runs a month. Credits depend on memory and run time, which only the first deployment can measure. On the Free plan a hard limit that is reached would stop the site, not only the jobs. Treat Free as unsuitable until Logs > Functions and the Usage page show the real consumption.
+
+Options (decide after the first deploy shows real usage; none is selected):
+
+| Option | Cost | Notes |
+|---|---|---|
+| Keep the six Netlify scheduled functions on a paid plan | plan price + credits | No new moving parts. Check Usage after a week. |
+| External scheduler calls the same endpoints (`POST /api/internal/jobs/<name>`, `Authorization: Bearer $JOBS_SECRET`) and the Netlify scheduled functions are deleted | free tiers exist for 1-minute schedules (verify current terms) | Reuses the existing registry, auth, `JobRun` rows and overlap guard. The secret is held by a third party; HTTPS only. |
+| Both at once | both | Safe (overlap guard answers `skipped`), but wasteful. Only as a migration step. |
+
+Why no code change is needed for the external option: the job route is the single entry point; the Netlify functions are only callers. Authentication (503 without a secret, 401 on a wrong one), per-job single-run lease, idempotent jobs, `JobRun` history and the `job_stale` watchdog (`alertOperators` raises a critical exception when a job has not started within 5 intervals, and `checkIntegrity` watches `alertOperators`) apply to every caller. Before relying on any scheduler, confirm on the deployed site that **Admin > System > Jobs** shows six jobs with recent runs, and that Admin > Exceptions shows no `job_stale`.

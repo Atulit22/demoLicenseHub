@@ -5,13 +5,13 @@ DevTools Protocol) and verifies what they show **against the database**. It need
 Protocol driver over Node's built-in `WebSocket`. It is a stop-gap until Playwright is adopted (backlog K1); treat it as the specification
 of what that suite must cover.
 
-## What it verifies (124 checks; every one compares an observed value with an expected one and can fail)
+## What it verifies (128 checks; every one compares an observed value with an expected one and can fail)
 
 | Scenario | What is checked |
 |---|---|
 | S0 | Preflight: the database is disposable and empty; the fixtures are as documented. |
 | S1 | A signed-out visitor's basket is a **server cart**; the sign-in gate; there is no Place order button; the cart is **merged** into the customer's cart on sign-in. |
-| S2 | Tax preview (49.00 + 9.80 = 58.80); consent wording equals `src/lib/legal.ts`; Place order stays disabled until **both** boxes are ticked; the order, line snapshot, payment, consent versions/timestamps/keyed hash and the one held key are exactly what the database says; return page names the order and the amount; the order is paid and fulfilled; the queued email goes to the customer and **contains no key**. |
+| S2 | **Manual-only fulfilment**: after payment the order is paid and unfulfilled, **no licence is assigned**, no licence-ready email is queued, the return page says the team reviews the order; an administrator then selects the held key and approves through `POST /api/fulfilment`, and only that key is assigned (attributed to staff). Also: tax preview (49.00 + 9.80 = 58.80); consent wording equals `src/lib/legal.ts`; Place order stays disabled until **both** boxes are ticked; the order, line snapshot, payment, consent versions/timestamps/keyed hash and the one held key are exactly what the database says; return page names the order and the amount; the order is paid and fulfilled; the queued email goes to the customer and **contains no key**. |
 | S3 | Cancelling at the provider: the return names the abandoned order; the basket and cart come back; the order stays `payment_pending`. |
 | S4 | A declined card: order and payment are `failed`; the held key is **released**; "Try again" restores the basket. |
 | S5 | Three rapid clicks: exactly one order, one payment, one held key. |
@@ -22,7 +22,7 @@ of what that suite must cover.
 
 The script prints `SKIP` for anything this environment could not verify; a skip is never counted as a pass.
 
-## Second suite: `npm run e2e:features` (29 checks)
+## Second suite: `npm run e2e:features` (38 checks)
 
 Run it right after `e2e:checkout`, on the same throw-away database and server (same `E2E_BASE` / `E2E_DB_URL`). Like the first suite it needs a fresh database each time (it creates the code `E2ESAVE10`, which a second run would find already taken). It covers what the
 first suite does not: an administrator creates a discount code in the console (F1); the customer is refused an unknown code, applies the
@@ -112,3 +112,13 @@ the baseline records problems already known so they go to the bug-fixing phase, 
 occurring are reported so they can be deleted. `A11Y_WRITE_BASELINE=1` rewrites the baseline from the current run (do that only to record
 findings you have also reported). Minor and moderate findings print as `WARN`. Automated rules catch only part of what a keyboard and screen
 reader user meets: this is a regression floor, not an accessibility certification.
+
+
+### Run the suites one server at a time (observed 2026-12-13)
+
+Running all four suites one after another on a single `next dev --webpack` server made the **admin** suite abort at "product page after create"
+(and, earlier, at "publisher created and opened"): the server log shows the create request answered 201 and the new page rendered, then the browser
+was sent back to the form by a hot reload. The identical flow passes at once on a warm server, and the whole admin suite passed 64/64 on a freshly started server
+and database (`docs/verification/logs/2026-12-13-browser-suites-run4-admin-first.log`). It is the compile/reload race described above, not an application defect.
+Until the suites move to a production-like server (Playwright, backlog K1), run `e2e:admin` first on a fresh server and database, or restart the server
+(and `e2e:warmup`) between suites. `e2e:warmup` now also compiles the publisher and category pages.

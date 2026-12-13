@@ -1,7 +1,5 @@
-// NOT UPDATED FOR MANUAL FULFILMENT (2026-12-11): this script was written when payment delivered the licence automatically. Payment now only
-// marks the order paid and waits for staff to select the key and approve (POST /api/fulfilment with keys). The steps that expect a delivered
-// licence right after "Pay successfully" (the "Your licence is ready" page, fulfilled status, key reveal) must be reworked so the administrator
-// approves the order in Admin > Orders first. It could not be run in the environment that made this change, so treat it as stale until reworked.
+// Manual-only fulfilment (updated 2026-12-13): S2 checks that payment assigns nothing, then an administrator selects the held key and approves via
+// POST /api/fulfilment; only after that do the customer's reveal (S8) and the administrator's views (S9) run.
 // Browser journey: customer checkout, licence reveal, and the administrator's view of the same order. See e2e/README.md.
 //
 // Rules this file follows (the previous version broke them):
@@ -83,6 +81,17 @@ async function main() {
 
   const b = await launch(9333);
   const adminBrowser = await launch(9334); // a second, separate browser profile: the administrator is a different person
+  let adminSignedIn = false;
+  const adminSignIn = async () => {
+    if (adminSignedIn) return;
+    await adminBrowser.goto(`${BASE}/admin/login`);
+    await adminBrowser.waitFor(`document.querySelector('#admin-email')`, 60000, "admin sign-in form");
+    await adminBrowser.fill("#admin-email", FIXTURE.admin);
+    await adminBrowser.fill("#admin-password", FIXTURE.adminPassword);
+    await adminBrowser.click("form button[type=submit]");
+    await adminBrowser.waitFor(`location.pathname.startsWith('/admin') && location.pathname !== '/admin/login'`, 60000, "signed in to the console");
+    adminSignedIn = true;
+  };
   try {
     await b.send("Browser.grantPermissions", { origin: new URL(BASE).origin, permissions: ["clipboardReadWrite", "clipboardSanitizedWrite"] }).catch(() => {});
     await b.send("Emulation.setFocusEmulationEnabled", { enabled: true }).catch(() => {});
@@ -187,16 +196,27 @@ async function main() {
     await b.waitFor(`document.body.innerText.includes(${JSON.stringify("Pay for order " + order1.orderNumber)})`, 30000, "payment page heading");
     has(await b.text(), `Pay for order ${order1.orderNumber}`, "S2 the payment page heading names the order number");
     await pressUntil("Pay successfully", `location.pathname === '/checkout/return'`, "return page");
-    await b.waitFor(`document.body.innerText.includes('Your licence is ready')`, 60000, "licence ready message");
+    // Manual-only fulfilment: payment is NOT delivery. The customer is told the team checks the order; nothing is assigned or emailed as ready.
+    await b.waitFor(`document.body.innerText.includes('Payment received')`, 60000, "payment received message (awaiting team review)");
     const retUrl = new URL(BASE + (await b.url()));
     eq({ path: retUrl.pathname, order: retUrl.searchParams.get("order") }, { path: "/checkout/return", order: order1.id }, "S2 the customer returns to /checkout/return for the same order");
-    has(await b.text(), `Order ${order1.orderNumber} is paid (€58.80)`, "S2 the return page names this order and the amount actually charged");
-    eq(await b.js(`[...document.querySelectorAll('a')].filter(a => a.textContent.trim() === 'View my licences').map(a => a.getAttribute('href'))`), ["/account/orders"], "S2 the page links to the customer's orders");
-    const done1 = await newestOrder();
-    eq({ status: done1.status, payment: done1.paymentStatus, fulfilment: done1.fulfilmentStatus }, { status: "fulfilled", payment: "paid", fulfilment: "fulfilled" }, "S2 database: the order is paid and fulfilled");
+    has(await b.text(), "Our team checks each order before the licence is released", "S2 the return page says the team reviews the order before the licence is released");
+    lacks(await b.text(), "Your licence is ready", "S2 the return page does NOT claim the licence is ready");
+    const paid1 = await newestOrder();
+    eq({ payment: paid1.paymentStatus, fulfilment: paid1.fulfilmentStatus }, { payment: "paid", fulfilment: "unfulfilled" }, "S2 database: the order is paid and awaiting team review (unfulfilled)");
     eq((await sql(`SELECT status FROM "Payment" WHERE "orderId" = $1`, [order1.id])).map((r) => r.status), ["paid"], "S2 database: the payment is paid");
-    const assign1 = await one(`SELECT a.id, a."inventoryId", a."deliveredAt" IS NULL AS undelivered, i.status, i."keyCiphertext" FROM "LicenceAssignment" a JOIN "LicenceInventory" i ON i.id = a."inventoryId" JOIN "OrderItem" oi ON oi.id = a."orderItemId" WHERE oi."orderId" = $1`, [order1.id]);
-    eq({ undelivered: assign1.undelivered, status: assign1.status, keys: await keysByStatus() }, { undelivered: true, status: "assigned", keys: { available: 9, assigned: 1 } }, "S2 database: one key is assigned to the order's line and not yet delivered; 9 remain available");
+    eq({ assignments: (await one(`SELECT count(*)::int AS n FROM "LicenceAssignment"`)).n, held: await reservedFor(order1.id), keys: await keysByStatus() }, { assignments: 0, held: 1, keys: { available: 9, reserved: 1 } }, "S2 database: payment assigned NO licence; the one key is still only held for the order");
+    const earlyMail = await sql(`SELECT template FROM "EmailOutbox" WHERE "orderId" = $1`, [order1.id]);
+    check(!earlyMail.some((m) => /licen[cs]e/i.test(m.template)), "S2 no licence-ready email was queued by the payment", JSON.stringify(earlyMail));
+    // STAFF step: an administrator (separate browser) explicitly selects the held key and approves, through the real endpoint the console uses.
+    await adminSignIn();
+    const item1Key = (await sql(`SELECT id FROM "LicenceInventory" WHERE "reservedForOrderItemId" = $1`, [item1.id]))[0].id;
+    const approval = await adminBrowser.js(`fetch('/api/fulfilment', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ orderId: ${JSON.stringify(order1.id)}, keys: { ${JSON.stringify(item1.id)}: [${JSON.stringify(item1Key)}] } }) }).then(async r => ({ status: r.status }))`);
+    eq(approval.status, 200, "S2 the administrator's explicit selection and approval is accepted");
+    const done1 = await newestOrder();
+    eq({ status: done1.status, payment: done1.paymentStatus, fulfilment: done1.fulfilmentStatus }, { status: "fulfilled", payment: "paid", fulfilment: "fulfilled" }, "S2 database: after staff approval the order is fulfilled");
+    const assign1 = await one(`SELECT a.id, a."inventoryId", a."deliveredAt" IS NULL AS undelivered, a."assignedBy", i.status, i."keyCiphertext" FROM "LicenceAssignment" a JOIN "LicenceInventory" i ON i.id = a."inventoryId" JOIN "OrderItem" oi ON oi.id = a."orderItemId" WHERE oi."orderId" = $1`, [order1.id]);
+    eq({ key: assign1.inventoryId === item1Key, undelivered: assign1.undelivered, status: assign1.status, staff: !!assign1.assignedBy, keys: await keysByStatus() }, { key: true, undelivered: true, status: "assigned", staff: true, keys: { available: 9, assigned: 1 } }, "S2 database: exactly the key staff selected is assigned, attributed to staff and not yet delivered; 9 remain available");
     const mail1 = await sql(`SELECT template, "toEmail", "textBody", "htmlBody" FROM "EmailOutbox" WHERE "orderId" = $1`, [order1.id]);
     check(mail1.length >= 1 && mail1.every((m) => m.toEmail === FIXTURE.customer), "S2 a notification for this order was queued (outbox) for the customer", JSON.stringify(mail1.map((m) => [m.template, m.toEmail])));
     const plain1 = decryptV1(assign1.keyCiphertext);
@@ -377,12 +397,7 @@ async function main() {
     // S9  administrator side (a separate browser): find the order, see statuses, verify the licence without ever seeing the key
     // =====================================================================================================================
     const a = adminBrowser;
-    await a.goto(`${BASE}/admin/login`);
-    await a.waitFor(`document.querySelector('#admin-email')`, 60000, "admin sign-in form");
-    await a.fill("#admin-email", FIXTURE.admin);
-    await a.fill("#admin-password", FIXTURE.adminPassword);
-    await a.click("form button[type=submit]");
-    await a.waitFor(`location.pathname.startsWith('/admin') && location.pathname !== '/admin/login'`, 60000, "signed in to the console");
+    await adminSignIn();
     check(!(await a.url()).startsWith("/admin/login"), "S9 the administrator signed in and reached the console", await a.url());
 
     await a.goto(`${BASE}/admin/orders`);

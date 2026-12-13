@@ -54,7 +54,8 @@ const pp = {
   byRequestId: new Map<string, unknown>(),
   calls: [] as { method: string; path: string; requestId?: string; body?: string }[],
   verify: "SUCCESS" as "SUCCESS" | "FAILURE",
-  capture: "ok" as "ok" | "declined" | "down",
+  capture: "ok" as "ok" | "declined" | "down" | "lost", // lost: PayPal captures, the answer never arrives
+  refund: "ok" as "ok" | "down" | "lost",
   refundStatus: "COMPLETED" as "COMPLETED" | "PENDING",
   seq: 0,
 };
@@ -97,17 +98,26 @@ async function paypalApi(url: string, init?: RequestInit): Promise<Response> {
     if (o.status !== "APPROVED") return unprocessable("ORDER_NOT_APPROVED");
     o.captures.push({ id: ppId("CAP"), status: "COMPLETED", amount: o.amount });
     o.status = "COMPLETED";
+    if (pp.capture === "lost") {
+      remember(view(o));
+      return Response.json({ name: "INTERNAL_SERVER_ERROR" }, { status: 503 });
+    }
     return remember(view(o));
   }
   m = /^\/v2\/payments\/captures\/([A-Z0-9]+)\/refund$/.exec(path);
   if (m && method === "POST") {
     const o = [...pp.orders.values()].find((x) => x.captures.some((c) => c.id === m![1]));
     if (!o) return Response.json({ name: "RESOURCE_NOT_FOUND" }, { status: 404 });
+    if (pp.refund === "down") return Response.json({ name: "INTERNAL_SERVER_ERROR" }, { status: 503 });
     const b = JSON.parse(init!.body as string);
     const done = o.refunds.filter((r) => r.status === "COMPLETED").reduce((s, r) => s + cents(r.amount), 0);
     if (done + cents(b.amount) > cents(o.amount)) return unprocessable("REFUND_AMOUNT_EXCEEDED");
     const r = { id: ppId("REF"), status: pp.refundStatus, amount: b.amount, custom_id: b.custom_id };
     o.refunds.push(r);
+    if (pp.refund === "lost") {
+      remember(r);
+      return Response.json({ name: "INTERNAL_SERVER_ERROR" }, { status: 503 });
+    }
     return remember(r);
   }
   return Response.json({ name: "RESOURCE_NOT_FOUND" }, { status: 404 });
@@ -134,7 +144,7 @@ after(async () => {
 beforeEach(async () => {
   await t.reset();
   await t.db.adminUser.create({ data: { id: "test-admin", email: "root@example.test", name: "Test Root", role: "super_admin", status: "active", passwordHash: "x" } });
-  Object.assign(pp, { orders: new Map(), byRequestId: new Map(), calls: [], verify: "SUCCESS", capture: "ok", refundStatus: "COMPLETED" });
+  Object.assign(pp, { orders: new Map(), byRequestId: new Map(), calls: [], verify: "SUCCESS", capture: "ok", refund: "ok", refundStatus: "COMPLETED" });
   stripeCalls = [];
   globalThis.fetch = (async (url: string | URL, init?: RequestInit) => {
     const u = String(url);
@@ -578,4 +588,134 @@ test("refunding a paid order that was never approved returns its held key to sto
   assert.equal(await assigned(), 0, "no key was ever delivered");
   assert.equal(await t.db.licenceInventory.count({ where: { status: "available" } }), 1, "the held key is back in stock");
   assert.deepEqual(await inventoryViolations(t), []);
+});
+
+// ---------- failure recovery and duplicates (added 2026-12-13) ----------
+
+test("PayPal down during capture: 5xx to the browser, nothing paid, key still held; after recovery one retry captures once", async () => {
+  await stock(1);
+  const b = (await buy("outage1@example.test"))!;
+  approve(b.ppOrder);
+  pp.capture = "down";
+  const r = await capture(b.as, b.order.id);
+  assert.ok(r.status >= 500 && r.status < 600, `status ${r.status}: ${JSON.stringify(await json(r))}`);
+  const row = await orderRow(b.order.id);
+  assert.notEqual(row.paymentStatus, "paid");
+  assert.equal(await t.db.licenceInventory.count({ where: { status: "reserved" } }), 1);
+  assert.equal(await assigned(), 0);
+  pp.capture = "ok";
+  assert.equal((await capture(b.as, b.order.id)).status, 200);
+  assert.equal(pp.orders.get(b.ppOrder)!.captures.length, 1);
+  assert.equal((await orderRow(b.order.id)).paymentStatus, "paid");
+  assert.equal(await t.db.invoice.count(), 1);
+  assert.deepEqual(await inventoryViolations(t), []);
+});
+
+test("ambiguous capture: PayPal captured but the answer was lost; the shop re-reads PayPal, pays once, never captures twice, delivers nothing", async () => {
+  await stock(1);
+  const b = (await buy("lost1@example.test"))!;
+  approve(b.ppOrder);
+  pp.capture = "lost";
+  const first = await capture(b.as, b.order.id);
+  assert.equal(first.status, 200, JSON.stringify(await json(first)));
+  assert.equal(pp.orders.get(b.ppOrder)!.captures.length, 1, "PayPal captured once");
+  pp.capture = "ok";
+  assert.equal((await json(await capture(b.as, b.order.id))).outcome, "already_paid");
+  assert.equal(pp.orders.get(b.ppOrder)!.captures.length, 1, "never a second charge");
+  assert.equal(captureCalls().length, 1, "and the shop did not even ask PayPal to capture again");
+  const p = await t.db.payment.findFirstOrThrow();
+  assert.equal(p.providerTransactionId, pp.orders.get(b.ppOrder)!.captures[0].id);
+  assert.deepEqual([(await orderRow(b.order.id)).paymentStatus, (await orderRow(b.order.id)).fulfilmentStatus], ["paid", "unfulfilled"]);
+  assert.equal(await assigned(), 0);
+  assert.equal(await t.db.invoice.count(), 1);
+});
+
+test("ambiguous capture settled by the webhook instead of a retry: the CAPTURE.COMPLETED event pays the order once", async () => {
+  await stock(1);
+  const b = (await buy("lost2@example.test"))!;
+  approve(b.ppOrder);
+  pp.capture = "lost";
+  await capture(b.as, b.order.id);
+  pp.capture = "ok";
+  const cap = pp.orders.get(b.ppOrder)!.captures[0];
+  const ev = { id: "WH-AFTERLOST000001", event_type: "PAYMENT.CAPTURE.COMPLETED", resource: { ...cap, supplementary_data: { related_ids: { order_id: b.ppOrder } } } };
+  assert.equal((await ppWebhook(ev)).status, 200);
+  assert.equal((await orderRow(b.order.id)).paymentStatus, "paid");
+  assert.equal((await capture(b.as, b.order.id)).status, 200, "a later browser retry is harmless");
+  assert.equal(pp.orders.get(b.ppOrder)!.captures.length, 1);
+  assert.equal(await t.db.invoice.count(), 1);
+  assert.equal(await assigned(), 0);
+});
+
+test("the same webhook delivered concurrently many times is processed once", async () => {
+  await stock(1);
+  const b = (await buy("dup1@example.test"))!;
+  approve(b.ppOrder);
+  const ev = { id: "WH-CONCURRENT00001", event_type: "CHECKOUT.ORDER.APPROVED", resource: view(pp.orders.get(b.ppOrder)!) };
+  const rs = await Promise.all(Array.from({ length: 6 }, () => ppWebhook(ev)));
+  for (const r of rs) assert.equal(r.status, 200, JSON.stringify(await json(r)));
+  assert.equal(pp.orders.get(b.ppOrder)!.captures.length, 1);
+  assert.equal(await t.db.invoice.count(), 1);
+  assert.equal(await t.db.paymentWebhookEvent.count({ where: { provider: "paypal", eventId: "WH-CONCURRENT00001" } }), 1);
+  assert.equal(await assigned(), 0);
+  assert.deepEqual(await inventoryViolations(t), []);
+});
+
+test("PayPal unreachable for signature verification: the webhook is answered 5xx (so PayPal redelivers), nothing is acted on", async () => {
+  await stock(1);
+  const b = (await buy("verifydown@example.test"))!;
+  approve(b.ppOrder);
+  const real = globalThis.fetch;
+  globalThis.fetch = (async (url: string | URL, init?: RequestInit) => {
+    if (String(url).endsWith("/v1/notifications/verify-webhook-signature")) throw new TypeError("fetch failed");
+    return real(url, init);
+  }) as typeof fetch;
+  const r = await ppWebhook({ id: "WH-VERIFYDOWN00001", event_type: "CHECKOUT.ORDER.APPROVED", resource: view(pp.orders.get(b.ppOrder)!) });
+  globalThis.fetch = real;
+  assert.ok(r.status >= 500, `status ${r.status}`);
+  assert.equal(captureCalls().length, 0);
+  assert.equal(await t.db.paymentWebhookEvent.count(), 0, "an unverified event is not recorded as handled");
+});
+
+test("a refund while PayPal is down is recorded as FAILED (never as made); the retry with the same key refunds once", async () => {
+  await stock(1);
+  const b = (await buy("refunddown@example.test"))!;
+  approve(b.ppOrder);
+  assert.equal((await capture(b.as, b.order.id)).status, 200);
+  const payment = await t.db.payment.findFirstOrThrow();
+  const refund = () => admin().refundPost(req("POST", `/api/admin/payments/${payment.id}/refunds`, { body: { confirm: true, reason: "Customer request", amountCents: 2_500 }, headers: { "idempotency-key": "pp-refund-outage-01" } }), { params: Promise.resolve({ id: payment.id }) });
+  pp.refund = "down";
+  const failed = await json(await refund());
+  assert.equal(failed.data.status, "failed");
+  assert.equal(failed.data.failureCode, "provider_error");
+  assert.equal(pp.orders.get(b.ppOrder)!.refunds.length, 0);
+  assert.equal((await t.db.payment.findFirstOrThrow()).status, "paid", "the customer is not shown as refunded");
+  pp.refund = "ok";
+  const again = await refund();
+  const body = await json(again);
+  assert.equal(body.data.id, failed.data.id, "the same ledger entry is retried, not a new one");
+  assert.equal(body.data.status, "succeeded");
+  assert.equal(body.data.attempts, 2);
+  assert.equal(pp.orders.get(b.ppOrder)!.refunds.length, 1, "PayPal refunded once");
+  assert.equal(await t.db.refund.count(), 1);
+  assert.equal((await t.db.payment.findFirstOrThrow()).status, "partially_refunded");
+});
+
+test("ambiguous refund: PayPal refunded but the answer was lost; the retry with the same key adopts PayPal's refund and never refunds twice", async () => {
+  await stock(1);
+  const b = (await buy("refundlost@example.test"))!;
+  approve(b.ppOrder);
+  assert.equal((await capture(b.as, b.order.id)).status, 200);
+  const payment = await t.db.payment.findFirstOrThrow();
+  const refund = () => admin().refundPost(req("POST", `/api/admin/payments/${payment.id}/refunds`, { body: { confirm: true, reason: "Customer request", amountCents: 2_500 }, headers: { "idempotency-key": "pp-refund-lost-001" } }), { params: Promise.resolve({ id: payment.id }) });
+  pp.refund = "lost";
+  assert.equal((await json(await refund())).data.status, "failed");
+  assert.equal(pp.orders.get(b.ppOrder)!.refunds.length, 1, "PayPal did refund");
+  pp.refund = "ok";
+  const second = await json(await refund());
+  assert.equal(second.data.status, "succeeded");
+  assert.equal(second.data.providerRefundId, pp.orders.get(b.ppOrder)!.refunds[0].id, "the ledger holds PayPal's own refund id");
+  assert.equal(pp.orders.get(b.ppOrder)!.refunds.length, 1, "no second refund at PayPal");
+  assert.equal(await t.db.refund.count(), 1);
+  assert.equal((await t.db.refund.aggregate({ _sum: { amountCents: true } }))._sum.amountCents, 2_500);
 });
