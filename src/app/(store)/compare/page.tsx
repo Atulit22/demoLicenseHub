@@ -3,7 +3,7 @@ import { ChevronRight } from "lucide-react";
 import { CompareView } from "@/components/compare/CompareView";
 import { PageHeader } from "@/components/layout/PageHeader";
 
-export const metadata = { title: "Compare software" };
+export const metadata = { title: "Compare software", robots: { index: false, follow: false } };
 
 // Static shell: the selected ids live in the browser, and the client view resolves them through the lookup endpoint.
 export default function ComparePage() {

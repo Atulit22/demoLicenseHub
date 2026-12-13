@@ -5,7 +5,7 @@ import { AVAILABILITY_TEXT, LICENCE_TYPE_LABEL, REGION_NAME } from "@/lib/format
 import { site } from "@/lib/site";
 import { LICENCE_TYPES, REGIONS, type AvailabilityStatus } from "@/types/catalogue";
 
-export const metadata = { title: "Help centre" };
+export const metadata = { title: "Help centre", description: "How software licences work: licence types, regions, availability, delivery of keys after payment, and how to get help.", alternates: { canonical: "/help" } };
 
 const LICENCE_HELP: Record<(typeof LICENCE_TYPES)[number], string> = {
   subscription: "Runs for a fixed term, such as one year, and must be renewed to keep using the software.",

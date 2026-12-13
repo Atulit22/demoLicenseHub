@@ -8,7 +8,10 @@ import { PublisherEditorial } from "@/components/catalogue/PublisherEditorial";
 import { BrandStatement, HomeTrust } from "@/components/home/HomeTrust";
 import { Section } from "@/components/layout/Section";
 import { SectionHeader } from "@/components/layout/SectionHeader";
+import { jsonLdString, organizationJsonLd, websiteJsonLd } from "@/lib/seo";
+import { getSellerDetails } from "@/lib/seller";
 import { site } from "@/lib/site";
+import { loadConfig } from "@/server/commerce/config";
 import { publisherLogos } from "@/lib/publisherLogos";
 import { getCategoryEntries, getDeals, getFeaturedProducts, getPublisherEntries, getTopProductsByCategory, getTotalCount } from "@/lib/catalogue";
 
@@ -20,7 +23,7 @@ const SHELF_GRID = "grid grid-cols-1 gap-5 min-[560px]:grid-cols-2 lg:grid-cols-
 // The catalogue is read from PostgreSQL per request, so the page streams in under <Suspense>.
 export default function Home() {
   return (
-    <Suspense fallback={<div className="store-container py-10" aria-hidden><div className="h-96 rounded-store bg-surface-muted" /></div>}>
+    <Suspense fallback={<div className="store-container py-10" aria-hidden><div className="min-h-svh rounded-store bg-surface-muted" /></div>}>
       <HomeContent />
     </Suspense>
   );
@@ -34,6 +37,10 @@ async function HomeContent() {
     getTotalCount(),
     getDeals(4),
   ]);
+  // Site-level structured data: only facts the owner has entered (lib/seo.ts); the search action points at the real catalogue search.
+  const siteUrl = loadConfig(process.env).siteUrl;
+  const seller = await getSellerDetails();
+  const siteLd = [organizationJsonLd({ name: site.name, legalName: seller.legalName, email: seller.supportEmail }, siteUrl), websiteJsonLd(site.name, siteUrl)].filter(Boolean);
   const shelves = await Promise.all(
     categories.slice(0, SHELVES).map(async (c) => ({ category: c, products: await getTopProductsByCategory(c.slug, SHELF_SIZE) })),
   );
@@ -46,6 +53,7 @@ async function HomeContent() {
 
   return (
     <>
+      {siteLd.length > 0 && <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: jsonLdString(siteLd) }} />}
       {/* 1. Hero. The h1 is the page's main heading for assistive tech and search. */}
       <h1 className="sr-only">{site.tagline} Browse {total} software products.</h1>
       <HeroSlider content={heroBanners} />

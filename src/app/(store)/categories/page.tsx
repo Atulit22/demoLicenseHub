@@ -3,12 +3,12 @@ import { CategoryGrid } from "@/components/catalogue/CategoryGrid";
 import { PageHeader } from "@/components/layout/PageHeader";
 import { getCategoryEntries } from "@/lib/catalogue";
 
-export const metadata = { title: "Categories" };
+export const metadata = { title: "Software categories", description: "Browse the software catalogue by category: operating systems, office, security, design and more, each with the licence type, term and platform stated up front." };
 
 // The catalogue is read from PostgreSQL per request, so it streams in under <Suspense>.
 export default function CategoriesPage() {
   return (
-    <Suspense fallback={<div className="store-container py-10" aria-hidden><div className="h-72 rounded-store bg-surface-muted" /></div>}>
+    <Suspense fallback={<div className="store-container py-10" aria-hidden><div className="min-h-svh rounded-store bg-surface-muted" /></div>}>
       <Categories />
     </Suspense>
   );

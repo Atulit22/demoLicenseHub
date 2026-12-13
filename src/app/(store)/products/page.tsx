@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import { Suspense } from "react";
 import { CategoryHeader } from "@/components/catalogue/CategoryHeader";
 import { FilterBar } from "@/components/catalogue/FilterBar";
@@ -6,9 +7,24 @@ import { ProductGrid } from "@/components/catalogue/ProductGrid";
 import { ButtonLink } from "@/components/ui/Button";
 import { PageHeader } from "@/components/layout/PageHeader";
 import { getCategoryDetail, getCategoryOptions, getFilterFacets, getPublisherOptions, parseQuery, queryProducts } from "@/lib/catalogue";
+import { listingSeo, metaDescription } from "@/lib/seo";
 import { site } from "@/lib/site";
 
-export const metadata = { title: "Products" };
+export async function generateMetadata({ searchParams }: { searchParams: SearchParams }): Promise<Metadata> {
+  const q = parseQuery(await searchParams);
+  const category = q.category ? await getCategoryDetail(q.category) : null;
+  // An unknown category shows every product: it is not a landing page of its own.
+  const seo = q.category && !category ? { canonical: "/products", index: false } : listingSeo("/products", q);
+  const title = category ? `${category.name} software licences` : "Products";
+  const description = metaDescription(category ? `${category.description} Browse ${category.name} licences with the licence type, term and platform stated up front.` : "Browse the software catalogue. Filter by publisher, category and platform; every listing states its licence type, term and platform up front.");
+  return {
+    title,
+    description,
+    alternates: { canonical: seo.canonical },
+    openGraph: { type: "website", title, description, url: seo.canonical, siteName: site.name },
+    robots: seo.index ? undefined : { index: false, follow: true },
+  };
+}
 
 type SearchParams = Promise<Record<string, string | string[] | undefined>>;
 
@@ -82,7 +98,7 @@ async function Catalogue({ searchParams }: { searchParams: SearchParams }) {
 
 function Skeleton() {
   return (
-    <div className="space-y-5" aria-hidden>
+    <div className="min-h-svh space-y-5" aria-hidden>
       <div className="h-10 rounded-store-sm bg-surface-muted" />
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
         {Array.from({ length: 8 }, (_, i) => (

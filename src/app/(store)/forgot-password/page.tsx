@@ -2,7 +2,7 @@ import { AuthLayout } from "@/components/auth/fields";
 import { ForgotPasswordForm } from "@/components/auth/ForgotPasswordForm";
 import { PageHeader } from "@/components/layout/PageHeader";
 
-export const metadata = { title: "Forgot your password?" };
+export const metadata = { title: "Forgot your password?", robots: { index: false, follow: false } };
 
 export default function ForgotPasswordPage() {
   return (

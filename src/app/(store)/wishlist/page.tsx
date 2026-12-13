@@ -3,7 +3,7 @@ import { ChevronRight } from "lucide-react";
 import { PageHeader } from "@/components/layout/PageHeader";
 import { WishlistView } from "@/components/wishlist/WishlistView";
 
-export const metadata = { title: "Saved products" };
+export const metadata = { title: "Saved products", robots: { index: false, follow: false } };
 
 // Static shell: the saved ids live in the browser, and the client view resolves them through the lookup endpoint.
 export default function WishlistPage() {

@@ -1,3 +1,7 @@
+// NOT UPDATED FOR MANUAL FULFILMENT (2026-12-11): this script was written when payment delivered the licence automatically. Payment now only
+// marks the order paid and waits for staff to select the key and approve (POST /api/fulfilment with keys). The steps that expect a delivered
+// licence right after "Pay successfully" (the "Your licence is ready" page, fulfilled status, key reveal) must be reworked so the administrator
+// approves the order in Admin > Orders first. It could not be run in the environment that made this change, so treat it as stale until reworked.
 // Browser journey: customer checkout, licence reveal, and the administrator's view of the same order. See e2e/README.md.
 //
 // Rules this file follows (the previous version broke them):

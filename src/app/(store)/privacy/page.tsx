@@ -4,7 +4,7 @@ import { site } from "@/lib/site";
 
 // The Privacy notice. The approved wording lives in src/lib/legal.ts (LEGAL_PAGES); until it is supplied this page says so plainly and
 // shows only technical facts about what the site stores, which are statements about the code and not legal text.
-export const metadata = { title: "Privacy notice", alternates: { canonical: "/privacy" } };
+export const metadata = { title: "Privacy notice", description: "The privacy notice for Tresbizz: how personal data is handled when you browse, register and order.", alternates: { canonical: "/privacy" } };
 
 export default function PrivacyPage() {
   return (

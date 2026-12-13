@@ -2,7 +2,7 @@ import { AuthLayout } from "@/components/auth/fields";
 import { RegisterForm } from "@/components/auth/RegisterForm";
 import { PageHeader } from "@/components/layout/PageHeader";
 
-export const metadata = { title: "Create an account" };
+export const metadata = { title: "Create an account", robots: { index: false, follow: false } };
 
 export default function RegisterPage() {
   return (

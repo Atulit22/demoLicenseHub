@@ -74,7 +74,7 @@
   --accent: var(--brand-trust-blue);
 
   /* semantic: status colours are never replaced by brand colours */
-  --success: #15803d;
+  --success: #136f37;
   --success-soft: #e3f4e8;
   --warning: #a35a00;
   --warning-soft: #fdf0d9;

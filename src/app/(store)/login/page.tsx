@@ -3,7 +3,7 @@ import { AuthLayout } from "@/components/auth/fields";
 import { LoginForm } from "@/components/auth/LoginForm";
 import { PageHeader } from "@/components/layout/PageHeader";
 
-export const metadata = { title: "Sign in" };
+export const metadata = { title: "Sign in", robots: { index: false, follow: false } };
 
 export default function LoginPage() {
   return (

@@ -2,6 +2,7 @@ import { NextResponse, type NextRequest } from "next/server";
 import { cookieName } from "@/server/auth/cookies";
 import { loadConfig } from "@/server/commerce/config";
 import { parseProductPath } from "@/lib/productPath";
+import { TtlCache } from "@/lib/ttlCache";
 import { getDb } from "@/server/db/prisma";
 import { productSlugExists } from "@/server/repositories/productSlugExists";
 
@@ -18,11 +19,20 @@ const PUBLIC_ADMIN_PAGES = new Set(["/admin/login", "/admin/forgot-password", "/
 // request carries on to the page, which still renders its own not-found page, so a database problem never turns a real product into a 404.
 const NOT_FOUND_PATH = "/__product-not-found"; // matches no route: the site's branded not-found page, with status 404
 
+// Only "this slug exists" is remembered, and only briefly (SLUG_EXISTS_TTL_MS): a popular product page then costs no query per visit. An absent slug is
+// never cached, so a product published a moment ago is reachable at once and a 404 can never outlive the product's creation. The price is that a product
+// hidden by an administrator keeps its URL answering 200 (rendering the branded not-found content) for up to the TTL, per instance.
+const SLUG_EXISTS_TTL_MS = 20_000;
+const slugExists = new TtlCache<true>(SLUG_EXISTS_TTL_MS, 2000);
+
 async function unknownProductSlug(path: ReturnType<typeof parseProductPath>): Promise<boolean> {
   if (path.kind === "malformed") return true; // an escape that is not valid UTF-8 cannot name a product
   if (path.kind !== "slug") return false;
   try {
-    return !(await productSlugExists(getDb(), path.slug));
+    if (slugExists.get(path.slug)) return false;
+    const exists = await productSlugExists(getDb(), path.slug);
+    if (exists) slugExists.set(path.slug, true);
+    return !exists;
   } catch {
     return false;
   }

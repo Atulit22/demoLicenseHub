@@ -1,7 +1,6 @@
 "use client";
 
 import Link from "next/link";
-import { Pause, Play } from "lucide-react";
 import { useEffect, useState, useSyncExternalStore, type ReactNode } from "react";
 import { cx } from "@/lib/cx";
 import { BusinessArt, CreativeArt, ProductivityArt, SoftwareWeekArt } from "./BannerArt";
@@ -48,7 +47,7 @@ const subscribeReducedMotion = (cb: () => void) => {
 const prefersReducedMotion = () => window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
 /**
- * Homepage hero: four banners that advance on their own and can be paused with the button in the corner. Each banner slides in from the right while the previous one leaves to the left. The loop is
+ * Homepage hero: four banners that advance on their own. Each banner slides in from the right while the previous one leaves to the left. The loop is
  * seamless because the first banner is rendered again after the last: the track slides onto that copy,
  * then jumps back to the real first banner while no transition is running (the two are identical, so
  * nothing visible changes). Visitors who prefer reduced motion get the same rotation with no sliding.
@@ -59,12 +58,10 @@ export function HeroSlider({ content }: { content: BannerContent[] }) {
   const n = BANNERS.length;
   const [index, setIndex] = useState(0); // 0..n; n is the trailing copy of banner 1
   const [animate, setAnimate] = useState(true);
-  const [paused, setPaused] = useState(false); // auto-advancing content must be stoppable (WCAG 2.2.2)
   const reduced = useSyncExternalStore(subscribeReducedMotion, prefersReducedMotion, () => false);
 
   // Advance after each display period. At the trailing copy, wait for the slide to finish, then jump back.
   useEffect(() => {
-    if (paused && index < n) return;
     if (index >= n) {
       const t = setTimeout(() => {
         setAnimate(false);
@@ -74,7 +71,7 @@ export function HeroSlider({ content }: { content: BannerContent[] }) {
     }
     const t = setTimeout(() => setIndex((i) => (reduced ? (i + 1) % n : i + 1)), DISPLAY_MS);
     return () => clearTimeout(t);
-  }, [index, n, reduced, paused]);
+  }, [index, n, reduced]);
 
   // Turn the slide transition back on once the jump back has been painted.
   useEffect(() => {
@@ -144,15 +141,6 @@ export function HeroSlider({ content }: { content: BannerContent[] }) {
               <span key={b.id} className={cx("block h-1.5 rounded-full bg-current transition-all duration-300 motion-reduce:transition-none", i === active ? "w-8 opacity-100" : "w-4 opacity-35")} />
             ))}
           </div>
-          <button
-            type="button"
-            onClick={() => setPaused((p) => !p)}
-            aria-pressed={paused}
-            aria-label={paused ? "Play banner rotation" : "Pause banner rotation"}
-            className="grid size-7 place-items-center rounded-full border border-current/40 bg-black/10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-current"
-          >
-            {paused ? <Play className="size-3.5" aria-hidden /> : <Pause className="size-3.5" aria-hidden />}
-          </button>
         </div>
       </div>
       {/* Hand-off from the dark hero to the light page: the brand spectrum as a hairline. */}

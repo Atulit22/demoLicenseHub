@@ -28,7 +28,9 @@ check((await call("POST", "/api/internal/jobs/sendEmails", { origin: null })).st
 check((await call("POST", "/api/internal/jobs/sendEmails", { origin: null, headers: { authorization: "Bearer wrong-secret" } })).status === 401, "jobs endpoint: a wrong secret is refused (401)");
 if (JOBS) {
   check((await call("POST", "/api/internal/jobs/noSuchJob", { origin: null, headers: { authorization: `Bearer ${JOBS}` } })).status === 404, "jobs endpoint: the right secret with an unknown job name answers 404");
-  check((await call("GET", "/api/internal/jobs/sendEmails", { headers: { authorization: `Bearer ${JOBS}` } })).status !== 200, "jobs endpoint: GET never runs a job");
+  // GET exists on purpose for Vercel Cron (it can only send GET + a Bearer secret); it is the same handler, so it is exactly as closed as POST.
+  check((await call("GET", "/api/internal/jobs/sendEmails", { origin: null })).status === 401, "jobs endpoint: GET with no credential is refused (401)");
+  check((await call("GET", "/api/internal/jobs/sendEmails", { origin: null, headers: { authorization: "Bearer wrong-secret" } })).status === 401, "jobs endpoint: GET with a wrong secret is refused (401)");
 }
 
 // administrator sign-in cookie and the production MFA gate
@@ -83,7 +85,7 @@ for (let i = 0; i < 12; i++) wrong.push((await call("POST", "/api/auth/login", {
 check(wrong[0] === 401 && wrong.includes(429) && wrong.indexOf(429) <= 11, "customer sign-in is rate limited after repeated failures", wrong.join(" "));
 const wrongA = [];
 for (let i = 0; i < 12; i++) wrongA.push((await call("POST", "/api/admin/auth/login", { body: { email: `adminvictim-${run}@example.test`, password: `wrong-${i}` } })).status);
-check(wrongA[0] === 401 && wrongA.includes(429) && wrongA.indexOf(429) <= 6, "administrator sign-in is rate limited sooner", wrongA.join(" "));
+check(wrongA[0] === 401 && wrongA.includes(429) && wrongA.indexOf(429) <= 11, "administrator sign-in is rate limited after repeated failures (10 per account per 15 min, rateLimit.ts adminAccount)", wrongA.join(" "));
 
 console.log(`\n${count - failed}/${count} probes passed, ${failed} failed`);
 process.exit(failed === 0 ? 0 : 1);

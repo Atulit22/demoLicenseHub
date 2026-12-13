@@ -2,7 +2,7 @@ import { Suspense } from "react";
 import { CheckoutFlow } from "@/components/basket/CheckoutFlow";
 import { PageHeader } from "@/components/layout/PageHeader";
 
-export const metadata = { title: "Checkout" };
+export const metadata = { title: "Checkout", robots: { index: false, follow: false } };
 
 export default function CheckoutPage() {
   return (

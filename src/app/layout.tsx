@@ -33,6 +33,11 @@ export const metadata: Metadata = {
   ...(siteUrl && URL.canParse(siteUrl) ? { metadataBase: new URL(siteUrl) } : {}),
   title: { default: `${site.name} · ${site.tagline}`, template: `%s · ${site.name}` },
   description: `${site.tagline} ${site.description}`,
+  // Share-card defaults for every page; a page that has better values overrides them. "./" makes each route's canonical its own URL (query string
+  // dropped), so a page that sets nothing is still self-canonical; filtered listings and products set their own (lib/seo.ts listingSeo).
+  alternates: { canonical: "./" },
+  openGraph: { type: "website", siteName: site.name, locale: "en_GB", title: `${site.name} · ${site.tagline}`, description: `${site.tagline} ${site.description}` },
+  twitter: { card: "summary" },
 };
 
 // The document shell only. The storefront's header, footer and providers live in (store)/layout.tsx and the

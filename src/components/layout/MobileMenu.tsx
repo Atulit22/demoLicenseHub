@@ -55,7 +55,8 @@ export function MobileMenu({ menus }: { menus: NavMenu[] }) {
         hidden={!open}
         className="absolute inset-x-0 top-full z-30 max-h-[calc(100dvh-8rem)] overflow-y-auto overscroll-contain border-b border-line bg-surface shadow-[0_8px_16px_-12px_rgb(0_0_0/0.25)]"
       >
-        <nav aria-label="Main" className="store-container py-1">
+        {/* The panel's contents exist only while it is open: closed, they were ~120 duplicate links and ~100 KB of HTML on every page (the desktop mega menu already carries the crawlable links). */}
+        {open && <nav aria-label="Main" className="store-container py-1">
           <ul>
             {plain("/products", "All products")}
             {menus.map((menu) => {
@@ -73,6 +74,7 @@ export function MobileMenu({ menus }: { menus: NavMenu[] }) {
                     <ChevronDown className={cx("size-4 text-fg-subtle transition-transform duration-200 motion-reduce:transition-none", isOpen && "rotate-180")} aria-hidden />
                   </button>
                   <div id={`mobile-group-${menu.id}`} hidden={!isOpen} className="pb-3">
+                    {isOpen && <>
                     <p className="mb-1.5 text-xs font-semibold uppercase tracking-wide text-fg-subtle">By Category</p>
                     <ul className="mb-4 flex flex-wrap gap-2">
                       {menu.categoryLinks.map((link) => (
@@ -108,6 +110,7 @@ export function MobileMenu({ menus }: { menus: NavMenu[] }) {
                     <Link href={menu.viewAll.href} className="mt-3 block py-1 pl-3 text-sm font-semibold text-primary">
                       {menu.viewAll.label} {menu.label} →
                     </Link>
+                    </>}
                   </div>
                 </li>
               );
@@ -116,7 +119,7 @@ export function MobileMenu({ menus }: { menus: NavMenu[] }) {
             {plain("/compare", <>Compare <CompareMenuCount /></>)}
           </ul>
           <p className="py-3 text-xs text-fg-subtle">Language and currency: {notYetAvailable.toLowerCase()}.</p>
-        </nav>
+        </nav>}
       </div>
     </div>
   );

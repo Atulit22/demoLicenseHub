@@ -4,11 +4,11 @@ import { PublisherItem } from "@/components/catalogue/PublisherItem";
 import { PageHeader } from "@/components/layout/PageHeader";
 import { getPublisherEntries } from "@/lib/catalogue";
 
-export const metadata = { title: "Publishers" };
+export const metadata = { title: "Software publishers", description: "Browse software licences by publisher. Each listing states the licence type, term and platform up front, and says plainly when a product is for reference only." };
 
 export default function PublishersPage() {
   return (
-    <Suspense fallback={<div className="store-container py-10" aria-hidden><div className="h-72 rounded-store bg-surface-muted" /></div>}>
+    <Suspense fallback={<div className="store-container py-10" aria-hidden><div className="min-h-svh rounded-store bg-surface-muted" /></div>}>
       <Publishers />
     </Suspense>
   );

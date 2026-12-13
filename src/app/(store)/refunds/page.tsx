@@ -4,7 +4,7 @@ import { site } from "@/lib/site";
 
 // The Refund and withdrawal policy. The approved wording lives in src/lib/legal.ts (LEGAL_PAGES). Until it is supplied this page says so
 // instead of showing invented terms; the checkout's own withdrawal acknowledgement is separate (LEGAL.withdrawalNotice).
-export const metadata = { title: "Refunds and withdrawal", alternates: { canonical: "/refunds" } };
+export const metadata = { title: "Refunds and withdrawal", description: "The refund and withdrawal policy for software licences ordered from Tresbizz.", alternates: { canonical: "/refunds" } };
 
 export default function RefundsPage() {
   return (

@@ -5,7 +5,7 @@ import { ChevronRight } from "lucide-react";
 import { BackToCatalogue } from "@/components/catalogue/BackToCatalogue";
 import { ProductDetails } from "@/components/catalogue/ProductDetails";
 import { resolveProductSlug } from "@/lib/catalogue";
-import { jsonLdString, productJsonLd } from "@/lib/seo";
+import { breadcrumbJsonLd, jsonLdString, metaDescription, productJsonLd } from "@/lib/seo";
 import { loadConfig } from "@/server/commerce/config";
 
 type Props = { params: Promise<{ slug: string }> };
@@ -17,7 +17,7 @@ export async function generateMetadata({ params }: Props) {
   const resolved = await resolveProductSlug((await params).slug);
   const product = resolved?.product;
   if (!product) return {};
-  const description = product.description?.slice(0, 200);
+  const description = metaDescription(product.description);
   // One canonical URL per product, so filtered and sorted listings and old slugs do not count as duplicates; and share-card tags (audit U21, U22).
   const canonical = `/products/${resolved.redirectTo ?? product.slug}`;
   return {
@@ -33,7 +33,7 @@ export async function generateMetadata({ params }: Props) {
 // status of unknown slugs, which stay 200 with the branded not-found page and noindex.)
 export default function ProductPage({ params }: Props) {
   return (
-    <Suspense fallback={<div className="store-container py-10"><div className="h-96 rounded-store bg-surface-muted" aria-hidden /></div>}>
+    <Suspense fallback={<div className="store-container py-10"><div className="min-h-svh rounded-store bg-surface-muted" aria-hidden /></div>}>
       <Product params={params} />
     </Suspense>
   );
@@ -45,12 +45,23 @@ async function Product({ params }: Props) {
   // An old slug (after a rename) lands on the current URL.
   if (resolved.redirectTo) permanentRedirect(`/products/${resolved.redirectTo}`);
   const { product } = resolved;
-  const jsonLd = productJsonLd(product, loadConfig(process.env).siteUrl);
+  const siteUrl = loadConfig(process.env).siteUrl;
+  const jsonLd = productJsonLd(product, siteUrl);
+  const crumbs = breadcrumbJsonLd(
+    [
+      { name: "Home", path: "/" },
+      { name: product.category.name, path: `/products?category=${product.category.slug}` },
+      ...(product.subcategory ? [{ name: product.subcategory.name, path: `/products?category=${product.category.slug}&subcategory=${product.subcategory.slug}` }] : []),
+      { name: product.name, path: `/products/${product.slug}` },
+    ],
+    siteUrl,
+  );
 
   return (
     <div className="store-container pb-16 pt-6">
       {/* Structured data (audit U23): serialised with "<" escaped, and an Offer only for a Tresbizz-priced, in-stock product (lib/seo.ts). */}
       <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: jsonLdString(jsonLd) }} />
+      {crumbs && <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: jsonLdString(crumbs) }} />}
       <div className="mb-6 flex flex-col gap-3 sm:flex-row sm:items-center sm:gap-6">
       <BackToCatalogue />
       <nav aria-label="Breadcrumb" className="text-sm text-fg-muted sm:border-l sm:border-line sm:pl-6">

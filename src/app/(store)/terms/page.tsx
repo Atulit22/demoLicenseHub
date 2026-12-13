@@ -4,7 +4,7 @@ import { site } from "@/lib/site";
 
 // The Terms of Sale that checkout links to. The text and its version live in src/lib/legal.ts (the version is what each order records);
 // until the approved wording is supplied this page says so plainly rather than showing invented terms.
-export const metadata = { title: "Terms of Sale" };
+export const metadata = { title: "Terms of Sale", description: "The terms of sale that apply to software licences ordered from Tresbizz.", alternates: { canonical: "/terms" } };
 
 export default function TermsPage() {
   const approved = legalTextsApproved();
