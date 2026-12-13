@@ -263,6 +263,8 @@ export function createStripeProvider(o: StripeOptions): StripeProvider {
       } catch {
         throw new WebhookVerificationError("body is not JSON");
       }
+      // JSON.parse("null") and other non-objects are valid JSON: refuse them as not-an-event (400) instead of failing on the property read (500).
+      if (!evt || typeof evt !== "object" || Array.isArray(evt)) throw new WebhookVerificationError("not a Stripe event");
       const obj = evt.data?.object ?? {};
       if (typeof evt.id !== "string" || typeof evt.type !== "string") throw new WebhookVerificationError("not a Stripe event");
       const session = obj as unknown as Session;

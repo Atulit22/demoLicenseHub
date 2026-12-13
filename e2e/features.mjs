@@ -111,9 +111,11 @@ async function main() {
     const awaiting = await one(`SELECT o."paymentStatus", o."fulfilmentStatus", (SELECT count(*)::int FROM "LicenceAssignment" la JOIN "OrderItem" oi ON oi.id = la."orderItemId" WHERE oi."orderId" = o.id) AS assigned FROM "Order" o WHERE o.id = $1`, [order.id]);
     eq(awaiting, { paymentStatus: "paid", fulfilmentStatus: "unfulfilled", assigned: 0 }, "F2 payment alone assigns nothing: the order is paid and awaiting team review");
     // STAFF step: the administrator selects the key held for the line and approves (the endpoint the console's "Select keys and approve" uses).
-    const line = await one(`SELECT oi.id AS item, (SELECT i.id FROM "LicenceInventory" i WHERE i."reservedForOrderItemId" = oi.id AND i.status = 'reserved' LIMIT 1) AS key FROM "OrderItem" oi WHERE oi."orderId" = $1`, [order.id]);
-    must(!!line.key, "F2 a key is held for the paid order's line", JSON.stringify(line));
-    eq((await a.js(`fetch('/api/fulfilment', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ orderId: ${JSON.stringify(order.id)}, keys: { ${JSON.stringify(line.item)}: [${JSON.stringify(line.key)}] } }) }).then(r => r.status)`)), 200, "F2 the administrator's key selection and approval is accepted");
+    const line = await one(`SELECT oi.id AS item, (SELECT array_agg(i.id ORDER BY i.id) FROM "LicenceInventory" i WHERE i."reservedForOrderItemId" = oi.id AND i.status = 'reserved') AS keys, oi.quantity AS qty FROM "OrderItem" oi WHERE oi."orderId" = $1`, [order.id]);
+    must((line.keys ?? []).length === line.qty, "F2 one key is held per unit of the paid order's line", JSON.stringify(line));
+    const approve = await a.js(`fetch('/api/fulfilment', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ orderId: ${JSON.stringify(order.id)}, keys: { ${JSON.stringify(line.item)}: ${JSON.stringify(line.keys)} } }) }).then(async r => ({ status: r.status, error: (await r.json().catch(() => ({}))).error }))`);
+    if (approve.status !== 200) console.log('        approval refused:', JSON.stringify(approve));
+    eq(approve.status, 200, "F2 the administrator's key selection and approval is accepted");
     const paid = await one(`SELECT o."paymentStatus", o."fulfilmentStatus", (SELECT count(*)::int FROM "CouponRedemption" r WHERE r."orderId" = o.id) AS redemptions, (SELECT number FROM "Invoice" i WHERE i."orderId" = o.id) AS invoice FROM "Order" o WHERE o.id = $1`, [order.id]);
     eq({ p: paid.paymentStatus, f: paid.fulfilmentStatus, r: paid.redemptions, inv: /^INV-\d{4}-\d{6}$/.test(paid.invoice ?? "") }, { p: "paid", f: "fulfilled", r: 1, inv: true }, "F2 paid and fulfilled, one redemption recorded, invoice numbered");
 
