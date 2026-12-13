@@ -1,8 +1,12 @@
 # Going live: payments (Stripe) and email (SMTP)
 
 Both integrations are built and tested against stubs and real PostgreSQL. Neither moves money or sends mail until you configure it.
-Choosing Stripe is still your decision (see `PAYMENT-PROVIDER-DECISION.md`): if you choose another provider, it plugs in behind the same
-`PaymentProvider` interface (`src/server/commerce/payment.ts`) and nothing else changes.
+Decided 2026-12-10: LicenseHub offers **Stripe and PayPal** side by side (`PAYMENT_PROVIDERS=stripe,paypal`). Both sit behind the same
+`PaymentProvider` interface (`src/server/commerce/payment.ts`); PayPal is in `PAYMENTS-PAYPAL.md`. Stripe's behaviour is unchanged. Additions that apply to
+Stripe too: the payment intent id is stored as `Payment.providerTransactionId`, refunds go to the provider recorded on each payment, and the hourly
+`reconcilePayments` job cross-checks Stripe payments (`PAYMENTS-RECONCILIATION.md`). Stripe settings work as before when `PAYMENT_PROVIDERS` is empty and
+`PAYMENT_PROVIDER=stripe`. **Behaviour change (2026-12-11):** a paid Stripe checkout no longer delivers a licence by itself. Fulfilment is always manual
+(`docs/CHECKOUT.md`; there is no automatic mode): the order is paid and its keys stay held until staff select the key(s) and approve it.
 
 ## 1. Stripe
 

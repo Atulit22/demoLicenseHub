@@ -12,7 +12,7 @@ Status: **configured and build-verified locally; not yet deployed or verified on
 | File | Purpose |
 |---|---|
 | `netlify.toml` | Build command, build Node version (22, as in CI), functions directory. No plugin entry and no `publish` directory (the adapter is automatic and Netlify recommends not pinning it). |
-| `netlify/functions/jobs-*.mts` | Four Scheduled Functions: `sendEmails` and `releaseExpiredReservations` every minute, `settleStalePayments` every 5 minutes, `checkIntegrity` hourly at minute 0 (all UTC cron). |
+| `netlify/functions/jobs-*.mts` | Six Scheduled Functions: `sendEmails` and `releaseExpiredReservations` every minute, `settleStalePayments` every 5 minutes, `alertOperators` every 15 minutes, `checkIntegrity` hourly at minute 0, `reconcilePayments` hourly at minute 30 (all UTC cron). |
 | `src/server/jobs/netlifyTrigger.ts` | What each scheduled function runs: `POST https://<site>/api/internal/jobs/<name>` with `Authorization: Bearer $JOBS_SECRET`. Fails loudly on any non-2xx, refuses redirects and plain http. |
 | `scripts/check-deploy-env.ts`, `src/server/deploy/envCheck.ts` | `npm run deploy:check-env`: validates the environment and prints only PASS, FAIL or WARNING (section 11). |
 | `src/server/db/prisma.ts` | `poolSettings()`: a small per-instance connection pool on a serverless host (see section 4). Unchanged behaviour everywhere else. |
@@ -137,7 +137,7 @@ and secrets must never be placed there.
 4. Add the custom domain, enable HTTPS, set it as the primary domain, and make sure `NEXT_PUBLIC_SITE_URL` is that domain **before** the production build.
 5. Set the Functions region close to the database.
 6. Configure the Stripe webhook (section 5).
-7. Scheduled functions only run on **published production deploys**: after the first production deploy, open **Logs > Functions** and confirm the four
+7. Scheduled functions only run on **published production deploys**: after the first production deploy, open **Logs > Functions** and confirm the six
    `jobs-*` functions appear and run; use "Run now" once each. Then check **Admin > System > Jobs** shows each job's last run.
 8. Check the plan: per-minute schedules, function invocations and the 60 s limit must fit your Netlify plan. Netlify's documentation does not state the
    minimum interval; per-minute is expected to work but is unconfirmed until step 7 shows runs every minute. If the plan will not run per minute,
@@ -158,7 +158,7 @@ Verified locally (see the final report of the change): typecheck, lint, unit tes
 * security headers (`next.config.ts`) and the `/admin` redirect (`src/proxy.ts`) appear on the live site;
 * login, admin login (with two-step verification) and a checkout complete on the production origin with secure cookies;
 * a Stripe test event reaches the webhook with a valid signature and is processed once;
-* the four scheduled functions run, authenticate and record `JobRun` rows;
+* the six scheduled functions run, authenticate and record `JobRun` rows;
 * the client IP seen by the rate limiter is the visitor's, with `TRUSTED_PROXY_HOPS=1`.
 
 ## 9. Rollback
@@ -223,8 +223,8 @@ a `TAX_RULES_JSON` supplied by the owner or accountant, and one sellable product
 3. Reveal the endpoint's signing secret and put it in `PAYMENT_WEBHOOK_SECRET`.
 
 ### E. Verify deploy 1 (commerce off)
-`GET /api/health` is 200 with `database:true`; response headers and `/admin` redirect as in section 8; the four `jobs-*` functions appear under Logs > Functions, "Run now" each,
-and Admin > System > Jobs shows four runs; Admin > Configuration shows no unexpected "Missing" on database, site address, encryption, scheduler.
+`GET /api/health` is 200 with `database:true`; response headers and `/admin` redirect as in section 8; the six `jobs-*` functions appear under Logs > Functions, "Run now" each,
+and Admin > System > Jobs shows six runs; Admin > Configuration shows no unexpected "Missing" on database, site address, encryption, scheduler.
 
 ### F. Create the test product (admin console, super administrator, after enrolling two-step sign-in)
 Supplier (own stock, attest the agreement) > a commercial product with price and tax class > own-stock mapping > availability > activate > import synthetic licence

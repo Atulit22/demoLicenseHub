@@ -73,9 +73,11 @@ is not `active`, `commercial`, supplier-authorised, priced by LicenseHub and in 
 
 ## End-to-end payment test
 
-- [ ] In the provider's **test mode** with real code paths: add to cart → create order → pay → webhook → reserve and assign licence → deliver → confirmation email.
+- [ ] In the provider's **test mode** with real code paths: add to cart → create order → pay → webhook → paid → staff select and assign the key → deliver → licence-ready email.
 - [ ] Failure paths: declined card, abandoned checkout, duplicated webhook, out-of-order webhook, price changed in cart, stock exhausted after payment.
+- [ ] Manual fulfilment (always on; `FULFILMENT_MODE` must be unset): a paid order delivers nothing until a person selects the key(s) and approves it in Admin > Orders; approving without a selection is refused; the customer gets "payment received" first and "licence ready" only after approval; the staff member, key and time are recorded.
 - [ ] Refund (full and partial) end to end, including licence revocation.
+- [ ] **Written acceptance of licence-key resale from each payment provider** (Stripe and PayPal separately): `docs/PAYMENT-PROVIDER-ACCEPTANCE.md`. Sandbox success does not count.
 - [ ] Reconciliation: orders, payments and the provider's dashboard agree to the cent.
 - [ ] Repeat once in live mode with a small real purchase and refund before announcing.
 

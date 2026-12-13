@@ -17,9 +17,9 @@ Admin uploads 100 keys for Product A; one customer buys one.
 | 3. Reserve | At order creation, lock N `available` (or lapsed) keys with `FOR UPDATE SKIP LOCKED`, all-or-nothing. | **Yes** | `reservations.ts` |
 | 4. Initiate payment | Re-check order + hold under order lock; create payment with server amount; extend hold to 30 min. | **Yes** | `payments.ts startPayment` |
 | 5. Verify payment | Signed webhook only; amount/currency must match; event ledger prevents replays. | **Yes** (fake provider) | `processProviderEvent` |
-| 6. Complete order | `payment_pending → paid → processing → fulfilled` with status events. | **Yes** | `order.ts`, `licences.ts fulfilOrder` |
-| 7. Assign | `reserved → assigned`, `LicenceAssignment` row (inventoryId UNIQUE). | **Yes** | `assignInTransaction` |
-| 8. Deliver | Customer reveals in account → `delivered`, access logged. Email notification. | Reveal **yes**; email **no** | `customerLicences.ts` |
+| 6. Complete order | `payment_pending → paid` on a verified payment (nothing else happens: the order waits for staff review). `paid → processing → fulfilled` only when staff approve with an explicit key choice. Status events recorded. | **Yes** | `order.ts`, `licences.ts fulfilOrder` |
+| 7. Assign | Staff select the key(s) for every line; each is locked and validated, then `reserved → assigned` with a `LicenceAssignment` row (inventoryId UNIQUE, `assignedBy` = staff id). Payment, webhooks, capture and jobs never assign. Approval without a choice fails with `invalid_choice` (422). | **Yes** (API); admin key-selector UI in progress | `chooseKeysInTransaction`, `assignInTransaction` |
+| 8. Deliver | Customer reveals in account → `delivered`, access logged. Three separately tracked emails: automatic payment receipt; **staff-sent welcome** (`POST /api/admin/orders/<id>/welcome-email`, audited); licence-ready queued at approval. | Reveal **yes**; emails **yes** (locally tested; no real SMTP test yet) | `customerLicences.ts`, `orderEmails.ts` |
 | 9. Update inventory | Counts derive from statuses (no counter to drift). | **Yes** | queries |
 | 10. Record | Order status events, fulfilment events, payment, webhook ledger, admin audit, access log. | **Yes** | multiple tables |
 
@@ -34,7 +34,7 @@ Admin uploads 100 keys for Product A; one customer buys one.
 | Availability | Manual availability flags | Automatic "out of stock" behaviour tied to storefront messaging |
 | Suppliers | Suppliers, mappings, costs, agreement confirmation | Supplier API ordering, auto-restock |
 | Licence stock | Import batches, view key status, detail, disable/invalidate, stock levels with low-stock threshold (default 10, per product override) | Low-stock **notifications**; replacement flow; reconciliation report; key rotation |
-| Orders | List/filter, detail with timeline, cancel (unpaid), refunds panel (full/partial/line, retry) | **Retry fulfilment** button (API exists: `POST /api/fulfilment`); resend licence email; manual note on order; export |
+| Orders | List/filter, detail with timeline, cancel (unpaid), refunds panel (full/partial/line, retry) | Admin key-selector for approval/retry (API exists: `POST /api/fulfilment` with `keys`); resend licence email; manual note on order; export |
 | Payments | List | Reconcile against provider; view raw webhook history per payment |
 | Customers | List/detail, suspend/reactivate (PATCH) | GDPR export/delete; see support history |
 | Dashboard | Counts, paid revenue, inventory alerts panel, recent orders, configuration status | Time-series sales, margin, refunds rate, conversion |
@@ -71,7 +71,7 @@ respond with correct RBAC. Admin **pages** in the browser: NEEDS VERIFICATION.
 | **Customer abandons payment** | Payment `pending` forever; order `payment_pending` forever. | Stale-payment job queries provider, then fails order + releases keys. |
 | **Webhook delivered twice / out of order** | Ledger dedupes; state machine ignores invalid moves. Tested. | — (done). |
 | **Paid after order failed (late capture)** | Event **ignored**; money captured, no order, **no alert**. | Exception + automatic refund (policy) + customer email. |
-| **Paid, fulfilment fails** | Order paid, `fulfilment=failed`, warning log only. | Exception in inbox, admin alert, "Retry fulfilment" button after restocking, customer "slight delay" email. |
+| **Paid, fulfilment fails** | Order paid, `fulfilment=failed`, warning log only. | Exception in inbox, admin alert, "Retry" with a freshly chosen key after restocking, customer "slight delay" email. |
 | **Refund requested** | Admin refunds from order page; ledger guarantees ≤ captured; revealed-key policy. | Customer request entry point; credit note; email. |
 | **Refund provider error** | Refund `failed` with retry button. | Exception entry + alert. |
 | **Cancellation request** | Unpaid: customer/admin cancel. Paid: refund path. | — |
@@ -85,8 +85,8 @@ One admin page listing everything that needs a human, each with a single primary
 
 | Type | Source | Action |
 | --- | --- | --- |
-| Fulfilment failed | `fulfilOrder` shortage | Retry fulfilment |
-| Late capture | paid event on failed/cancelled order | Refund / fulfil manually |
+| Fulfilment failed | `fulfilOrder` shortage | Restock, then retry with a chosen key |
+| Late capture | paid event on failed/cancelled order | Refund (no key is ever assigned to it) |
 | Stale payment unresolved | stale-payment job | Mark failed / contact customer |
 | Reconciliation mismatch | nightly job | Investigate (links) |
 | Refund failed | refund execute/event | Retry refund |

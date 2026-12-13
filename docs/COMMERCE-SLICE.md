@@ -1,6 +1,6 @@
 # Commerce vertical slice (backend)
 
-One product can go from a reference record to a delivered licence, entirely in the backend and proven by
+One product can go from a reference record to a licence delivered by staff, entirely in the backend and proven by
 `src/server/services/commerceSlice.integration.ts` (real PostgreSQL, real route handlers, fake keys, fake payment provider).
 
 ```
@@ -8,7 +8,8 @@ promote (admin) -> own stock (admin) -> price -> import keys -> activate
 customer: cart -> order  [keys RESERVED here, 15 min]
        -> POST /api/payments            (fake provider: provider payment id + fake checkout URL)
        -> signed webhook payment.paid   (verified, ledgered, amount/currency matched)
-       -> order paid -> fulfilled AUTOMATICALLY (reserved keys assigned; no admin call)
+       -> order paid, AWAITING STAFF REVIEW (no key assigned, no licence email; the held keys are only a stock hold)
+       -> staff (licences:manage) pick the key(s) per line: POST /api/fulfilment {orderId, keys}  [the ONLY place a key is assigned]
        -> GET  /api/orders/<id>/licences                      (never a key)
        -> POST /api/orders/<id>/licences/<assignmentId>/reveal (the only place a key is returned)
 ```
@@ -21,11 +22,34 @@ customer: cart -> order  [keys RESERVED here, 15 min]
   inventory (tracked stock / supplier feed) hold nothing here, as before.
 * **Release.** `persistOrderChange` returns the held keys to the pool whenever an order becomes `failed` or `cancelled`.
   A hold that simply lapses is pickable by the next buyer after the expiry sweep (`releaseExpiredReservations`), exactly as before.
-* **Fulfilment reuses the hold.** `fulfilOrder` keeps keys still held by the order item (refreshing a lapsed hold if nobody
-  took the key) and reserves only what is missing; a shortage fails the fulfilment and leaves the order paid with
-  `fulfilmentStatus = failed` for an administrator to retry through `POST /api/fulfilment`.
-* **Webhook -> fulfilment.** `processEventAndFulfil` calls the unchanged `processProviderEvent`, then fulfils on a verified paid
-  event (also on a duplicate delivery, so a crash between the two steps heals on the provider's retry).
+* **Fulfilment is manual, always.** There is no setting for it: `FULFILMENT_MODE` no longer exists and any value fails config loading and
+  `deploy:check-env`. `fulfilOrder` is called only by the admin approval endpoint `POST /api/fulfilment`. It requires `keys`, a choice
+  naming **every** order line with **exactly** its quantity of inventory ids; anything else (no choice, a missing or extra line, a wrong
+  count, a duplicate, a key of another product, an assigned/revoked key, another buyer's hold, a key past its supplier-confirmed expiry) returns
+  `422 invalid_choice` and changes nothing. A key held for the order at checkout is **not** used implicitly: it is assigned only if staff
+  select it, and held keys that were not selected go back to stock. Each chosen key is locked `FOR UPDATE` and validated in the
+  transaction, and `LicenceAssignment.inventoryId` is UNIQUE, so two staff members approving at once cannot assign a key twice. A shortage
+  fails the fulfilment and leaves the order paid with `fulfilmentStatus = failed` for staff to retry after restocking.
+* **Webhook -> settlement only.** `settleProviderEvent` calls `processProviderEvent` and, for a verified paid event (also on a duplicate delivery),
+  returns `fulfilment: "awaiting_review"`. It does not import or call `fulfilOrder`, assigns nothing and sends no licence email; the paid
+  order's held keys stay held for `REVIEW_HOLD_MS` (30 days) while it waits for staff.
+
+## Customer email stages (manual fulfilment)
+
+Three separate messages, each its own `EmailOutbox` row with its own status (`pending`, `sending`, `sent`, `dead`), attempt count, timestamps, automatic
+retry with backoff and (for `dead`) an audited admin retry (`POST /api/admin/email-outbox/<id>/retry`). No second email system exists.
+
+| Stage | Template | Triggered by | Dedupe key |
+| --- | --- | --- | --- |
+| Payment receipt | `payment_received` | automatically, inside the payment transaction (`holdForReview`); says the team will review the order | `payment-received:<orderId>` |
+| Welcome email | `welcome` | **staff**: `POST /api/admin/orders/<id>/welcome-email` (`orders:manage`, confirm + reason, audited as `order.welcome_email`) | `welcome:<orderId>` |
+| Licence ready | `licence_ready` | `fulfilOrder`, inside the transaction in which staff select the key(s) and approve | `licence-ready:<orderId>` |
+
+The welcome email is **not a gate**: staff may approve a key without sending it, and sending it assigns and delivers nothing. A second request for the
+same order queues nothing (`already: true`), so a double click or a second staff member cannot welcome the customer twice; a welcome that died is sent
+again with the outbox retry, never as a second message. Only paid orders (`paid`, `processing`, `fulfilled`) can be welcomed. The per-order status of the
+three stages is `getOrderEmailStages` (`repositories/orderEmails.ts`), shown on Admin > Orders > order as "Customer emails"; it never exposes the
+recipient, the body or the provider's error text. Proven in `repositories/orderEmails.integration.ts` and `mail/welcomeEmail.test.ts`.
 
 ## Fake payment provider
 
@@ -124,7 +148,7 @@ Migration `20261031000000_commerce_slice`: `LicenceAccessLog`, `RateLimitBucket`
 
 What already existed and was kept unchanged: reserve at order creation with `FOR UPDATE SKIP LOCKED`; `LicenceAssignment.inventoryId`
 UNIQUE; one transaction per fulfilment under the order row lock (`lockOrder`), which makes a repeat or concurrent fulfilment of the same
-order return `already: true` instead of assigning again; paid webhook -> automatic fulfilment; administrator retry at `POST /api/fulfilment`;
+order return `already: true` instead of assigning again; administrator approval with an explicit key choice at `POST /api/fulfilment` (a paid webhook no longer fulfils);
 release on `failed` / `cancelled`; owner-only licence list and reveal. There is still **no** real payment provider (only the fake one) and
 this phase adds none.
 
@@ -170,7 +194,7 @@ order orderability check (`keyStockFor`), the storefront "orderable" filter, the
 Before, only the reserve rule did, so an abandoned order on the last key hid the product from sale for good (nothing sweeps lapsed holds).
 
 **Late payment.** If a hold lapses, another buyer takes the key and the first buyer then pays, the money is recorded, the order stays paid with
-fulfilment `failed`, the other buyer keeps the key, and an administrator retries after a restock (`POST /api/fulfilment`). Starting a payment now
+fulfilment `failed` once staff try to approve it, the other buyer keeps the key, and staff retry with a freshly chosen key after a restock (`POST /api/fulfilment`). Starting a payment now
 checks that the hold is still live (see "Payment start" below), so a payment can no longer START on a lapsed hold; this path remains only for a customer who
 starts paying and then takes longer than the payment window (default 30 minutes) to complete.
 
@@ -193,7 +217,8 @@ reservation is handled at three points, and nowhere else:
 | --- | --- | --- |
 | Order creation | Keys of key-sold products are reserved for 15 minutes (`RESERVATION_TTL_MS`), in the order's transaction. | `createOrderFromCart` |
 | **Payment start** | The reservation is **re-validated and extended** (below), in the same transaction that records the payment. | `startPayment`, `lockAndCheckHold`, `extendHold` |
-| Verified paid event | Fulfilment assigns the reserved keys (and tolerates a lapsed hold only if nobody else took the key). | `processEventAndFulfil`, `fulfilOrder` |
+| Verified paid event | The order becomes `paid` and waits for staff; held keys stay held (`REVIEW_HOLD_MS`). **Nothing is assigned or sent.** | `settleProviderEvent`, `holdForReview` |
+| Staff approval | Staff select the key(s) per line; they are locked, validated and assigned, with staff id and time recorded. | `POST /api/fulfilment`, `fulfilOrder` |
 
 **The invariant.** Under the order's row lock, and before any payment row exists, the server checks all of:
 
@@ -230,8 +255,8 @@ If a payment already exists (an earlier request with the same key), it is return
 lapsed, the provider's confirmation is handled by the late-payment path above.
 
 **Who decides what.** The browser can only ask to start a payment for its own order. It cannot send an amount, price, status, key or hold length (unknown
-body fields are rejected with 400). An order becomes `paid` only from a signature-verified provider event through `processEventAndFulfil`, and fulfilment
-runs only after that event (or from the admin-only `POST /api/fulfilment`). Proven in `services/paymentStart.integration.ts`.
+body fields are rejected with 400). An order becomes `paid` only from a signature-verified provider event through `settleProviderEvent`, and fulfilment
+runs only from the admin-only `POST /api/fulfilment` with an explicit key choice, never as a consequence of payment. Proven in `services/paymentStart.integration.ts`.
 
 **Not covered.** A hold is not extended again for a customer who is still on the provider's page when the window ends (keep the provider's checkout
 session no longer than `PAYMENT_HOLD_MINUTES`); there is no database trigger that forbids inserting a payment for an unreserved order (the application

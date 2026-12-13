@@ -13,8 +13,9 @@ Authorization: Bearer <JOBS_SECRET>
 | `sendEmails` | every minute | Delivers queued transactional email with retries and backoff. |
 | `releaseExpiredReservations` | every minute | Cancels unpaid orders whose hold (30 to 120 minutes, `PAYMENT_HOLD_MINUTES`) has run out (reason "reservation expired") and returns any other lapsed holds to stock. |
 | `settleStalePayments` | every 5 minutes | Asks the payment provider about payments never settled, applies the answer, and gives up on any still open after 24 h (docs/ORDER-LIFECYCLE.md). |
+| `reconcilePayments` | every hour | Read-only towards the providers: compares each payment of the last 7 days (up to 200 per run) with what Stripe or PayPal holds now (status, amount, refunded total) and raises `payment_reconciliation_mismatch` (critical) or `payment_refund_mismatch` (warning) on Admin > Exceptions; they close themselves when a later run agrees. Stores the provider's transaction id (Stripe payment intent, PayPal capture) when missing. Money the provider holds for a payment Tresbizz had closed goes through the normal late-capture path (refund requested + exception). See docs/PAYMENTS-RECONCILIATION.md. |
 | `checkIntegrity` | every hour | Read-only: runs the invariants the tests check (no key sold twice, refunds add up, every key encrypted ...) and raises any violation as a critical exception; closes it when the check passes again (docs/OPERATIONS.md, "Integrity check"). |
-| `alertOperators` | every 15 minutes | Emails `OPS_ALERT_EMAIL` once when a product falls to its low-stock level (also raised on Admin > Exceptions, closed automatically on restock) and emails `SUPPORT_ALERT_EMAIL` (else `OPS_ALERT_EMAIL`) once per new support ticket. It also flags **unsold licence keys approaching (or past) their supplier-confirmed expiry** once per key and warning period (`licence_expiring` exception and a digest email to `OPS_ALERT_EMAIL`; period set in Admin > Settings, default 30 days; only recorded dates count; see docs/ADMIN.md). No customer details or keys in these emails. It also watches the other four jobs: one that last started more than 5 times its interval ago (and has run before) is raised as a critical `job_stale` exception and emailed once; `checkIntegrity` watches `alertOperators` the same way, so no job is unwatched. |
+| `alertOperators` | every 15 minutes | Emails `OPS_ALERT_EMAIL` once when a product falls to its low-stock level (also raised on Admin > Exceptions, closed automatically on restock) and emails `SUPPORT_ALERT_EMAIL` (else `OPS_ALERT_EMAIL`) once per new support ticket. It also flags **unsold licence keys approaching (or past) their supplier-confirmed expiry** once per key and warning period (`licence_expiring` exception and a digest email to `OPS_ALERT_EMAIL`; period set in Admin > Settings, default 30 days; only recorded dates count; see docs/ADMIN.md). No customer details or keys in these emails. It also watches the other five jobs: one that last started more than 5 times its interval ago (and has run before) is raised as a critical `job_stale` exception and emailed once; `checkIntegrity` watches `alertOperators` the same way, so no job is unwatched. |
 
 More jobs (reconciliation, inventory report) are added to `src/server/jobs/index.ts` as they are built.
 
@@ -38,12 +39,13 @@ Examples (replace the host):
 * * * * * curl -fsS -X POST -H "Authorization: Bearer $JOBS_SECRET" https://shop.example.com/api/internal/jobs/releaseExpiredReservations
 */5 * * * * curl -fsS -X POST -H "Authorization: Bearer $JOBS_SECRET" https://shop.example.com/api/internal/jobs/settleStalePayments
 0 * * * *   curl -fsS -X POST -H "Authorization: Bearer $JOBS_SECRET" https://shop.example.com/api/internal/jobs/checkIntegrity
+30 * * * *  curl -fsS -X POST -H "Authorization: Bearer $JOBS_SECRET" https://shop.example.com/api/internal/jobs/reconcilePayments
 */15 * * * * curl -fsS -X POST -H "Authorization: Bearer $JOBS_SECRET" https://shop.example.com/api/internal/jobs/alertOperators
 ```
 
 Job names are case-sensitive and must match the registry in `src/server/jobs/index.ts` (`src/server/jobs/jobNamesDocs.test.ts` checks this
 document against it). POST is the supported method. The route file also exports GET (for Vercel Cron, which can only send GET, with `CRON_SECRET` set to the
-`JOBS_SECRET` value); it applies the same secret check. On a platform cron (Vercel, GitHub Actions `schedule`, a cloud scheduler) configure the same four requests. On Netlify the four schedules are Scheduled Functions that call this endpoint (docs/NETLIFY.md). Which host is used was an
+`JOBS_SECRET` value); it applies the same secret check. On a platform cron (Vercel, GitHub Actions `schedule`, a cloud scheduler) configure the same six requests. On Netlify the six schedules are Scheduled Functions that call this endpoint (docs/NETLIFY.md). Which host is used was an
 open decision (D5/D7 in `MASTER_ROADMAP.md`); nothing here depends on it.
 
 ## Overlap protection
@@ -72,3 +74,8 @@ one drops the duplicate. That is the only at-least-once window.
 
 **Content rules.** An outbox body must never contain a licence key, a password or a login token (they would sit in the database in
 clear text). The token emails (verification, reset, invitation) still use the direct `EmailSender` in `src/server/auth/email.ts`.
+
+**No job delivers a licence.** `settleStalePayments` and `reconcilePayments` can mark a payment paid (and open or close exceptions), but they never select,
+assign or deliver a key and never send "licence ready": the order waits in Admin > Orders for a person to select the key(s) and approve it
+([CHECKOUT.md](CHECKOUT.md)). Regression tests: `src/server/jobs/lifecycle.integration.ts`, `src/server/services/paypal.integration.ts` ("SCHEDULED JOBS"),
+`src/server/services/manualFulfilment.integration.ts` (static guard on which modules may assign keys).

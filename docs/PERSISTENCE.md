@@ -27,7 +27,7 @@ seed, client wrapper and test infrastructure) import the Prisma client, browser 
 | `carts.ts` | `Cart`, `CartItem` | owner-scoped (customer id or token hash); every mutation locks the cart row. |
 | `orders.ts` | `Order`, `OrderItem`, `OrderStatusEvent` | creation in one transaction; owner-scoped reads; state changes under an order lock. |
 | `payments.ts` | `Payment`, `PaymentWebhookEvent` | idempotent start; idempotent, verified-event processing. |
-| `licences.ts` | `LicenceInventory`, `LicenceAssignment` | reservation with `FOR UPDATE SKIP LOCKED`; all-or-nothing fulfilment. |
+| `licences.ts` | `LicenceInventory`, `LicenceAssignment` | reservation with `FOR UPDATE SKIP LOCKED`; all-or-nothing manual fulfilment with a staff-chosen key per line. |
 | `suppliers.ts` | `Supplier`, `SupplierProduct`, `SupplierCost`, `SupplierAvailability` | administrator operations; no public route. |
 | `adminAudit.ts`, `adminCatalogue.ts`, `adminSupply.ts`, `adminCommerce.ts` | `AdminAuditLog` and the admin screens' reads and writes | bounded, paged reads; every write is one transaction with its audit record. See `docs/ADMIN.md`. |
 | `customers.ts` | `Customer`, `Address` | no credentials written; owner-scoped addresses; order snapshots. |
@@ -49,7 +49,7 @@ A plain read is never wrapped in a transaction.
 | Create order | lock cart → re-check idempotency key → load variants → domain `createOrder` → insert order + items + first status event → mark cart `converted` |
 | Start payment | lock order → domain `beginPayment` → insert payment → update order state + status event |
 | Provider event | lock order → record event id → domain `applyProviderEvent` → update payment + order + status event → mark event processed |
-| Fulfil order | lock order → reserve a key per unit (`SKIP LOCKED`) → assign → order and fulfilment to `fulfilled` + events |
+| Fulfil order (staff only; never triggered by payment) | lock order → require an explicit key choice for every line → lock each chosen key `FOR UPDATE` and validate it → assign (staff id recorded in `LicenceAssignment.assignedBy`) → order and fulfilment to `fulfilled` + events + licence email queued |
 | Order status change | lock order → domain `transitionOrder` → update + event |
 
 Everything inside one transaction commits or rolls back together; tests inject a failing trigger into
@@ -62,7 +62,7 @@ the database to prove it for order creation, payment events and fulfilment.
 | Create order | `Idempotency-Key` header; unique `(customerId, idempotencyKey)` | the same key returns the same order (200 instead of 201); parallel identical requests create one. |
 | Start payment | `Idempotency-Key` header, stored as `<orderId>:<key>` in the unique `Payment.idempotencyKey` | same key → same payment; no second open payment is possible; one customer's key cannot collide with another's. |
 | Provider event | `(provider, eventId)` unique in `PaymentWebhookEvent` | first delivery processed, repeats ignored; 8 simultaneous deliveries apply once. A delivery rejected for a mismatch is remembered as rejected and rejected again on replay. An event for an unknown payment is not recorded, so the provider's retry can succeed. |
-| Licence assignment | `LicenceAssignment.inventoryId` unique; `fulfilOrder` is a no-op on a fulfilled order | a key is assigned at most once, whatever the code does. |
+| Licence assignment | `LicenceAssignment.inventoryId` unique; `fulfilOrder` is a no-op on a fulfilled order | a key is assigned at most once, whatever the code does. A payment event can never assign one: only the staff approval does. |
 | Stocking a key | unique keyed fingerprint | the same key cannot be stocked twice, whitespace and unicode variants included. |
 
 ## Price snapshots and history
@@ -84,7 +84,7 @@ the database to prove it for order creation, payment events and fulfilment.
 | anyone | browse the catalogue (does not touch these tables), `GET /api/catalogue/lookup` |
 | holder of a cart token / customer | their own cart only |
 | customer | their own orders and payments; creating an order and starting a payment |
-| administrator | create customers, fulfil orders (and, later, the admin surface below) |
+| administrator | create customers, fulfil orders by explicitly selecting the key(s) (`licences:manage`) (and, later, the admin surface below) |
 | provider | webhook, proven by signature |
 
 Authentication does **not exist yet**, so `authenticate()` returns nobody: customer and administrator

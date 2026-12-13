@@ -57,10 +57,17 @@ Admin file upload karta hai  ──▶  har key encrypt hoke DB mein "available"
         │
 Customer order banata hai    ──▶  key "reserved" (15 min hold)
         │
-Payment confirm (webhook)    ──▶  key "assigned" (order line se bandh gayi)
+Payment confirm (webhook)    ──▶  order "paid", staff review ka intezaar. KOI key assign nahi hoti, koi licence email nahi jaati
+        │
+Staff order dekhta hai, har line ki key KHUD chunta hai, approve karta hai
+                             ──▶  key "assigned" (order line se bandh gayi, staff ki id aur time record) + "licence ready" email queue
         │
 Customer "reveal" dabata hai ──▶  key "delivered" (ab customer ne dekh li)
 ```
+
+**Email ke teen alag stage:** (1) *Payment received*: payment par apne aap, receipt jaisi; (2) *Welcome email*: **staff** order dekhne ke baad `/admin/orders/[id]` par "Send welcome email" dabata hai (confirm + reason, audit mein naam); (3) *Licence ready*: key chunke approve karne par. Teeno ka status, attempts aur time alag dikhta hai. Welcome email zaroori gate nahi hai aur kabhi key assign ya deliver nahi karti. Do baar dabane par bhi ek hi jaati hai. Fail ho jaye to automatic retry hota hai; 8 koshish ke baad "Failed" dikhta hai aur **Send again** se audited retry hota hai.
+
+**Niyam (badla nahi ja sakta):** licence ka fulfilment hamesha manual hai. Payment, Stripe/PayPal webhook, capture, reconciliation ya koi scheduled job kabhi key assign ya deliver nahi karta. `FULFILMENT_MODE` ab exist nahi karta: koi bhi value config ko band kar deti hai aur `deploy:check-env` fail karta hai. Approval bina key chune fail hota hai (`422 invalid_choice`). Checkout par jo key hold hui thi wo sirf stock hold hai; wo tabhi assign hoti hai jab staff use chune.
 
 App **kabhi key generate nahi karta**. Stock kam pade to error aata hai, nakli key nahi banti.
 
@@ -139,7 +146,7 @@ API: `POST /api/admin/licences/import` (`mode`: `preview`/`commit`; `format`: `c
 | Situation | Kya karna hai | Kahan |
 |---|---|---|
 | Stock kam ho raha hai | `alertOperators` job `OPS_ALERT_EMAIL` ko mail karta hai; nayi keys kharido aur import karo | `/admin/inventory`, `/admin/exceptions` |
-| Payment aa gaya par key nahi mili | Restock karo, phir order page par **Retry fulfilment** (idempotent) | `/admin/orders/[id]` |
+| Payment aa gaya par key nahi mili | Restock karo, phir order ko dobara approve karo aur key phir se **khud chuno** (idempotent; key lock hoti hai, do baar assign nahi hoti) | `/admin/orders/[id]` (`POST /api/fulfilment`) |
 | Ek key kharab/leaked | **Disable** (confirm + reason). Key `invalid`, kabhi nahi bikegi | `/admin/licences/[id]` |
 | Poora batch kharab (supplier recall) | **Withdraw unsold keys**. Sirf `available` keys invalid hoti hain; reserved aur sold ko nahi chhedta | `/admin/licences/batches/[id]` |
 | Customer bole "key kaam nahi kar rahi" | Report par decide karo: **Replace** / **Withdraw (invalidate)** / **Decline** | `/admin/support/[id]`, [LICENCE-REPORTS.md](LICENCE-REPORTS.md) |
@@ -342,10 +349,12 @@ Browser                      LicenseHub server                     Stripe
    │  ◀──── redirectUrl ──────
    │  card details ─────────────────────────────────────────────────▶ (3-D Secure yahin)
    │                          ◀──── webhook: checkout.session.completed ─────
-   │                          verify signature → order paid → keys assigned
+   │                          verify signature → order paid → staff review ka intezaar
+   │                          (key assign NAHI, licence email NAHI; "payment received" mail jaati hai)
+   │  /checkout/return ─────▶ GET /api/orders/<id> (har 2 s poll) → "payment received, team review kar rahi hai"
+   │  Staff: /admin/orders/<id> ▶ har line ki key chunta hai → POST /api/fulfilment → assigned
    │                          → invoice number → "licence ready" email queued
-   │  /checkout/return ─────▶ GET /api/orders/<id> (har 2 s poll)
-   │  Account > Orders ─────▶ reveal → key dikhti hai
+   │  Account > Orders ─────▶ reveal → key dikhti hai (approval ke baad hi)
 ```
 
 ## 3.2 Order ke status
@@ -366,7 +375,8 @@ pending → payment_pending → paid → processing → fulfilled → completed
 | Basket (server cart) | `src/components/basket`, [carts.ts](../src/server/repositories/carts.ts) |
 | Order banana (re-price, tax, coupon, reserve) | [orders.ts](../src/server/repositories/orders.ts#L139) `createOrderFromCart` |
 | Payment shuru | [payments.ts](../src/server/repositories/payments.ts#L71) `startPayment` |
-| Webhook event apply + fulfil | [payments.ts](../src/server/repositories/payments.ts#L239) `processProviderEvent`, `processEventAndFulfil` |
+| Webhook event apply (fulfil nahi karta) | [payments.ts](../src/server/repositories/payments.ts#L239) `processProviderEvent`, `settleProviderEvent` |
+| Staff key chunke fulfil karta hai (akela raasta) | [licences.ts](../src/server/repositories/licences.ts) `fulfilOrder`, `POST /api/fulfilment` |
 | Provider interface | [payment.ts](../src/server/commerce/payment.ts) `PaymentProvider` |
 | Stripe adapter (SDK nahi, seedha `fetch`) | [providers/stripe.ts](../src/server/commerce/providers/stripe.ts) |
 | Fake provider (sirf development) | [providers/fake.ts](../src/server/commerce/providers/fake.ts) |
@@ -391,8 +401,8 @@ pending → payment_pending → paid → processing → fulfilled → completed
 2. Fixture customer se sign in karo (credentials `db:fixtures` ke output aur [README.md](../README.md) mein).
 3. `fixture-office-suite` basket mein daalo, `/checkout` par country `XX` chuno, consent do, **Place order and pay**.
 4. `/dev/fake-checkout` khulega: **pay**, **decline** ya **cancel** chuno. Ye page production mein `404` deta hai.
-5. Pay ke baad `/checkout/return` "Your licence is ready" dikhaye; Account > Orders mein key reveal karo.
-6. Admin mein dekho: `/admin/orders` (paid, fulfilled), `/admin/inventory` (available 1 kam), `/admin/licences/assignments`.
+5. Pay ke baad `/checkout/return` "payment received" dikhaye (licence ready nahi: koi key assign nahi hui). Admin mein order kholo, key chuno aur approve karo; tab Account > Orders mein key reveal hogi.
+6. Admin mein dekho: `/admin/orders` (paid, approve ke baad fulfilled), `/admin/inventory` (available 1 kam), `/admin/licences/assignments`.
 7. Decline aur cancel bhi chalao: order fail/cancel ho aur key wapas `available`.
 
 Yahi sab automated: `npm run e2e:checkout`.
@@ -417,7 +427,7 @@ Poori vidhi commands ke saath: [PAYMENTS-STRIPE.md](PAYMENTS-STRIPE.md) "Local S
 
    | Test | Card / action | Expected |
    |---|---|---|
-   | Safal payment | `4242 4242 4242 4242` | Order paid + fulfilled, key reveal hoti hai, invoice bana |
+   | Safal payment | `4242 4242 4242 4242` | Order paid, staff review ka intezaar, koi key assign nahi. Staff key chunke approve kare tab fulfilled, key reveal hoti hai, invoice bana |
    | Declined | `4000 0000 0000 0002` | Order paid nahi; key stock mein wapas |
    | 3-D Secure | `4000 0027 6000 3184` | Challenge ke baad paid |
    | Page chhod dena | Stripe page par back/cancel | Basket restore, session Stripe par expire, key wapas |
@@ -492,7 +502,7 @@ Netlify ke scheduled functions `netlify/functions/jobs-*.mts` mein pehle se hain
 | Webhook kho gaya | `settleStalePayments` Stripe se pooch ke apply karta hai | Kuch nahi |
 | 24 ghante tak settle nahi | Payment + order failed, customer ko mail, exception `payment_stale` | Exception bole to Stripe mein dekho |
 | Fail/cancel order par paisa aa gaya | Full refund, key nahi, exception `late_capture` | Refund fail ho to resolve karo |
-| Paid par key assign nahi hui | Customer ko "short delay" mail, exception `fulfilment_failed` | Restock + **Retry fulfilment** |
+| Staff ke approve karne par stock kam | Customer ko "short delay" mail, exception `fulfilment_failed` | Restock + dobara approve (key khud chuno) |
 | Refund ka jawab Stripe se saaf nahi (timeout) | Refund `failed/unknown`; us payment par naya refund block | Wahi refund **retry** karo (same idempotency key, double refund nahi hoga) |
 | Stripe dashboard se seedha refund / dispute | "Provider case" banta hai, refunds hold, ops ko mail | Admin > Exceptions se case dekho aur release karo |
 

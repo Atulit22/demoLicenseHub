@@ -31,11 +31,33 @@ A price that moved is **not** silently re-priced: the customer must press "Updat
 Each refusal has its own message: `price_changed`, `not_orderable` (with a specific one for sold out), `insufficient_stock`,
 `tax_unavailable`, `payments_not_configured`, `payment_provider_error`, and the payment-start refusals (`reservation_unavailable` ...).
 
+## Fulfilment is always manual: payment never selects or delivers a licence
+
+There is no automatic mode and no setting for one. `FULFILMENT_MODE` no longer exists: any value for it keeps commerce closed (config problem) and fails
+`deploy:check-env`, so nobody can believe automatic delivery is switched on.
+
+A confirmed payment (Stripe or PayPal, by webhook, capture, or the stale-payment and reconciliation jobs) **only records the money**: the order becomes `paid`
+with fulfilment `unfulfilled`, an invoice is numbered, and the customer gets a "payment received" email (never a key). The key reserved at checkout is only
+a **stock hold**, not a selection: it stops overselling and is kept for 30 days (`REVIEW_HOLD_MS`) so the expiry sweep cannot give it to another buyer. **No key
+is selected or assigned and no "licence ready" email is sent until a person approves the order.**
+
+Approval is `POST /api/fulfilment` with `{ orderId, keys: { <orderItemId>: [<inventoryId>, ...] } }` (Admin > Orders > the order > "Approve and deliver licences",
+which lists the selectable keys per line; permission `licences:manage`). The selection is **mandatory and explicit**: every line needs exactly its quantity of
+keys. A request without it, with an empty or short list, or with an unsuitable key (wrong product, expired, sold, held for another order, duplicated) is
+refused whole (`invalid_choice`, 422) and changes nothing. The chosen keys are locked (`FOR UPDATE`) and validated in the same transaction that assigns them;
+unchosen held keys go back to stock. The staff member (`LicenceAssignment.assignedBy`), the keys and the time (`assignedAt`) are recorded, and the action is
+audited as `order.fulfil`. Approving twice, or two people at once, assigns exactly once, and one key can never be assigned to two orders. The "licence ready"
+email is sent only then (`dedupeKey licence-ready:<orderId>`). The payment receipt, the staff-sent welcome email and the licence-ready email are separate tracked
+rows ([COMMERCE-SLICE.md](COMMERCE-SLICE.md)).
+
+Refunding a paid order that was never approved returns its held keys to stock. After a hold lapses (30 days unreviewed) the key may be sold to someone else;
+staff can then only select another available key, or restock first.
+
 ## Returning from the payment page
 
 | Address | Meaning |
 |---|---|
-| `/checkout/return?order=<id>` | The page polls `GET /api/orders/<id>` every 2 s for up to 2 minutes. Paid + fulfilled: "Your licence is ready". Paid: "preparing". Paid but fulfilment failed: "licence delayed". Failed/cancelled: "didn't go through" + **Try again**. Nothing after 2 minutes: "still waiting, we'll email you". |
+| `/checkout/return?order=<id>` | The page polls `GET /api/orders/<id>` every 2 s for up to 2 minutes. Paid + fulfilled: "Your licence is ready". Paid, not yet fulfilled (in manual mode, until staff approve): "Payment received", and we email when the licence is ready. Paid but fulfilment failed: "licence delayed". Failed/cancelled: "didn't go through" + **Try again**. Nothing after 2 minutes: "still waiting, we'll email you". |
 | `/checkout?cancelled=<id>` | The customer left the payment page. `POST /api/orders/<id>/restore-basket` puts the items back (not doubling lines already there) and cancels the order if no payment was started. A payment that is already in flight is left to settle or expire, and its items still come back **unless a payment holds the last key** (the product is then out of stock until the hold ends). |
 
 ## Consent (A4) and the legal text

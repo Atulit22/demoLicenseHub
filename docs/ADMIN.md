@@ -213,8 +213,8 @@ acting administrator's authority is re-read inside the lock; a role or status ch
   longer activates. The reveal answers 409 `licence_expired`, no key is returned, the attempt is logged (`LicenceAccessLog.action = reveal_blocked_expired`), and the
   account page shows "This licence key has expired and cannot be shown" with a button, "Contact support about this expired key", that opens a licence-key report
   (the one case where a never-shown key can be reported). A key the customer was **already shown** stays viewable after its expiry, as often as they ask.
-  Support then has three audited, permissioned ways out: **replace** it (Admin > Support > the report, `licences:manage`; the replacement is taken only from
-  *unexpired* stock, so it is refused when only expired stock remains), **withdraw** it and refund the order (refunds need `refunds:process`), or **correct the date**
+  Support then has three audited, permissioned ways out: **replace** it (Admin > Support > the report, `licences:manage`; the administrator must **choose the replacement key themselves** (manual fulfilment: the system never picks one;
+  the request carries `replacementInventoryId`, the key must be in-stock, unexpired and of the same product, and `assignedBy` records who chose it, so an expired or unsuitable choice is refused), **withdraw** it and refund the order (refunds need `refunds:process`), or **correct the date**
   when the supplier confirms it was wrong (the key page, "Correct expiry", `licences:manage`, supplier reference required): the customer can then reveal it.
   There is no way to reveal an expired key without a recorded, attributed, audited administrator action. Migration `20261203000000_expiry_controls`.
   **Expiring-stock alerts.** The `alertOperators` job (every 15 minutes) flags **unsold** keys (available, or a lapsed hold) whose *recorded* expiry falls within the

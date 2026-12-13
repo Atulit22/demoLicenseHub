@@ -1,0 +1,169 @@
+# Verification ledger, 2026-12-11: manual fulfilment, migrations, SMTP, browser, PayPal
+
+Each result is recorded on its own, at the level of evidence it actually is. **A result at one level is never promoted to another.**
+Levels used here, weakest first:
+
+| Level | What it is | What it can never show |
+|---|---|---|
+| L1 code review / grep | Reading the code, searching for callers | That the code behaves as read |
+| L2 isolated test | One test file on a throw-away PostgreSQL (`src/server/testing/testdb.ts`: own server, temp directory, never `DATABASE_URL`) | That the rest of the suite still passes |
+| L3 full integration run | `npm run test:integration` over every file | Browser behaviour, a real provider |
+| L4 browser test | A real browser on an isolated dev server and database | Production build, a real provider |
+| L5 local SMTP sink | Real worker + real SMTP transport against a TCP sink on 127.0.0.1 | Anything about a real provider |
+| L6 external SMTP / PSP | A real provider (sandbox or live) | (the only level that shows provider behaviour) |
+
+Nothing in this document is at L3 (full run), L4 (browser) or L6 (external) unless it says so. Not production verified. No production database was touched.
+
+---
+
+## R1. Licence-report "replace" path vs. the manual-fulfilment policy
+
+**Policy** (owner-confirmed, `docs/LAUNCH-ROADMAP.md` update 2026-12-11): the team reviews orders and chooses/approves licence keys; payment confirmation must never deliver a licence; `fulfilOrder` is "the ONLY place a key is assigned to a customer".
+
+### Finding (L1, code review) : the policy was NOT met
+
+`decideLicenceReport(..., "replace")` in `src/server/repositories/licenceReports.ts`, reached by `POST /api/admin/support/<ticket>/licence-decision`:
+
+* **Did it assign a key?** Yes. It picked a key itself (`reserveInTransaction`, `FOR UPDATE SKIP LOCKED`, first available key of the same product), created the `LicenceAssignment` directly and set the key `assigned`. The administrator chose a *decision*, never a *key*.
+* **Did it deliver?** No: the key stayed `assigned` until the customer revealed it (same as a first delivery). Customer text says to open the order and "Show licence key".
+* **Who could invoke it?** An administrator holding both `licences:manage` and `support:manage` (an ordinary `admin` has both). Not a customer, not a job, not payment code.
+* **Explicit decisions required?** `confirm: true`, a note (5-1000 chars) and the decision. **No key selection**, no per-key approval.
+* **Audited?** Yes (`licence_report.decide`), but `LicenceAssignment.assignedBy` was never set, so the new key had no staff attribution.
+* **Why the guard missed it:** `manualFulfilment.integration.ts` only looked for the names `fulfilOrder` / `assignInTransaction`. This route used `reserveInTransaction` + `tx.licenceAssignment.create` and never named either.
+
+So this was a second, **automatic assignment route** that the policy forbids.
+
+### Change made
+* `parse.ts`: `replace` now requires `replacementInventoryId` (a key the staff member chose); the other decisions refuse one.
+* `licences.ts`: new single primitive `assignChosenReplacementInTransaction` (locks the named key; same product; in stock or lapsed hold; not past supplier expiry; follows `available -> reserved(for this line) -> assignment -> assigned` as the DB trigger requires; `assignedBy = admin:<id>`; fulfilment event `chosenBy: staff`).
+* `licenceReports.ts`: no longer imports `reserveInTransaction`; no stock query decides anything; unusable choice => whole decision refused, nothing changes. New refusals `replacement_not_chosen`, `replacement_not_usable`.
+* Admin page: a key selector (ids, supplier, date, short ref; **never a key value**) lists in-stock unexpired keys of the product; the Replace button is disabled until one is chosen.
+* Guard test now also asserts: only `licences.ts` creates a `LicenceAssignment`; `assignChosenReplacementInTransaction` is named only in `licences.ts` + `licenceReports.ts`; `reserveInTransaction` only in `licences.ts`, `orders.ts`, `reservations.ts`; the report code contains no stock query.
+
+### Evidence
+| Check | Level | Result |
+|---|---|---|
+| `licenceReports.integration.ts` + `manualFulfilment.integration.ts` (new refusal cases: no key named, reported key itself, other product, unknown id, expired, held for another buyer, only-with-replace, concurrent same-spare, assignedBy recorded, spare untouched on refusal; strengthened guard) | L2 | 26/26 pass. Log: `logs/2026-12-11-replace-path-isolated.log` |
+| `licenceExpiry.integration.ts`, `admin.test.ts` (updated to the staff-chosen model; no assertion loosened) | L2 | 44/44 pass. Log: `logs/2026-12-11-neighbour-suites-isolated.log` |
+| `orderEmails`, `providerCases`, `admin.integration`, `welcomeEmail` neighbours | L2 | pass (107 of 110 in the first neighbour run; the 3 failures were exactly the tests that encoded the old auto-pick, updated above and re-run green) |
+| Typecheck of `src/` and eslint of the changed files | L1-tool | clean |
+| Full integration suite | **not run by me** | The frozen full run belongs to another session; its result is not mine to claim and this change was made after it. **A fresh full run is still required before this change is called verified at L3.** |
+| Browser check of the new selector | **see R4** | |
+
+---
+
+## R2. Migrations `20261210000000_payment_transaction_id`, `20261211000000_licence_assignment_assigned_by`
+
+New file `src/server/repositories/pendingMigrations.integration.ts`, **L2, throw-away embedded PostgreSQL** (no production, no developer database):
+
+| Step | Result |
+|---|---|
+| Clean DB: all earlier migrations apply; new columns/index absent | pass |
+| Both pending migrations apply to the clean DB; columns are nullable `text`, no default; no destructive statement in either file | pass |
+| Application behaviour with the migrations: a staff-approved fulfilment records `assignedBy`; a paid payment path runs | pass (see caveat) |
+| **Documented rollback** (parsed from each file's own "Rollback" comment, newest first) on a populated DB | pass: columns and index removed, row counts and assignment ids unchanged, integrity triggers still present |
+| Re-apply over the populated tables after rollback | pass: existing rows get NULL (nothing backfilled), new fulfilment records `assignedBy` again |
+| Applying a migration twice | fails loudly ("already exists"), as designed |
+
+Result: 6/6 pass. Log: `logs/2026-12-11-migration-lifecycle-isolated.log`.
+
+**Not covered / caveats.** (a) "Forward over a populated database" was exercised as rollback-then-reapply on a populated database, not by seeding old-schema data first. (b) The previous application version was **not** run against the rolled-back schema; only the SQL and the current application were exercised. (c) `providerTransactionId` is only asserted to exist and the write path to run: the fake provider supplies the value, so correctness of what a real provider stores is **not verified**. (d) Nothing was applied to any shared or production database; applying to production remains a separate, approved step with a backup.
+
+---
+
+## R3. Outbox worker + SMTP transport against a local SMTP sink
+
+> **LOCAL WIRE-LEVEL SMTP VERIFICATION (L5). This is NOT external provider verification (L6).**
+> It proves the application's own SMTP wiring and retry logic against real SMTP replies on a loopback socket. It proves nothing about a real provider: authentication, TLS, rate limits, SPF/DKIM/DMARC, bounces, deliverability or spam placement. An external SMTP test with real credentials is still required and has **not** been done.
+
+New `src/server/mail/smtpOutbox.integration.ts` + `src/server/testing/smtpSink.ts`. Chain exercised: paid order -> `POST welcome-email` (admin API) -> real `sendEmails` job via `runJob` -> real `createSmtpTransport` (nodemailer) -> TCP sink. Result 5/5 pass. Log: `logs/2026-12-11-smtp-sink-local-wire.log`.
+
+| Scenario | Confirmed |
+|---|---|
+| Delivery | Welcome email and payment receipt arrive; envelope `RCPT TO` = buyer, `MAIL FROM` = configured sender; `From`/`To`/`Subject`; `Message-ID` = `<outboxId@domain>`; body names the order, carries no key; row `sent`, `attempts=1`, `sentAt` and `providerMessageId` set; rerunning the worker or asking again sends nothing more; nothing assigned |
+| Transient (451) | Row `pending`, `attempts=1`, `nextAttemptAt = now + backoffMs(1)`, provider reply recorded; NOT attempted before due (no new connection); delivered once after recovery |
+| Permanent (550) | Retries to `MAX_ATTEMPTS` (8), then `dead`; one `email_dead` exception per dead email, no recipient address in it; worker never retries a dead email; admin retry re-queues (audited, closes its exception); still refused => dies at once with a **new** exception; fixed => delivered exactly once; retrying a sent email is refused (409) |
+| Provider down | Dropped connection and closed port both leave the message `pending` with the failure recorded; never `sent`; delivered after recovery |
+| SMTP not configured | `delivers=false` claims nothing: no attempt counted, nothing marked failed |
+
+Side note: with the sink refusing every recipient, the payment receipt of the same order also dies and raises its own exception: correct behaviour, noted because it affects how many exceptions an operator sees.
+
+---
+
+## R4. Browser check (L4), manual, Chrome
+
+Setup (isolated): throw-away embedded PostgreSQL on port 54371 (data dir `.dev-db-browser`, deleted afterwards), fresh `ENCRYPTION_KEY`, `next dev --webpack` on port 3418, fake payment provider, the application's SMTP transport pointed at a **local SMTP sink** on 127.0.0.1:2599, `JOBS_SECRET` generated locally. `.env.local` hash identical before and after; no other session's database or server touched; everything stopped and removed afterwards. Two paid orders were created through the customer API (fake provider); the rest was done in the browser as the fixture administrator.
+
+| Area | Observed | Result |
+|---|---|---|
+| Email panel | Order page lists payment received / welcome / licence ready with per-stage status, attempts and times | pass |
+| Validation | Welcome email with an empty reason: server 400, nothing queued, the page shows "reason must be 3 to 200 characters" | pass |
+| Send | Welcome queued as "pending"; the real worker (HTTP scheduler endpoint) then delivered it to the sink: right recipient, subject, body, outbox id as Message-ID; no licence in it; nothing assigned | pass (L5 wire level only) |
+| Errors + retry | Sink refusing (550), attempts pre-set to 7 **by SQL** (real backoff is up to 6 h), worker run: panel shows "Failed after the maximum number of attempts, 8 attempts" with a **Send again** control; clicking it with a reason wrote an `email.retry` audit row, re-queued it, and the worker then delivered it | pass (the 7-attempt shortcut is a test manipulation) |
+| Key selector (order approval) | Checkbox list of key **ids only** (no values), the held key marked; "select 1 (2 selected)" disables Approve; exactly 1 enables it; approving with a key that was NOT the held one assigned exactly that key, `assignedBy` = the admin, order fulfilled, licence-ready queued | pass |
+| Key selector (report replace, new) | Customer revealed and reported the key; ticket page shows a "Replacement key (you choose it...)" selector, Replace disabled until chosen; another order's held key not offered; choosing #3 assigned exactly that key, the old one became `invalid` + revoked, report `replaced` | pass |
+| Permissions | welcome-email, licence-decision, email-outbox retry, fulfilment: no session -> 401, customer session -> 403 | pass |
+| Console | no errors on the pages used | pass |
+
+**Limits.** (a) Only the roles `admin` and `super_admin` exist and both hold these permissions, so there is **no weaker administrator to test**: "an admin without licences:manage / support:manage" cannot be exercised through the UI (covered at unit level by the permission tests only). (b) The administrator's two-step verification is not required under `next dev`. (c) The page rendered **without visual styling** in the screenshots (the stylesheet was served and attached, cause not investigated); layout, spacing and visual states were therefore **not** assessed, only behaviour and text. (d) The Replace dialog's "too-short note" and "chosen key becomes unusable between page load and submit" cases were not clicked through (the latter is covered by L2). (e) Chrome only; no mobile width; dev server, not a production build.
+Sink log: `logs/2026-12-11-browser-check-sink-messages.log`.
+
+## R5. PayPal sandbox and reconciliation
+
+| Check | Level | Result |
+|---|---|---|
+| `paypal.test.ts` (unit) + `paypal.integration.ts` against a **fake PayPal** (capture, approval, decline, cancel, expired hold, webhook signature/replay, DENIED capture, refunds, reconciliation: agreement raises nothing / refund made only at PayPal is reported / lost capture is a late capture; Stripe unaffected; paid orders deliver nothing until staff approve) | L2, fake provider | 36/36 pass. Log: `logs/2026-12-11-paypal-offline-isolated.log` |
+| PayPal **sandbox** (real PayPal API, sandbox buyer, real webhook delivery and signature) | L6 | **NOT DONE.** Needs `PAYPAL_CLIENT_ID`, `PAYPAL_CLIENT_SECRET`, `PAYPAL_WEBHOOK_ID`, `PAYPAL_ENVIRONMENT=sandbox` from a PayPal developer sandbox app, plus a public HTTPS URL for the webhook. These must be set in your local environment, never in chat. |
+| Reconciliation against real PayPal data | L6 | **NOT DONE**, same prerequisites |
+
+The offline results show the application's logic against a stand-in for PayPal. They do not show that PayPal behaves as the stand-in does.
+
+---
+
+## R6. Integrated verification of the combined tree (L3, full run)
+
+**Status of the overall work: IN PROGRESS** (browser quality pass on a production-like build, PayPal sandbox and external SMTP still open).
+
+Snapshot: the whole uncommitted working tree of `licensehub-demo` (832 files from `git ls-files -co --exclude-standard`, excluding only `docs/verification/logs/`), fingerprint `3d3a7e4bde81b422` (sha256 over per-file sha256s). The fingerprint was identical **before and after** the run; all three other sessions were idle and asked not to edit (one confirmed idle with no processes). The tree is entirely uncommitted; nothing was staged or committed.
+
+| Command | Result |
+|---|---|
+| `npm run typecheck` | exit 0 |
+| `npm run lint` | exit 0 |
+| `npm run catalogue:test` (unit) | 524 tests, 524 pass, 0 fail, 0 cancelled, **0 skipped** |
+| `npm run test:integration` (`--test-concurrency=3`, 240 s per-test timeout) | 739 tests, 739 pass, 0 fail, 0 cancelled, **0 skipped**, 367.6 s |
+
+Log: `logs/2026-12-11-full-suite-3d3a7e4b.log`. This is the first full run that covers the replacement-path rework, the pending migrations test, the SMTP sink test and the new concurrency tests. (Another session's earlier run, 722 integration / 524 unit at fingerprint `dc23b260`, predates those edits and is not relied on.)
+Limits: PostgreSQL is the embedded test server, not a managed one; fake payment provider and fake PayPal; no browser, no production build, no real provider. A later edit invalidates this result.
+
+### R6 re-run, 2026-12-13 (supersedes the 3d3a7e4b run for the current tree)
+
+**Fingerprint `5f3b9469e5b4d8ea`**: sha256 over the per-file sha256s of `git ls-files -co --exclude-standard` (832 files, sorted with `LC_ALL=C`, excluding `docs/verification/logs/`), identical before and after the run. This is a different method from the one that produced `3d3a7e4b` and the quoted `04104b0bce571b5c`, so the values do not compare. The two UI edits in R8 (`globals.css`, `grid-cols-1`) are in this tree. No file was changed after 2026-12-11 14:05.
+
+An earlier "final" run, `logs/2026-12-11-full-suite-final.log`, ended with no summary (750 passing lines, no failures, process gone). It is **not** a result and is not relied on.
+
+| Command | Result |
+|---|---|
+| `npm run typecheck` | exit 0 |
+| `npm run lint` | exit 0 |
+| `npm run test:all` (unit, then integration at `--test-concurrency=3`) | exit 0. Unit: 524 tests, 524 pass, 0 fail, 0 cancelled, 0 skipped. Integration: 739 tests, 739 pass, 0 fail, 0 cancelled, 0 skipped, 505.9 s |
+
+Log: `logs/2026-12-13-full-suite-5f3b9469e5b4d8ea.log`. Same limits as above (embedded PostgreSQL, fake providers, no browser in this run). Any later edit, including documentation, gives a new fingerprint; docs-only edits after this point do not alter tested code.
+
+## R7. Replacement assignment: concurrency and consistency (L2, inside R6 as well)
+
+New cases in `licenceReports.integration.ts` (17/17 pass, repeated 4 times with no flake): two administrators racing for the same key on two reports (exactly one wins; winner attributed to the right administrator via `assignedBy`; loser leaves keys, assignments, reports, audit, fulfilment events, outbox and messages unchanged and can then decide with another key); two administrators with different keys (both succeed, correct attribution, no key twice); a replacement racing a staff order approval for the same key (one wins, key assigned once); every refusal class leaves a before/after state snapshot identical; unauthenticated and customer sessions change nothing; the audit row names the chosen key and the acting administrator with no key value. Guard test: no other module can create an assignment or reserve a key (see R1).
+
+## R8. UI quality on a production build (L4, browser; not part of any L3 run until R6 is re-run)
+
+Setup: `next build` + `next start -p 3418` against an isolated embedded DB (127.0.0.1:54371), no commerce, no SMTP, throwaway keys and TOTP. Real stylesheet loaded (verified computed styles, not an unstyled page). Tools: Chrome (extension) and the repo's CDP driver in headless Edge with 390px device-metrics emulation.
+
+Checked: keyboard-only operation of the admin console and the replacement selector, visible focus, accessible names, error states (validation, refusals), responsive layout at 390px.
+
+Findings and fixes:
+- Contrast: `--success` (`globals.css`) darkened `#15803d` -> `#136f37` (5.47:1 on its soft badge background). Fixed.
+- Responsive overflow at 390px: dashboard 492px and order page 898px wide. Cause: single-column grids lacked `grid-cols-1`, so the track was `auto`, not `minmax(0,1fr)`. Added `grid-cols-1` to the admin grids. After rebuild every checked page fits 390/390 (`/admin`, orders, order, support ticket, exceptions, product, login, basket, `/`).
+- Not changed (judged acceptable): `/` reports 3 elements wider than the viewport, a horizontal hero carousel clipped inside its container (document width is 390). Sub-24px targets are inline text links, the skip link (visible only on focus) and a 16px native checkbox with a larger label; inline links are exempt under WCAG 2.2 SC 2.5.8.
+
+Limits: Chrome and headless-Edge emulation only; no real phone, no Safari/Firefox, no screen reader; 7 colours were not parseable by the contrast script and were not checked; the checkbox target size was not enlarged.
+Status: the two edits above (`globals.css`, `grid-cols-1`) postdate the R6 full run. R6 must be re-run on a new fingerprint before the tree is called verified.
