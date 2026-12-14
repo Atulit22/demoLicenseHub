@@ -10,15 +10,15 @@ import { MenuPromo } from "./MenuPromo";
 
 const CLOSE_DELAY_MS = 140;
 
-const triggerBase = "group/nav relative flex items-center gap-1 whitespace-nowrap px-3 py-3.5 xl:px-2 text-sm font-semibold transition-colors focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary";
-const underline = "absolute inset-x-3 bottom-0 xl:inset-x-2 h-[3px] origin-left header-gradient-bg transition-transform duration-200 motion-reduce:transition-none";
-const shell = "order-last hidden w-full border-t border-line lg:block xl:order-none xl:w-auto xl:min-w-0 xl:flex-1 xl:border-t-0";
+const triggerBase = "group/nav relative flex items-center gap-1 whitespace-nowrap px-3 py-3.5 text-sm font-semibold transition-colors focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary";
+const underline = "absolute inset-x-3 bottom-0 h-[3px] origin-center rounded-t-full header-gradient-bg transition-transform duration-200 motion-reduce:transition-none";
+const shell = "order-last hidden w-full border-t border-line lg:block xl:order-none xl:flex xl:w-auto xl:min-w-0 xl:flex-1 xl:justify-center xl:border-t-0";
 
 /**
  * Desktop primary navigation with mega menus: By Category pills, grouped featured lists and a promo tile.
  * Opens on mouse hover and on click/Enter/Space/ArrowDown; closes on Escape, outside click, focus leaving,
- * mouse leaving and navigation. In the single-row layout (xl and up) the triggers use tighter padding so that all ten fit beside the
- * logo and the search, account and basket controls at the narrowest xl width with room to spare (the container is capped at 80rem). Left/Right/Home/End move between the top-level items. Panels are positioned
+ * mouse leaving and navigation. In the single-row layout (xl and up) the six triggers sit centred between the logo and the
+ * search, account and basket controls with a fixed gap (no stretching to fill the row). Left/Right/Home/End move between the top-level items. Panels are positioned
  * against the header (see SiteHeader), stay mounted and are inert while closed so open/close can fade.
  * Below lg the mobile menu is used.
  */
@@ -92,7 +92,7 @@ export function MegaNav({ menus }: { menus: NavMenu[] }) {
       }}
     >
       <nav aria-label="Main">
-        <ul className="-ml-3 flex xl:-ml-2 xl:justify-between">
+        <ul className="-ml-3 flex gap-x-1 xl:ml-0 xl:gap-x-2">
           {menus.map((menu, index) => {
             const isOpen = openId === menu.id;
             const current = routeKey === menu.viewAll.href;
@@ -107,12 +107,12 @@ export function MegaNav({ menus }: { menus: NavMenu[] }) {
                   onClick={() => (isOpen ? setOpen(null) : show(menu.id))}
                   onKeyDown={(e) => onTriggerKey(e, index)}
                   onPointerEnter={(e) => e.pointerType === "mouse" && show(menu.id)}
-                  className={cx(triggerBase, isOpen || current ? "text-fg" : "text-fg hover:text-primary")}
+                  className={cx(triggerBase, isOpen || current ? "text-fg" : "text-fg-muted hover:text-fg")}
                   {...(current ? { "data-current": "true" } : {})}
                 >
                   {menu.label}
                   <ChevronDown className={cx("size-3.5 transition-transform duration-200 motion-reduce:transition-none", isOpen && "rotate-180")} aria-hidden />
-                  <span className={cx(underline, isOpen || current ? "scale-x-100" : "scale-x-0")} aria-hidden />
+                  <span className={cx(underline, isOpen || current ? "scale-x-100" : "scale-x-0 group-hover/nav:scale-x-50")} aria-hidden />
                 </button>
                 <section
                   id={`mega-panel-${menu.id}`}
@@ -185,9 +185,9 @@ export function MegaNav({ menus }: { menus: NavMenu[] }) {
 export function StaticMegaNav({ menus }: { menus: NavMenu[] }) {
   return (
     <div className={shell}>
-      <ul className="-ml-3 flex xl:-ml-2 xl:justify-between">
+      <ul className="-ml-3 flex gap-x-1 xl:ml-0 xl:gap-x-2">
         {menus.map((menu) => (
-          <li key={menu.id} className="flex items-center gap-1 px-3 py-3.5 text-sm font-semibold text-fg xl:px-2">
+          <li key={menu.id} className="flex items-center gap-1 px-3 py-3.5 text-sm font-semibold text-fg ">
             {menu.label}
             <ChevronDown className="size-3.5" aria-hidden />
           </li>

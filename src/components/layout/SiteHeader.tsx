@@ -28,7 +28,7 @@ export function SiteHeaderFallback() {
 }
 
 /**
- * One compact commerce row: logo, the ten category menus, then search, account and basket. From xl the
+ * One compact commerce row: logo, the six category menus, then search, account and basket. From xl the
  * menus sit in the row; between lg and xl they drop to a second line; below lg the mobile menu and an
  * always-visible search row are used. Menu panels and the search panel are positioned against the header.
  */
@@ -57,7 +57,7 @@ export async function SiteHeader() {
           <Suspense fallback={<StaticMegaNav menus={menus} />}>
             <MegaNav menus={menus} />
           </Suspense>
-          <div className="ml-auto flex h-14 shrink-0 items-center lg:h-16">
+          <div className="ml-auto flex h-14 shrink-0 items-center gap-0.5 lg:h-16">
             <SearchToggle />
             <AccountMenu />
             <BasketButton className={`inline-flex ${control}`} />

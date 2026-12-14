@@ -17,9 +17,19 @@ export function BasketButton({ className }: { className?: string }) {
       aria-label={`Basket, ${itemCount} ${itemCount === 1 ? "item" : "items"}`}
       className={className}
     >
-      <ShoppingBasket className="size-4" aria-hidden />
+      <span className="relative inline-flex">
+        <ShoppingBasket className="size-[1.125rem]" aria-hidden />
+        {itemCount > 0 && (
+          <span
+            data-testid="basket-count"
+            className="absolute -right-2.5 -top-2 grid h-4 min-w-4 place-items-center rounded-full bg-primary px-1 text-[10px] font-bold leading-none text-on-primary"
+            aria-hidden
+          >
+            {itemCount > 99 ? "99+" : itemCount}
+          </span>
+        )}
+      </span>
       <span className="sr-only">Basket</span>
-      <span className="font-mono text-xs">({itemCount})</span>
     </button>
   );
 }
