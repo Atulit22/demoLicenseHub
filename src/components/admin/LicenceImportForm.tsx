@@ -6,6 +6,7 @@ import { adminCall } from "@/lib/admin/client";
 import { parseMoneyInput } from "@/lib/admin/format";
 import { Badge, Notice, tableClass, TableWrap, Td, Th, trClass } from "./ui";
 import { Check, QuietButton, SaveMessage, SelectInput, SubmitButton, TextInput, useSaver } from "./FormKit";
+import { STORE_CURRENCY } from "@/lib/currency";
 
 interface Row {
   line: number;
@@ -58,7 +59,7 @@ export function LicenceImportForm({ products }: { products: ProductChoice[] }) {
   const [product, setProduct] = useState("");
   const [purchaseReference, setPurchaseReference] = useState("");
   const [cost, setCost] = useState("");
-  const [currency, setCurrency] = useState("EUR");
+  const [currency, setCurrency] = useState<string>(STORE_CURRENCY);
   const costCents = cost.trim() === "" ? null : parseMoneyInput(cost);
   const costError = cost.trim() !== "" && costCents === null ? "Enter an amount such as 12.50." : undefined;
   const [result, setResult] = useState<Preview | null>(null);

@@ -51,7 +51,7 @@ test("browser code never imports the server layer or the database client", () =>
 
 test("no database credential or secret is exposed through a NEXT_PUBLIC_ variable", () => {
   const publicVars = new Set(files(SRC).flatMap((f) => [...code(f).matchAll(/NEXT_PUBLIC_[A-Z0-9_]+/g)].map((m) => m[0])));
-  assert.deepEqual([...publicVars].sort(), ["NEXT_PUBLIC_SITE_URL"]);
+  assert.deepEqual([...publicVars].sort(), ["NEXT_PUBLIC_SITE_URL", "NEXT_PUBLIC_STORE_CURRENCY"]); // the shop currency is a display setting, not a secret
   const template = readFileSync(join(ROOT, ".env.example"), "utf8");
   assert.equal(/NEXT_PUBLIC_(DATABASE|PAYMENT|ENCRYPTION|SECRET|KEY)/.test(template), false);
 });

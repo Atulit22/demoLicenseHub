@@ -82,7 +82,7 @@ test("DELIVERY: the welcome email queued by staff reaches the sink through the r
 
   const run = await runWorker(s);
   assert.equal(run.status, "succeeded");
-  assert.equal(s.messages.length, 2, "the payment receipt and the welcome email");
+  assert.equal(s.messages.length, 3, "the payment receipt, the team notification and the welcome email");
   const row = await welcomeRow(o.orderId);
   const msg = s.messages.find((m) => header(m.raw, "Message-ID") === `<${row.id}@example.test>`)!;
   assert.ok(msg, "the welcome email arrived, identified by its outbox id");
@@ -103,7 +103,7 @@ test("DELIVERY: the welcome email queued by staff reaches the sink through the r
   const again = await queueWelcome(o.orderId);
   assert.equal((await json(again)).data.already, true);
   await runWorker(s, at(20 * 60_000));
-  assert.equal(s.messages.length, 2, "exactly one welcome email and one receipt were ever delivered");
+  assert.equal(s.messages.length, 3, "exactly one welcome email, one receipt and one team notification were ever delivered");
   assert.equal(await t.db.licenceAssignment.count(), 0, "sending the welcome email assigned nothing");
 });
 
@@ -149,10 +149,10 @@ test("PERMANENT FAILURE: a 550 retries up to the limit, then the message is dead
   assert.equal(s.messages.length, 0, "a refused recipient was never delivered to");
   const dead = await welcomeRow(o.orderId);
   assert.match(dead.lastError ?? "", /550|no such mailbox/i);
-  // every dead email raises its own exception: the payment receipt of the same order died too (the sink refuses every recipient)
+  // every dead email raises its own exception: the receipt and the team notification of the same order died too (the sink refuses every recipient)
   const exFor = async (outboxId: string, status?: "open") => (await t.db.opsException.findMany({ where: { type: "email_dead", ...(status ? { status } : {}) } })).filter((e) => (e.detail as { outboxId?: string } | null)?.outboxId === outboxId);
   const all = await t.db.opsException.findMany({ where: { type: "email_dead" } });
-  assert.equal(all.length, 2, "one exception for the receipt and one for the welcome email");
+  assert.equal(all.length, 3, "one exception each for the receipt, the team notification and the welcome email");
   assert.equal((await exFor(id, "open")).length, 1, "the welcome email has one open exception for a person to act on");
   assert.ok(!JSON.stringify(all).includes(o.email), "no exception contains the recipient's address");
 

@@ -28,7 +28,7 @@ export function sellerFooter(seller: SellerDetails): { text: string; html: strin
 }
 
 function render(subject: string, paragraphs: string[]): RenderedEmail {
-  return { subject, text: `${paragraphs.join("\n\n")}\n`, html: paragraphs.map((p) => `<p>${esc(p)}</p>`).join("") };
+  return { subject, text: `${paragraphs.join("\n\n")}\n`, html: paragraphs.map((p) => `<p>${esc(p).replace(/\n/g, "<br>")}</p>`).join("") };
 }
 
 const accountUrl = (siteUrl: string | null, path: string) => (siteUrl ? `${siteUrl.replace(/\/$/, "")}${path}` : path);
@@ -117,12 +117,83 @@ export const licenceReadyEmail = (o: OrderRef, siteUrl: string | null): Rendered
     "For your security we never send licence keys by email.",
   ]);
 
+/** MANUAL fulfilment recorded by the team: the licence was emailed to the customer by hand. The key is NOT in this message (it never is). */
+export const orderFulfilledManualEmail = (o: OrderRef, siteUrl: string | null): RenderedEmail =>
+  render(`Your order ${o.orderNumber} is complete`, [
+    `Your order ${o.orderNumber} (${money(o.totalCents, o.currency)}) has been fulfilled. Our team has sent your licence details to you in a separate email.`,
+    "If you cannot find it, check your spam folder, then contact us from the Help page and quote the order number.",
+    `Your invoice and order details are in your account: ${accountUrl(siteUrl, "/account/orders")}`,
+  ]);
+
 /** Paid and waiting for staff to review the order (fulfilment is always manual). No licence has been delivered; the key is never in an email. */
 export const paymentReceivedEmail = (o: OrderRef, siteUrl: string | null): RenderedEmail =>
   render(`We received your payment (order ${o.orderNumber})`, [
     `Thank you for your order ${o.orderNumber} (${money(o.totalCents, o.currency)}). Your payment was received.`,
     "Our team checks each order before the licence is released to you. You do not need to do anything: we will email you as soon as your licence is ready.",
     `You can check the status at any time in your account: ${accountUrl(siteUrl, "/account/orders")}`,
+  ]);
+
+export interface OrderEmailLine {
+  name: string;
+  variantLabel: string | null;
+  quantity: number;
+  unitPriceCents: number;
+  /** Line total as charged (after any discount, before tax). */
+  netCents: number;
+}
+
+export interface OrderEmailDetails extends OrderRef {
+  orderId: string;
+  placedAt: Date;
+  customerName: string | null;
+  customerEmail: string;
+  lines: readonly OrderEmailLine[];
+  subtotalCents: number;
+  discountCents: number;
+  taxCents: number;
+  paymentStatus: string;
+  paymentProvider: string | null;
+  paymentReference: string | null;
+  invoiceNumber: string | null;
+  customerNote: string | null;
+}
+
+const lineText = (l: OrderEmailLine, currency: string) => `- ${l.name}${l.variantLabel ? ` (${l.variantLabel})` : ""} x ${l.quantity} @ ${money(l.unitPriceCents, currency)} = ${money(l.netCents, currency)}`;
+const totalsText = (o: OrderEmailDetails) => [
+  `Subtotal (excl. VAT): ${money(o.subtotalCents, o.currency)}`,
+  ...(o.discountCents > 0 ? [`Discount: -${money(o.discountCents, o.currency)}`] : []),
+  `VAT: ${money(o.taxCents, o.currency)}`,
+  `Total: ${money(o.totalCents, o.currency)}`,
+].join("\n");
+
+/**
+ * To the CUSTOMER, queued when the payment is confirmed: the order confirmation with the order details, the payment information and where to get
+ * the invoice. It never contains a licence key; it says the team delivers the licence by hand to this address after reviewing the order.
+ */
+export const orderConfirmationEmail = (o: OrderEmailDetails, siteUrl: string | null): RenderedEmail =>
+  render(`Order confirmation ${o.orderNumber}: we received your payment`, [
+    `Thank you for your order ${o.orderNumber}. Your payment was received.`,
+    ["Order details", ...o.lines.map((l) => lineText(l, o.currency)), totalsText(o)].join("\n"),
+    `Payment: ${o.paymentStatus === "paid" ? "Paid" : o.paymentStatus}${o.paymentProvider ? ` by ${o.paymentProvider}` : ""}${o.paymentReference ? ` (reference ${o.paymentReference})` : ""}. Currency: ${o.currency}.`,
+    `Invoice${o.invoiceNumber ? ` ${o.invoiceNumber}` : ""}: download the PDF from your account: ${accountUrl(siteUrl, "/account/orders")}`,
+    "What happens next: our team checks each order and then sends your licence key by email to this address. Your licence is not in this message. If your product needs activation we will help you with it. You do not need to do anything else.",
+  ]);
+
+/**
+ * To the TRESBIZZ TEAM (an internal mailbox, never the customer): a new paid order is waiting for manual fulfilment. It carries what the team needs to
+ * process the order. The customer's note is untrusted text: it is quoted, on its own lines, and HTML-escaped. It contains no licence key.
+ */
+export const teamOrderEmail = (o: OrderEmailDetails, siteUrl: string | null): RenderedEmail =>
+  render(`New order ${o.orderNumber}: ${money(o.totalCents, o.currency)} (${o.paymentStatus}), awaiting manual fulfilment`, [
+    ["NEW ORDER - ACTION REQUIRED: obtain the licence and send it to the customer, then mark the order fulfilled.",
+      `Order ID: ${o.orderId}`,
+      `Order number: ${o.orderNumber}`,
+      `Order date (UTC): ${o.placedAt.toISOString().replace("T", " ").slice(0, 19)}`].join("\n"),
+    ["Customer", `Name: ${o.customerName ?? "(not given)"}`, `Email: ${o.customerEmail}`].join("\n"),
+    ["Purchased", ...o.lines.map((l) => lineText(l, o.currency)), totalsText(o)].join("\n"),
+    [`Order amount: ${money(o.totalCents, o.currency)}`, `Currency: ${o.currency}`, `Payment status: ${o.paymentStatus}${o.paymentProvider ? ` (${o.paymentProvider}${o.paymentReference ? `, ${o.paymentReference}` : ""})` : ""}`, ...(o.invoiceNumber ? [`Invoice: ${o.invoiceNumber}`] : [])].join("\n"),
+    ["Customer requirements / notes:", o.customerNote ? o.customerNote : "(none)"].join("\n"),
+    `Open the order: ${accountUrl(siteUrl, `/admin/orders/${o.orderId}`)}`,
   ]);
 
 /**

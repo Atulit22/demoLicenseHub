@@ -78,3 +78,63 @@ export function ApproveFulfilmentControl({ orderId, orderNumber, lines }: { orde
     </ConfirmAction>
   );
 }
+
+export interface ManualFulfilmentState {
+  note: string | null;
+  activationRequired: boolean | null;
+  fulfilled: boolean;
+  fulfilledAt: string | null;
+  fulfilledBy: string | null;
+  canStart: boolean;
+}
+
+/**
+ * MANUAL FULFILMENT (no stored keys). The team gets the licence from their supplier, EMAILS IT TO THE CUSTOMER themselves, then records that here.
+ * Nothing on this panel sends, shows or stores a licence key, and the order is never fulfilled by payment alone: "Mark as fulfilled" needs the
+ * delivery tick AND an explicit answer to "was activation required?". The note is internal (never shown to the customer) and must not hold a key.
+ */
+export function ManualFulfilmentPanel({ orderId, orderNumber, customerEmail, state }: { orderId: string; orderNumber: string; customerEmail: string; state: ManualFulfilmentState }) {
+  const [note, setNote] = useState(state.note ?? "");
+  const [activation, setActivation] = useState<"" | "yes" | "no">(state.activationRequired === null ? "" : state.activationRequired ? "yes" : "no");
+  const [delivered, setDelivered] = useState(false);
+  const body = (action: "note" | "processing" | "fulfil") => ({ action, note: note.trim() || null, activationRequired: activation === "" ? null : activation === "yes", ...(action === "fulfil" ? { confirm: true } : {}) });
+  const field = "mt-1 w-full rounded-store-sm border border-line-strong bg-surface px-2 py-1.5 text-[13px] text-fg";
+  return (
+    <div className="space-y-3">
+      {state.fulfilled ? (
+        <p className="text-sm">Fulfilled{state.fulfilledAt ? ` on ${state.fulfilledAt.replace("T", " ").slice(0, 16)} UTC` : ""}{state.fulfilledBy ? ` by ${state.fulfilledBy}` : ""}. Activation was {state.activationRequired === null ? "not recorded" : state.activationRequired ? "required" : "not required"}.</p>
+      ) : (
+        <p className="text-sm text-fg-muted">Get the licence, email it to <strong className="text-fg">{customerEmail}</strong> yourself, then mark the order fulfilled. Payment alone never fulfils an order.</p>
+      )}
+      <label className="block text-[11px] font-medium text-fg-muted">
+        Internal fulfilment note (staff only; never put a licence key here)
+        <textarea value={note} onChange={(e) => setNote(e.target.value)} maxLength={2000} rows={3} className={field} disabled={state.fulfilled} />
+      </label>
+      <label className="block text-[11px] font-medium text-fg-muted">
+        Was activation required for this product?
+        <select value={activation} onChange={(e) => setActivation(e.target.value as "" | "yes" | "no")} className={field} disabled={state.fulfilled}>
+          <option value="">Not recorded yet</option>
+          <option value="yes">Yes, activation was required</option>
+          <option value="no">No activation needed</option>
+        </select>
+      </label>
+      {!state.fulfilled && (
+        <div className="flex flex-wrap items-start gap-2">
+          <ConfirmAction label="Save note" title={`Save the note on order ${orderNumber}`} confirmLabel="Save note" tone="primary" request={() => adminCall(`/api/admin/orders/${orderId}/manual-fulfilment`, { method: "POST", body: body("note") })} saved="Note saved.">
+            <p>Saves the internal note and the activation answer. The order status does not change.</p>
+          </ConfirmAction>
+          {state.canStart && (
+            <ConfirmAction label="Start processing" title={`Start processing order ${orderNumber}`} confirmLabel="Start processing" tone="primary" request={() => adminCall(`/api/admin/orders/${orderId}/manual-fulfilment`, { method: "POST", body: body("processing") })} saved="Order marked as processing.">
+              <p>Marks the order as being worked on. Nothing is sent to the customer.</p>
+            </ConfirmAction>
+          )}
+          <ConfirmAction label="Mark as fulfilled" title={`Mark order ${orderNumber} as fulfilled`} confirmLabel="Mark as fulfilled" tone="primary" disabled={!delivered || activation === ""} request={() => adminCall(`/api/admin/orders/${orderId}/manual-fulfilment`, { method: "POST", body: body("fulfil") })} saved="Order marked as fulfilled and recorded in the audit log.">
+            <p>Only do this after you have emailed the licence to the customer. It records who delivered it and when, and cannot be undone here.</p>
+            <label className="mt-3 flex items-start gap-2 text-[12px]"><input type="checkbox" checked={delivered} onChange={(e) => setDelivered(e.target.checked)} className="mt-0.5" /> I have sent the licence to {customerEmail}.</label>
+            {activation === "" && <p className="mt-2 text-xs text-danger">Choose whether activation was required (above) first.</p>}
+          </ConfirmAction>
+        </div>
+      )}
+    </div>
+  );
+}

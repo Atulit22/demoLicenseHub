@@ -209,6 +209,13 @@ export async function listOrders(db: Db, f: OrderFilter, page: PageRequest, sort
 export interface OrderDetail {
   id: string;
   orderNumber: string;
+  /** What the customer typed at checkout. */
+  customerNote: string | null;
+  /** Internal staff note, whether activation was required (null = not recorded), and who delivered it and when. Never a licence key. */
+  fulfilmentNote: string | null;
+  activationRequired: boolean | null;
+  fulfilledAt: Date | null;
+  fulfilledBy: string | null;
   customer: { id: string; email: string; name: string | null };
   status: string;
   paymentStatus: string;
@@ -243,6 +250,7 @@ export async function getOrderDetail(db: Db, id: string): Promise<OrderDetail | 
       ...orderSelect,
       customer: { select: { id: true, email: true, name: true } },
       termsVersion: true, termsAcceptedAt: true, withdrawalAckVersion: true, withdrawalAckAt: true, consentIpHash: true,
+      customerNote: true, fulfilmentNote: true, activationRequired: true, fulfilledAt: true, fulfilledBy: true,
       items: { select: { ...orderSelect.items.select, _count: { select: { assignments: true } } }, orderBy: { id: "asc" } },
       payments: { select: { id: true, provider: true, providerPaymentId: true, providerTransactionId: true, amountCents: true, currency: true, status: true, failureCode: true, createdAt: true }, orderBy: { createdAt: "asc" }, take: 50 },
     },
@@ -260,6 +268,7 @@ export async function getOrderDetail(db: Db, id: string): Promise<OrderDetail | 
     id: row.id, orderNumber: row.orderNumber, customer: row.customer, status: row.status, paymentStatus: row.paymentStatus, fulfilmentStatus: row.fulfilmentStatus, currency: row.currency,
     subtotalCents: row.subtotalCents, discountCents: row.discountCents, couponCode: row.couponCode, taxCents: row.taxCents, totalCents: row.totalCents, taxBasis: row.taxBasis,
     billingAddress: row.billingAddress, shippingAddress: row.shippingAddress, placedAt: row.placedAt, createdAt: row.createdAt,
+    customerNote: row.customerNote, fulfilmentNote: row.fulfilmentNote, activationRequired: row.activationRequired, fulfilledAt: row.fulfilledAt, fulfilledBy: row.fulfilledBy,
     consent: row.termsVersion || row.withdrawalAckVersion ? { termsVersion: row.termsVersion, termsAcceptedAt: row.termsAcceptedAt, withdrawalAckVersion: row.withdrawalAckVersion, withdrawalAckAt: row.withdrawalAckAt, ipRecorded: row.consentIpHash !== null } : null,
     items: row.items.map((i) => ({ id: i.id, productName: i.productName, variantLabel: i.variantLabel, publisherName: i.publisherName, sku: i.sku, productSnapshot: i.productSnapshot, quantity: i.quantity, unitPriceCents: i.unitPriceCents, taxRateBps: i.taxRateBps, taxCents: i.taxCents, totalCents: i.totalCents, licencesAssigned: i._count.assignments, licences: licenceState(i.id) })),
     events: row.events, payments: row.payments,

@@ -36,6 +36,7 @@ import { REGIONS, LICENCE_TYPES } from "@/types/catalogue";
 import { orderability } from "../commerce/variant";
 import { Prisma, type Db } from "../db/prisma";
 import { keyStockFor, toVariant, variantSelect, type VariantRow } from "./products";
+import { STORE_CURRENCY } from "../../lib/currency";
 
 const RELATION_LIMIT = 8;
 const VARIANT_LIMIT = 20;
@@ -56,7 +57,7 @@ const FROM = Prisma.sql`FROM "ProductVariant" v
   JOIN "Publisher" pub ON pub.id = f."publisherId"
   JOIN "Category" c ON c.id = f."categoryId"
   LEFT JOIN "Subcategory" s ON s.id = f."subcategoryId"
-  LEFT JOIN "VariantPrice" p ON p."variantId" = v.id AND p.currency = 'EUR'`;
+  LEFT JOIN "VariantPrice" p ON p."variantId" = v.id AND p.currency = ${STORE_CURRENCY}`;
 /**
  * Mirrors commerce/variant.ts `orderability` (with commerce on), including supplier agreement and licence-key stock. A key whose hold has run
  * out is sellable (the reserve rule sells it). This display query has no injected clock, so it reads the database clock as UTC, which is the
@@ -206,16 +207,18 @@ type Row = Prisma.ProductVariantGetPayload<{ select: typeof viewSelect }>;
 type KeyStock = Awaited<ReturnType<typeof keyStockFor>>;
 
 const toStatus = (r: Row, ks: KeyStock): AvailabilityStatus => {
-  const cv = toVariant(r as unknown as VariantRow, "EUR", ks);
+  const cv = toVariant(r as unknown as VariantRow, STORE_CURRENCY, ks);
   const o = orderability(cv, true);
   if (o.orderable) return r.availability === "low_stock" ? "low-stock" : "in-stock";
   if (cv.origin === "commercial" && o.reason === "out_of_stock") return "out-of-stock";
+  // A commercial product the price list marks out of stock is shown as out of stock even when it carries no price (never as "unknown", never as available).
+  if (cv.origin === "commercial" && r.availability === "out_of_stock") return "out-of-stock";
   if (cv.origin === "commercial" && o.reason === "unavailable" && r.availability === "unavailable") return "unavailable";
   return "unknown";
 };
 
 export function rowToView(r: Row, ks: KeyStock): ProductView {
-  const price = r.prices.find((p) => p.currency === "EUR");
+  const price = r.prices.find((p) => p.currency === STORE_CURRENCY);
   const own = price && price.sellingPriceCents !== null && price.priceBasis === "licensehub";
   const images = (Array.isArray(r.images) ? r.images : []) as unknown as ProductImage[];
   const primary = images.find((i) => i.role === "primary") ?? images[0];

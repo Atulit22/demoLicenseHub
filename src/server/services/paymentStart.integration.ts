@@ -174,13 +174,14 @@ test("a hold already swept back to the pool is a missing reservation", async () 
   assert.equal(await t.db.payment.count(), 0);
 });
 
-test("a product with no licence key inventory holds nothing, so there is nothing to pay for: refused", async () => {
+test("a product with no licence key inventory (manual fulfilment) holds nothing and needs no hold: payment starts", async () => {
   const v = await product(0);
   const c = await buyer();
   const order = await place(c, [[v, 1]]);
   assert.equal(await t.db.licenceInventory.count(), 0);
-  assert.equal(refused(await pay(c, order.id)), "reservation_unavailable");
-  assert.equal(await t.db.payment.count(), 0);
+  const r = await pay(c, order.id);
+  assert.ok(r.ok && r.created, "no stored keys is the Tresbizz manual-fulfilment case: nothing to reserve, so nothing blocks payment");
+  assert.equal(await t.db.payment.count(), 1);
 });
 
 // ---------- reservation shape ----------

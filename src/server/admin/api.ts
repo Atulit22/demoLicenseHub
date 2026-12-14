@@ -34,6 +34,7 @@ import * as com from "../repositories/adminCommerce";
 import { resolveByAdmin as resolveExceptionByAdmin } from "../repositories/opsExceptions";
 import { retryDeadEmail } from "../repositories/emailOutbox";
 import { sendWelcomeEmail } from "../repositories/orderEmails";
+import { markFulfilledManually, saveFulfilmentNotes, startProcessing, type ManualFulfilmentOutcome } from "../repositories/manualFulfilment";
 import { cancelOrder } from "../repositories/orderCancellation";
 import { executeRefund, requestRefund, type RefundFailure, type RefundRow } from "../repositories/refunds";
 import { releaseProviderCase } from "../repositories/providerCases";
@@ -369,6 +370,18 @@ export function buildAdminApi(deps: Partial<ApiDeps> = {}) {
       if (out.code === "order_not_found") throw new AdminRuleError("not_found", "Order was not found.");
       if (out.code === "no_recipient") throw new AdminRuleError("conflict", "The order has no customer email address.");
       throw new AdminRuleError("conflict", "Only a paid order can be welcomed.");
+    }),
+    // MANUAL FULFILMENT without stored keys: the team delivers the licence by email themselves, then records it here (note / processing / fulfil).
+    // orders:manage only; audited; "fulfil" needs confirm and an explicit activation answer; never automatic, never sends or stores a key.
+    manualFulfilmentPost: mutate("POST", "orders:manage", parse.parseManualFulfilment, async (c, actor, id) => {
+      const i = c.input;
+      const out: ManualFulfilmentOutcome =
+        i.action === "fulfil" ? await markFulfilledManually(c.db, actor, id!, { note: i.note, activationRequired: i.activationRequired === true }, c.now, c.config.siteUrl)
+        : i.action === "processing" ? await startProcessing(c.db, actor, id!, c.now)
+        : await saveFulfilmentNotes(c.db, actor, id!, { note: i.note, activationRequired: i.activationRequired }, c.now);
+      if (out.ok) return { id, status: out.status, fulfilmentStatus: out.fulfilmentStatus, already: out.already };
+      if (out.code === "order_not_found") throw new AdminRuleError("not_found", "Order was not found.");
+      throw new AdminRuleError("conflict", out.code === "unpaid" ? "Only an order whose payment is confirmed can be worked on." : `This order cannot be changed now${out.message ? ` (${out.message})` : ""}.`);
     }),
     // Cancels an unpaid order (the same service and rules as the customer's own cancel). Needs a confirm and a reason; audited.
     orderCancelPost: mutate("POST", "orders:cancel", parse.parseConfirmedReason, async (c, actor, id) => {

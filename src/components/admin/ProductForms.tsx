@@ -3,6 +3,7 @@
 import { useState, type FormEvent } from "react";
 import { centsToInput, formatMoney, parseMoneyInput } from "@/lib/admin/format";
 import { call, Check, ConfirmAction, SaveMessage, SelectInput, SubmitButton, TextArea, TextInput, useSaver } from "./FormKit";
+import { STORE_CURRENCY } from "@/lib/currency";
 
 const STATUSES = ["draft", "pending_review", "active", "inactive", "discontinued"] as const;
 const LABELS: Record<string, string> = { draft: "Draft", pending_review: "Pending review", active: "Active", inactive: "Inactive", discontinued: "Discontinued" };
@@ -277,7 +278,7 @@ export function PriceForm({ productId, origin, prices, readOnly }: { productId: 
       {prices.map((p) => (
         <PriceRow key={p.currency} productId={productId} value={p} origin={origin} readOnly={readOnly} isNew={false} />
       ))}
-      {!readOnly && <PriceRow key={`new-${prices.length}`} productId={productId} value={{ currency: prices.length ? "" : "EUR", referencePriceCents: null, sellingPriceCents: null, listPriceCents: null, taxInclusive: false }} origin={origin} readOnly={false} isNew />}
+      {!readOnly && <PriceRow key={`new-${prices.length}`} productId={productId} value={{ currency: prices.length ? "" : STORE_CURRENCY, referencePriceCents: null, sellingPriceCents: null, listPriceCents: null, taxInclusive: false }} origin={origin} readOnly={false} isNew />}
     </div>
   );
 }

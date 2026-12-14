@@ -4,6 +4,7 @@ import { useRouter } from "next/navigation";
 import { useState, type FormEvent } from "react";
 import { centsToInput, parseMoneyInput } from "@/lib/admin/format";
 import { call, Check, ConfirmAction, SaveMessage, SelectInput, SubmitButton, TextInput, useSaver } from "./FormKit";
+import { STORE_CURRENCY } from "@/lib/currency";
 
 export interface CouponFormValue {
   id?: string;
@@ -70,7 +71,7 @@ export function CouponForm({ mode, initial, used, publishers, categories, readOn
         body.currency = null;
       } else {
         body.amountCents = parseMoneyInput(String(f.get("amount") ?? ""));
-        body.currency = String(f.get("currency") ?? "EUR");
+        body.currency = String(f.get("currency") ?? STORE_CURRENCY);
         body.percentBps = null;
       }
     }
@@ -104,7 +105,7 @@ export function CouponForm({ mode, initial, used, publishers, categories, readOn
         ) : (
           <>
             <TextInput label="Amount" name="amount" inputMode="decimal" required defaultValue={centsToInput(initial?.amountCents)} hint="Before tax." />
-            <SelectInput label="Currency" name="currency" defaultValue={initial?.currency ?? "EUR"} options={[{ value: "EUR", label: "EUR" }]} />
+            <SelectInput label="Currency" name="currency" defaultValue={initial?.currency ?? STORE_CURRENCY} options={[{ value: STORE_CURRENCY, label: STORE_CURRENCY }]} />
           </>
         )}
       </fieldset>

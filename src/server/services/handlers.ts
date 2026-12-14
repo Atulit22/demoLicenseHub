@@ -6,7 +6,7 @@
 //                              \-> domain rules (src/server/commerce)
 
 import { loadConfig, PAYMENT_HOLD_MARGIN_MS } from "../commerce/config";
-import { consentIpHash, parseConsent, type ConsentInput } from "../commerce/consent";
+import { consentIpHash, parseConsent, parseCustomerNote, type ConsentInput } from "../commerce/consent";
 import { createFakePaymentProvider } from "../commerce/providers/fake";
 import { clientAddress, consume } from "../rateLimit";
 import { errorResponse, } from "../commerce/errors";
@@ -438,15 +438,16 @@ export function buildHandlers(deps: Partial<ApiDeps> = {}) {
       rateLimit: [{ name: "orderCreate", by: "session" }, { name: "orderCreateAddress", by: "address" }],
       parse: (body) => {
         if (!isRecord(body)) return fail("body must be a JSON object");
-        const errors = unknownKeys(body, ["billingAddress", "shippingAddress", "consent", "couponCode"]);
+        const errors = unknownKeys(body, ["billingAddress", "shippingAddress", "consent", "couponCode", "customerNote"]);
         const consent = parseConsent(body.consent);
+        const customerNote = parseCustomerNote(body.customerNote, errors);
         if (!consent.ok) errors.push(...consent.errors);
         const billing = parseAddress(body.billingAddress);
         if (!billing.ok) errors.push(...billing.errors.map((e) => `billingAddress: ${e}`));
         const shipping = body.shippingAddress === undefined ? null : parseAddress(body.shippingAddress);
         if (shipping && !shipping.ok) errors.push(...shipping.errors.map((e) => `shippingAddress: ${e}`));
         const couponCode = parseCouponField(body.couponCode, errors);
-        return errors.length ? fail(...errors) : ok({ billingAddress: (billing as { value: AddressInput }).value, shippingAddress: shipping ? (shipping as { value: AddressInput }).value : null, consent: (consent as { value: ConsentInput }).value, couponCode });
+        return errors.length ? fail(...errors) : ok({ billingAddress: (billing as { value: AddressInput }).value, shippingAddress: shipping ? (shipping as { value: AddressInput }).value : null, consent: (consent as { value: ConsentInput }).value, couponCode, customerNote });
       },
       run: async ({ request, session, input, db, config, now }) => {
         const key = idempotencyKey(request);
@@ -460,7 +461,7 @@ export function buildHandlers(deps: Partial<ApiDeps> = {}) {
           const spent = await consume(db, "coupon", `customer:${session!.id}`, now, deps.env ?? process.env);
           if (!spent.allowed) return rateLimitedResponse(spent.retryAfterSec);
         }
-        const result = await createOrderFromCart(db, { customerId: session!.id, idempotencyKey: key.value, billingAddress: input.billingAddress, shippingAddress: input.shippingAddress, taxConfig, commerceEnabled: config.enabled, consent: { ...input.consent, ipHash: consentIpHash(clientAddress(request, deps.env ?? process.env), config.encryptionKey) }, limits: { firstOrderCapCents: config.fraudFirstOrderCapCents, dailySpendCapCents: config.fraudDailySpendCapCents }, couponCode: input.couponCode, now });
+        const result = await createOrderFromCart(db, { customerId: session!.id, idempotencyKey: key.value, billingAddress: input.billingAddress, shippingAddress: input.shippingAddress, taxConfig, commerceEnabled: config.enabled, consent: { ...input.consent, ipHash: consentIpHash(clientAddress(request, deps.env ?? process.env), config.encryptionKey) }, limits: { firstOrderCapCents: config.fraudFirstOrderCapCents, dailySpendCapCents: config.fraudDailySpendCapCents }, couponCode: input.couponCode, customerNote: input.customerNote, now });
         if (!result.ok) return orderCreateErrorResponse(result.error);
         return jsonOk({ order: orderView(result.order) }, result.created ? 201 : 200);
       },

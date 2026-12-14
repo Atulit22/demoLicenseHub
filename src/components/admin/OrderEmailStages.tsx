@@ -6,7 +6,7 @@ import { ConfirmAction } from "./FormKit";
 
 /** One customer-email stage of an order, serialised by the order page (dates as ISO strings). Never carries the recipient, body or error text. */
 export interface EmailStageView {
-  template: "payment_received" | "welcome" | "licence_ready";
+  template: "payment_received" | "welcome" | "licence_ready" | "team_new_order" | "order_fulfilled";
   label: string;
   status: "not_sent" | "pending" | "sending" | "sent" | "dead";
   outboxId: string | null;

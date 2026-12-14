@@ -1,11 +1,11 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
-import { ApproveFulfilmentControl, OrderCancelControl } from "@/components/admin/OrderControls";
+import { ApproveFulfilmentControl, ManualFulfilmentPanel, OrderCancelControl } from "@/components/admin/OrderControls";
 import { OrderEmailStages } from "@/components/admin/OrderEmailStages";
 import { RefundPanel } from "@/components/admin/RefundPanel";
 import { EmptyState, KV, Mono, Notice, PageHead, Panel, StatusBadge, Td, TableSkeleton, TableWrap, Th, tableClass, trClass } from "@/components/admin/ui";
-import { formatBps, formatDateTime, formatMoney, humanize } from "@/lib/admin/format";
+import { formatBps, formatDateTime, formatMoney, humanize, orderStatusLabel } from "@/lib/admin/format";
 import { can } from "@/server/admin/pageAuth";
 import * as q from "@/server/admin/queries";
 import { guard, idOf, type IdParams } from "../../_lib/guard";
@@ -45,13 +45,15 @@ async function Content({ params }: { params: IdParams }) {
     const emailStages = (await q.orderEmailStages(ctx, id)).map((e) => ({ template: e.template, label: e.label, status: e.status, outboxId: e.outboxId, attempts: e.attempts, queuedAt: e.queuedAt?.toISOString() ?? null, sentAt: e.sentAt?.toISOString() ?? null }));
     const canManageEmails = can(ctx, "orders:manage");
     const welcomable = ["paid", "processing", "fulfilled"].includes(o.status);
+    const canManualFulfil = can(ctx, "orders:manage") && o.paymentStatus === "paid" && (o.status === "paid" || o.status === "processing" || o.fulfilmentStatus === "fulfilled");
+    const refundInProgress = o.refunds.some((r) => r.status === "requested" || r.status === "processing");
     const cancellable = can(ctx, "orders:cancel") && o.status === "pending" && o.paymentStatus === "unpaid" && o.fulfilmentStatus === "unfulfilled" && !o.payments.some((p) => ["pending", "authorized", "paid"].includes(p.status));
     return (
       <>
         <PageHead
           back={{ href: "/admin/orders", label: "Orders" }}
           title={`Order ${o.orderNumber}`}
-          description={<span className="flex flex-wrap items-center gap-1.5"><StatusBadge value={o.status} /><StatusBadge value={o.paymentStatus} label={`Payment: ${humanize(o.paymentStatus)}`} /><StatusBadge value={o.fulfilmentStatus} label={`Fulfilment: ${humanize(o.fulfilmentStatus)}`} /></span>}
+          description={<span className="flex flex-wrap items-center gap-1.5"><StatusBadge value={o.status} label={orderStatusLabel(o, o.refunds.some((r) => r.status === "requested" || r.status === "processing"))} /><StatusBadge value={o.paymentStatus} label={`Payment: ${humanize(o.paymentStatus)}`} /><StatusBadge value={o.fulfilmentStatus} label={`Fulfilment: ${humanize(o.fulfilmentStatus)}`} /></span>}
           actions={["paid", "partially_refunded", "refunded"].includes(o.paymentStatus) ? <a href={`/api/admin/orders/${o.id}/invoice`} className="inline-flex h-9 items-center rounded-store-sm border border-line-strong bg-surface px-3 text-[13px] font-medium hover:bg-surface-muted">Download invoice</a> : undefined}
         />
         <div className="mb-4">
@@ -171,6 +173,12 @@ async function Content({ params }: { params: IdParams }) {
             </Panel>
             <Panel title="Billing address (as at order time)"><Address value={o.billingAddress} /></Panel>
             <Panel title="Shipping address (as at order time)"><Address value={o.shippingAddress} /></Panel>
+            {(o.customerNote) && <Panel title="Customer's note"><p className="whitespace-pre-wrap break-words text-sm">{o.customerNote}</p></Panel>}
+            {canManualFulfil && (
+              <Panel title={`Manual fulfilment · ${orderStatusLabel(o, refundInProgress)}`}>
+                <ManualFulfilmentPanel orderId={o.id} orderNumber={o.orderNumber} customerEmail={o.customer.email} state={{ note: o.fulfilmentNote, activationRequired: o.activationRequired, fulfilled: o.fulfilmentStatus === "fulfilled", fulfilledAt: o.fulfilledAt ? o.fulfilledAt.toISOString() : null, fulfilledBy: o.fulfilledBy, canStart: o.status === "paid" }} />
+              </Panel>
+            )}
             {awaitingReview && <Notice tone="warning">Paid and waiting for your review. No licence has been delivered. {approvable ? "Check the order, then approve it to assign the keys and email the customer." : "Someone with permission to manage licences must approve it."}</Notice>}
             {(cancellable || approvable) && <Panel title="Actions"><div className="flex flex-col items-start gap-3">{approvable && <ApproveFulfilmentControl orderId={o.id} orderNumber={o.orderNumber} lines={o.items.map((i) => ({ id: i.id, label: i.productName + (i.variantLabel ? ` (${i.variantLabel})` : ""), quantity: i.quantity, keys: (selectable.find((s) => s.orderItemId === i.id)?.keys ?? []).map((k) => ({ id: k.id, state: k.state, supplier: k.supplier, addedAt: k.addedAt.toISOString(), expiresAt: k.expiresAt ? k.expiresAt.toISOString() : null })) }))} />}{cancellable && <OrderCancelControl id={o.id} orderNumber={o.orderNumber} />}</div></Panel>}
             <OrderEmailStages orderId={o.id} orderNumber={o.orderNumber} stages={emailStages} canSend={canManageEmails && welcomable} canRetry={canManageEmails} />

@@ -3,6 +3,7 @@ import { Badge, EmptyState, FilterForm, LinkCell, Notice, opts, PageHead, Pager,
 import { formatBps, formatDate, formatMoney, humanize } from "@/lib/admin/format";
 import * as q from "@/server/admin/queries";
 import { guard, type SP } from "../_lib/guard";
+import { STORE_CURRENCY } from "@/lib/currency";
 
 export const metadata = { title: "Pricing" };
 
@@ -67,7 +68,7 @@ async function Content({ searchParams }: { searchParams: SP }) {
                       <Td align="right">{r.supplierCost ? <span title={`From ${r.supplierCost.supplierName}`}>{formatMoney(r.supplierCost.costCents, r.supplierCost.currency)}</span> : <span className="text-fg-subtle">None</span>}</Td>
                       <Td align="right">{r.price?.sellingPriceCents != null ? formatMoney(r.price.sellingPriceCents, r.price.currency) : <span className="text-fg-subtle">None</span>}</Td>
                       <Td align="right">{r.price?.referencePriceCents != null ? formatMoney(r.price.referencePriceCents, r.price.currency) : <span className="text-fg-subtle">None</span>}</Td>
-                      <Td align="right">{r.margin ? <span title={`${formatMoney(r.margin.marginCents, r.price?.currency ?? "EUR")}`}>{formatBps(r.margin.marginBps)}</span> : <span className="text-fg-subtle" title="Needs a tax-exclusive Tresbizz selling price and a supplier cost in the same currency">n/a</span>}</Td>
+                      <Td align="right">{r.margin ? <span title={`${formatMoney(r.margin.marginCents, r.price?.currency ?? STORE_CURRENCY)}`}>{formatBps(r.margin.marginBps)}</span> : <span className="text-fg-subtle" title="Needs a tax-exclusive Tresbizz selling price and a supplier cost in the same currency">n/a</span>}</Td>
                       <Td mono>{r.price?.currency ?? "—"}</Td>
                       <Td>{r.price ? (r.price.taxInclusive ? "Incl. VAT" : "Excl. VAT") : "—"}<div className="text-xs text-fg-muted">{humanize(r.taxClass)} class</div></Td>
                       <Td className="whitespace-nowrap text-fg-muted">{r.priceValidFrom ? formatDate(r.priceValidFrom) : "—"}</Td>

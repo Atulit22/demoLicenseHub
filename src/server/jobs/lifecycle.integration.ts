@@ -72,7 +72,9 @@ async function startPayment(who: { as: string }, orderId: string, now: Date = NO
 const webhook = (signed: { rawBody: string; headers: Record<string, string> }, now: Date = NOW) => shop(now).webhook(new Request(`${SITE}/api/payments/webhook/fake`, { method: "POST", headers: signed.headers, body: signed.rawBody }), ctx({ provider: "fake" }));
 const keyStates = async () => Object.fromEntries((await t.db.licenceInventory.groupBy({ by: ["status"], _count: true })).map((g) => [g.status, g._count]));
 const orderRow = (id: string) => t.db.order.findUniqueOrThrow({ where: { id } });
-const mails = () => t.db.emailOutbox.findMany({ orderBy: { createdAt: "asc" } });
+// CUSTOMER messages only: the team's own notification (team_new_order, to the Sales mailbox) is asserted separately where a payment lands.
+const mails = () => t.db.emailOutbox.findMany({ where: { template: { not: "team_new_order" } }, orderBy: { createdAt: "asc" } });
+const teamMails = () => t.db.emailOutbox.findMany({ where: { template: "team_new_order" } });
 const exceptions = () => t.db.opsException.findMany({ orderBy: { createdAt: "asc" } });
 async function setup(keys = 2) {
   await createVariant(t.db, { key: "l1", sku: "L1-SKU", priceCents: 10_000 });
@@ -134,12 +136,14 @@ test("stale payment the provider says is PAID: the scheduled job records the pay
   assert.deepEqual(await keyStates(), { reserved: 1 }, "held, never assigned by a job");
   assert.equal(await t.db.licenceAssignment.count(), 0);
   assert.deepEqual((await mails()).map((m) => m.template), ["payment_received"], "a receipt, never a licence email");
+  assert.equal((await teamMails()).length, 1, "the team is told once that an order is paid and waiting");
 
   // concurrent and repeated runs: nothing more happens
   await Promise.all([run("settleStalePayments", at(STALE + MIN)), run("settleStalePayments", at(STALE + MIN))]);
   assert.deepEqual(await keyStates(), { reserved: 1 });
   assert.equal(await t.db.licenceAssignment.count(), 0);
   assert.equal((await mails()).length, 1);
+  assert.equal((await teamMails()).length, 1, "repeated runs do not notify the team again");
 
   // the hold survives the expiry sweep while the order waits for review
   const sweep = await run("releaseExpiredReservations", at(STALE + 24 * 60 * MIN));

@@ -7,8 +7,9 @@ import type { Db } from "../db/prisma";
 import { Prisma } from "../db/prisma";
 import type { CommerceVariant, PriceSet } from "../commerce/variant";
 import { resaleAuthorised } from "../commerce/supplier";
+import { STORE_CURRENCY } from "../../lib/currency";
 
-export const DEFAULT_CURRENCY = "EUR";
+export const DEFAULT_CURRENCY: string = STORE_CURRENCY;
 
 export const variantSelect = {
   id: true,

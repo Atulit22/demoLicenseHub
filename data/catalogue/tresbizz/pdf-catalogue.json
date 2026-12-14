@@ -1,0 +1,485 @@
+{
+  "source": "Tresbizz Technologies - Company Profile & Product Directory (2).pdf",
+  "sourceNote": "Transcribed from pages 3 and 4 (Sample Product & Licensing Price List). AED amounts are the list prices; USD are the document's USD equivalents. Prices exclude VAT; 5% VAT applies to customers within the UAE.",
+  "publishers": [
+    {
+      "slug": "microsoft",
+      "name": "Microsoft"
+    },
+    {
+      "slug": "adobe",
+      "name": "Adobe"
+    },
+    {
+      "slug": "autodesk",
+      "name": "Autodesk"
+    },
+    {
+      "slug": "bitdefender",
+      "name": "Bitdefender"
+    }
+  ],
+  "categories": [
+    {
+      "slug": "design-creative",
+      "name": "Creative",
+      "description": "Photo, graphics, video and document tools."
+    },
+    {
+      "slug": "design-engineering",
+      "name": "Design & Engineering",
+      "description": "CAD, building design, product design and 3D animation."
+    },
+    {
+      "slug": "operating-systems",
+      "name": "Operating Systems",
+      "description": "Desktop and server operating systems."
+    },
+    {
+      "slug": "productivity",
+      "name": "Productivity",
+      "description": "Office applications and cloud productivity suites."
+    },
+    {
+      "slug": "security",
+      "name": "Cybersecurity & Antivirus",
+      "description": "Endpoint protection through to enterprise security platforms."
+    },
+    {
+      "slug": "windows",
+      "name": "Windows",
+      "description": "Windows 11, Windows 10, Windows 8 and Windows 7 editions, upgrades and Windows bundles."
+    }
+  ],
+  "subcategories": [
+    {
+      "category": "design-creative",
+      "slug": "creative-suites",
+      "name": "Creative suites"
+    },
+    {
+      "category": "design-creative",
+      "slug": "pdf-documents",
+      "name": "PDF & documents"
+    },
+    {
+      "category": "design-engineering",
+      "slug": "building-design",
+      "name": "Building design"
+    },
+    {
+      "category": "design-engineering",
+      "slug": "cad-drafting",
+      "name": "CAD & drafting"
+    },
+    {
+      "category": "operating-systems",
+      "slug": "sql-server",
+      "name": "SQL Server"
+    },
+    {
+      "category": "operating-systems",
+      "slug": "windows-server",
+      "name": "Windows Server"
+    },
+    {
+      "category": "productivity",
+      "slug": "office-apps",
+      "name": "Office apps"
+    },
+    {
+      "category": "windows",
+      "slug": "windows-10",
+      "name": "Windows 10"
+    },
+    {
+      "category": "windows",
+      "slug": "windows-11",
+      "name": "Windows 11"
+    }
+  ],
+  "supplier": {
+    "slug": "tresbizz-manual-sourcing",
+    "name": "Tresbizz Technologies (manual sourcing)",
+    "type": "internal"
+  },
+  "products": [
+    {
+      "id": "tz-windows-10-professional-digital",
+      "slug": "tz-windows-10-professional-digital",
+      "name": "Windows 10 Professional",
+      "variantLabel": "Digital License",
+      "publisher": "microsoft",
+      "category": "windows",
+      "subcategory": "windows-10",
+      "licenceType": null,
+      "termMonths": null,
+      "devices": null,
+      "availability": "in_stock",
+      "prices": {
+        "AED": 15000,
+        "USD": 4100
+      },
+      "pdfPage": 3,
+      "shortDescription": "Windows 10 Professional, supplied as a digital license."
+    },
+    {
+      "id": "tz-windows-10-professional-media-pack",
+      "slug": "tz-windows-10-professional-media-pack",
+      "name": "Windows 10 Professional",
+      "variantLabel": "Media Pack",
+      "publisher": "microsoft",
+      "category": "windows",
+      "subcategory": "windows-10",
+      "licenceType": null,
+      "termMonths": null,
+      "devices": null,
+      "availability": "out_of_stock",
+      "prices": {},
+      "pdfPage": 3,
+      "shortDescription": "Windows 10 Professional media pack. Currently out of stock."
+    },
+    {
+      "id": "tz-windows-11-professional-digital",
+      "slug": "tz-windows-11-professional-digital",
+      "name": "Windows 11 Professional",
+      "variantLabel": "Digital License",
+      "publisher": "microsoft",
+      "category": "windows",
+      "subcategory": "windows-11",
+      "licenceType": null,
+      "termMonths": null,
+      "devices": null,
+      "availability": "in_stock",
+      "prices": {
+        "AED": 17500,
+        "USD": 4800
+      },
+      "pdfPage": 3,
+      "shortDescription": "Windows 11 Professional, supplied as a digital license."
+    },
+    {
+      "id": "tz-windows-11-professional-media-pack",
+      "slug": "tz-windows-11-professional-media-pack",
+      "name": "Windows 11 Professional",
+      "variantLabel": "Media Pack",
+      "publisher": "microsoft",
+      "category": "windows",
+      "subcategory": "windows-11",
+      "licenceType": null,
+      "termMonths": null,
+      "devices": null,
+      "availability": "in_stock",
+      "prices": {
+        "AED": 22500,
+        "USD": 6100
+      },
+      "pdfPage": 3,
+      "shortDescription": "Windows 11 Professional media pack."
+    },
+    {
+      "id": "tz-sql-server-standard-2014",
+      "slug": "tz-sql-server-standard-2014",
+      "name": "SQL Server Standard 2014",
+      "variantLabel": "Digital License",
+      "publisher": "microsoft",
+      "category": "operating-systems",
+      "subcategory": "sql-server",
+      "licenceType": null,
+      "termMonths": null,
+      "devices": null,
+      "availability": "in_stock",
+      "prices": {
+        "AED": 153000,
+        "USD": 41700
+      },
+      "pdfPage": 3,
+      "shortDescription": "SQL Server Standard 2014, supplied as a digital license."
+    },
+    {
+      "id": "tz-sql-server-standard-2017",
+      "slug": "tz-sql-server-standard-2017",
+      "name": "SQL Server Standard 2017",
+      "variantLabel": "Digital License",
+      "publisher": "microsoft",
+      "category": "operating-systems",
+      "subcategory": "sql-server",
+      "licenceType": null,
+      "termMonths": null,
+      "devices": null,
+      "availability": "in_stock",
+      "prices": {
+        "AED": 178000,
+        "USD": 48500
+      },
+      "pdfPage": 3,
+      "shortDescription": "SQL Server Standard 2017, supplied as a digital license."
+    },
+    {
+      "id": "tz-sql-server-standard-2019",
+      "slug": "tz-sql-server-standard-2019",
+      "name": "SQL Server Standard 2019",
+      "variantLabel": "Digital License",
+      "publisher": "microsoft",
+      "category": "operating-systems",
+      "subcategory": "sql-server",
+      "licenceType": null,
+      "termMonths": null,
+      "devices": null,
+      "availability": "in_stock",
+      "prices": {
+        "AED": 215500,
+        "USD": 58700
+      },
+      "pdfPage": 3,
+      "shortDescription": "SQL Server Standard 2019, supplied as a digital license."
+    },
+    {
+      "id": "tz-sql-server-standard-2022",
+      "slug": "tz-sql-server-standard-2022",
+      "name": "SQL Server Standard 2022",
+      "variantLabel": "Digital License",
+      "publisher": "microsoft",
+      "category": "operating-systems",
+      "subcategory": "sql-server",
+      "licenceType": null,
+      "termMonths": null,
+      "devices": null,
+      "availability": "in_stock",
+      "prices": {
+        "AED": 397500,
+        "USD": 108300
+      },
+      "pdfPage": 3,
+      "shortDescription": "SQL Server Standard 2022, supplied as a digital license."
+    },
+    {
+      "id": "tz-windows-server-2022-standard",
+      "slug": "tz-windows-server-2022-standard",
+      "name": "Windows Server 2022 Standard",
+      "variantLabel": "Digital License",
+      "publisher": "microsoft",
+      "category": "operating-systems",
+      "subcategory": "windows-server",
+      "licenceType": null,
+      "termMonths": null,
+      "devices": null,
+      "availability": "in_stock",
+      "prices": {
+        "AED": 177500,
+        "USD": 48400
+      },
+      "pdfPage": 3,
+      "shortDescription": "Windows Server 2022 Standard, supplied as a digital license."
+    },
+    {
+      "id": "tz-windows-server-2026-standard",
+      "slug": "tz-windows-server-2026-standard",
+      "name": "Windows Server 2026 Standard",
+      "variantLabel": "Digital License",
+      "publisher": "microsoft",
+      "category": "operating-systems",
+      "subcategory": "windows-server",
+      "licenceType": null,
+      "termMonths": null,
+      "devices": null,
+      "availability": "in_stock",
+      "prices": {
+        "AED": 215000,
+        "USD": 58600
+      },
+      "pdfPage": 3,
+      "shortDescription": "Windows Server 2026 Standard, supplied as a digital license."
+    },
+    {
+      "id": "tz-office-professional-plus-2021",
+      "slug": "tz-office-professional-plus-2021",
+      "name": "Office Professional Plus 2021",
+      "variantLabel": "Digital License",
+      "publisher": "microsoft",
+      "category": "productivity",
+      "subcategory": "office-apps",
+      "licenceType": null,
+      "termMonths": null,
+      "devices": null,
+      "availability": "in_stock",
+      "prices": {
+        "AED": 35000,
+        "USD": 9500
+      },
+      "pdfPage": 3,
+      "shortDescription": "Office Professional Plus 2021, supplied as a digital license."
+    },
+    {
+      "id": "tz-project-standard-2024",
+      "slug": "tz-project-standard-2024",
+      "name": "Project Standard 2024",
+      "variantLabel": "Digital License",
+      "publisher": "microsoft",
+      "category": "productivity",
+      "subcategory": "office-apps",
+      "licenceType": null,
+      "termMonths": null,
+      "devices": null,
+      "availability": "in_stock",
+      "prices": {
+        "AED": 139000,
+        "USD": 37900
+      },
+      "pdfPage": 3,
+      "shortDescription": "Project Standard 2024, supplied as a digital license."
+    },
+    {
+      "id": "tz-visio-professional-2019",
+      "slug": "tz-visio-professional-2019",
+      "name": "Visio Professional 2019",
+      "variantLabel": "Digital License",
+      "publisher": "microsoft",
+      "category": "productivity",
+      "subcategory": "office-apps",
+      "licenceType": null,
+      "termMonths": null,
+      "devices": null,
+      "availability": "in_stock",
+      "prices": {
+        "AED": 85000,
+        "USD": 23200
+      },
+      "pdfPage": 3,
+      "shortDescription": "Visio Professional 2019, supplied as a digital license."
+    },
+    {
+      "id": "tz-visio-professional-2021",
+      "slug": "tz-visio-professional-2021",
+      "name": "Visio Professional 2021",
+      "variantLabel": "Digital License",
+      "publisher": "microsoft",
+      "category": "productivity",
+      "subcategory": "office-apps",
+      "licenceType": null,
+      "termMonths": null,
+      "devices": null,
+      "availability": "in_stock",
+      "prices": {
+        "AED": 115000,
+        "USD": 31300
+      },
+      "pdfPage": 3,
+      "shortDescription": "Visio Professional 2021, supplied as a digital license."
+    },
+    {
+      "id": "tz-bitdefender-total-security",
+      "slug": "tz-bitdefender-total-security",
+      "name": "Bitdefender Total Security",
+      "variantLabel": "1 account, 5 devices, 1-year subscription",
+      "publisher": "bitdefender",
+      "category": "security",
+      "subcategory": null,
+      "licenceType": "subscription",
+      "termMonths": 12,
+      "devices": 5,
+      "availability": "in_stock",
+      "prices": {
+        "AED": 19000,
+        "USD": 5200
+      },
+      "pdfPage": 3,
+      "shortDescription": "Bitdefender Total Security: 1 account, 5 devices, 1-year subscription."
+    },
+    {
+      "id": "tz-acrobat-pro-1-year",
+      "slug": "tz-acrobat-pro-1-year",
+      "name": "Acrobat Pro",
+      "variantLabel": "1-year subscription, with admin portal",
+      "publisher": "adobe",
+      "category": "design-creative",
+      "subcategory": "pdf-documents",
+      "licenceType": "subscription",
+      "termMonths": 12,
+      "devices": null,
+      "availability": "in_stock",
+      "prices": {
+        "AED": 114000,
+        "USD": 31100
+      },
+      "pdfPage": 4,
+      "shortDescription": "Adobe Acrobat Pro, 1-year subscription, with admin portal. A 3-year term is available on request."
+    },
+    {
+      "id": "tz-creative-cloud-1-year",
+      "slug": "tz-creative-cloud-1-year",
+      "name": "Creative Cloud",
+      "variantLabel": "1-year subscription, with admin portal",
+      "publisher": "adobe",
+      "category": "design-creative",
+      "subcategory": "creative-suites",
+      "licenceType": "subscription",
+      "termMonths": 12,
+      "devices": null,
+      "availability": "in_stock",
+      "prices": {
+        "AED": 502500,
+        "USD": 136900
+      },
+      "pdfPage": 4,
+      "shortDescription": "Adobe Creative Cloud, 1-year subscription, with admin portal. A 3-year term is available on request."
+    },
+    {
+      "id": "tz-bim-forma-design-collaboration-1-year",
+      "slug": "tz-bim-forma-design-collaboration-1-year",
+      "name": "BIM Forma Design Collaboration",
+      "variantLabel": "1-year subscription",
+      "publisher": "autodesk",
+      "category": "design-engineering",
+      "subcategory": "building-design",
+      "licenceType": "subscription",
+      "termMonths": 12,
+      "devices": null,
+      "availability": "in_stock",
+      "prices": {
+        "AED": 235000,
+        "USD": 64000
+      },
+      "pdfPage": 4,
+      "shortDescription": "Autodesk BIM Forma Design Collaboration, 1-year subscription."
+    },
+    {
+      "id": "tz-autocad-lt-1-year",
+      "slug": "tz-autocad-lt-1-year",
+      "name": "AutoCAD LT",
+      "variantLabel": "1-year subscription, individual license, without admin portal",
+      "publisher": "autodesk",
+      "category": "design-engineering",
+      "subcategory": "cad-drafting",
+      "licenceType": "subscription",
+      "termMonths": 12,
+      "devices": null,
+      "availability": "in_stock",
+      "prices": {
+        "AED": 122500,
+        "USD": 33400
+      },
+      "pdfPage": 4,
+      "shortDescription": "AutoCAD LT, 1-year subscription. Individual license, without admin portal."
+    },
+    {
+      "id": "tz-autocad-specialized-toolset-1-year",
+      "slug": "tz-autocad-specialized-toolset-1-year",
+      "name": "AutoCAD with specialized toolset",
+      "variantLabel": "1-year subscription, commercial version",
+      "publisher": "autodesk",
+      "category": "design-engineering",
+      "subcategory": "cad-drafting",
+      "licenceType": "subscription",
+      "termMonths": 12,
+      "devices": null,
+      "availability": "in_stock",
+      "prices": {
+        "AED": 318500,
+        "USD": 86800
+      },
+      "pdfPage": 4,
+      "shortDescription": "AutoCAD with specialized toolset, 1-year subscription, commercial version."
+    }
+  ]
+}

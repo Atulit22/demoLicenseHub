@@ -37,6 +37,7 @@
     "e2e:admin": "node e2e/admin.mjs",
     "db:seed-demo": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --import ./scripts/register-alias.mjs scripts/seed-demo.ts",
     "db:reset-demo": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --import ./scripts/register-alias.mjs scripts/reset-demo.ts",
+    "db:seed-tresbizz": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --import ./scripts/register-alias.mjs scripts/seed-tresbizz.ts",
     "db:seed": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --import ./scripts/register-alias.mjs scripts/seed-commerce.ts",
     "db:dev": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --import ./scripts/register-alias.mjs scripts/dev-db.ts",
     "db:reset": "prisma migrate reset",

@@ -60,3 +60,20 @@ export function rangeText(page: number, pageSize: number, shown: number, total: 
   const first = (page - 1) * pageSize + 1;
   return `${first.toLocaleString("en-GB")}–${(first + shown - 1).toLocaleString("en-GB")} of ${total.toLocaleString("en-GB")}`;
 }
+
+/**
+ * The status the Tresbizz team thinks in, derived from the order's real states (nothing is stored under these names, so they cannot drift from the
+ * state machine): a paid order nobody has delivered is "Awaiting manual fulfilment"; "Refund requested" shows while a refund is in progress.
+ */
+export function orderStatusLabel(o: { status: string; paymentStatus: string; fulfilmentStatus: string }, refundInProgress = false): string {
+  if (o.status === "refunded") return "Refunded";
+  if (refundInProgress) return "Refund requested";
+  if (o.status === "partially_refunded") return "Partially refunded";
+  if (o.status === "cancelled") return "Cancelled";
+  if (o.status === "failed") return "Failed";
+  if (o.status === "pending" || o.status === "payment_pending") return "Pending payment";
+  if (o.fulfilmentStatus === "fulfilled" || o.status === "fulfilled" || o.status === "completed") return "Fulfilled";
+  if (o.status === "processing") return "Processing";
+  if (o.status === "paid") return "Awaiting manual fulfilment";
+  return humanize(o.status);
+}

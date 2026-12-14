@@ -27,3 +27,18 @@ export function consentIpHash(address: string, masterKey: Buffer | null): string
   const key = Buffer.from(hkdfSync("sha256", masterKey, Buffer.alloc(0), "licensehub/consent-ip/v1", 32));
   return createHmac("sha256", key).update(address).digest("hex");
 }
+
+export const CUSTOMER_NOTE_MAX = 1000;
+
+/**
+ * The optional checkout note ("requirements or notes for this order"). Plain text only: control characters are refused (they could forge lines in
+ * the team's notification email), it is trimmed, and an empty note is the same as none. It is shown only to staff.
+ */
+export function parseCustomerNote(raw: unknown, errors: string[]): string | null {
+  if (raw === undefined || raw === null) return null;
+  if (typeof raw !== "string") { errors.push("customerNote must be text"); return null; }
+  const v = raw.trim();
+  if (v.length > CUSTOMER_NOTE_MAX) { errors.push(`customerNote must be at most ${CUSTOMER_NOTE_MAX} characters`); return null; }
+  if (/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/.test(v)) { errors.push("customerNote contains characters that are not allowed"); return null; }
+  return v === "" ? null : v;
+}

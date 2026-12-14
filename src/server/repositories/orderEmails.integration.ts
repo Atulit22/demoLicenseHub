@@ -37,7 +37,8 @@ function req(method: string, path: string, o: { body?: unknown; as?: string; hea
   const headers: Record<string, string> = { origin: SITE, ...(o.body !== undefined ? { "content-type": "application/json" } : {}), ...(o.as ? { "x-test-session": o.as } : {}), ...o.headers };
   return new Request(`${SITE}${path}`, { method, headers, body: o.body === undefined ? undefined : JSON.stringify(o.body) });
 }
-const templates = async () => (await t.db.emailOutbox.findMany({ orderBy: { createdAt: "asc" } })).map((m) => m.template);
+// the customer-facing messages; the team notification (team_new_order) is covered in manualFulfilment.integration.ts
+const templates = async () => (await t.db.emailOutbox.findMany({ where: { template: { not: "team_new_order" } }, orderBy: { createdAt: "asc" } })).map((m) => m.template);
 const stage = async (orderId: string, template: string) => (await getOrderEmailStages(t.db, orderId)).find((s) => s.template === template)!;
 const actor = { adminId: "test-admin", adminEmail: "root@example.test", correlationId: null };
 
@@ -94,7 +95,7 @@ test("the full sequence: receipt, staff welcome, staff key choice and approval, 
   assert.deepEqual(await templates(), ["payment_received", "welcome", "licence_ready"]);
   assert.equal(await t.db.licenceAssignment.count(), 1);
 
-  const stages = await getOrderEmailStages(t.db, orderId);
+  const stages = (await getOrderEmailStages(t.db, orderId)).filter((s) => ["payment_received", "welcome", "licence_ready"].includes(s.template)); // the customer key-flow stages; team and manual-fulfilment stages are tested elsewhere
   assert.deepEqual(stages.map((s) => [s.template, s.status]), [["payment_received", "pending"], ["welcome", "pending"], ["licence_ready", "pending"]]);
   assert.equal(new Set(stages.map((s) => s.outboxId)).size, 3, "three independent outbox rows");
   assert.ok(stages.every((s) => s.queuedAt instanceof Date && s.sentAt === null));
@@ -122,7 +123,7 @@ test("each stage is tracked independently: a failing welcome email leaves the li
   assert.equal((await approve(orderId)).status, 200);
 
   const claimed = await claimDue(t.db, NOW, 10);
-  assert.equal(claimed.length, 3);
+  assert.equal(claimed.length, 4, "receipt, team notification, welcome and licence email");
   const w = claimed.find((c) => c.template === "welcome")!;
   const l = claimed.find((c) => c.template === "licence_ready")!;
   const p = claimed.find((c) => c.template === "payment_received")!;

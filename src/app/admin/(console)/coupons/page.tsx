@@ -6,6 +6,7 @@ import { couponState, describeCouponValue } from "@/lib/admin/coupon";
 import { can, getAdminPageContext } from "@/server/admin/pageAuth";
 import * as q from "@/server/admin/queries";
 import { guard, type SP } from "../_lib/guard";
+import { STORE_CURRENCY } from "@/lib/currency";
 
 export const metadata = { title: "Discount codes" };
 
@@ -59,11 +60,11 @@ async function Content({ searchParams }: { searchParams: SP }) {
                       return (
                         <tr key={c.id} className={trClass}>
                           <Td><LinkCell href={`/admin/coupons/${c.id}`}><span className="font-mono">{c.code}</span></LinkCell>{c.description && <div className="text-xs text-fg-muted">{c.description}</div>}</Td>
-                          <Td>{describeCouponValue(c)}{c.minSubtotalCents ? <div className="text-xs text-fg-muted">min. {formatMoney(c.minSubtotalCents, c.currency ?? "EUR")}</div> : null}</Td>
+                          <Td>{describeCouponValue(c)}{c.minSubtotalCents ? <div className="text-xs text-fg-muted">min. {formatMoney(c.minSubtotalCents, c.currency ?? STORE_CURRENCY)}</div> : null}</Td>
                           <Td className="text-fg-muted">{[c.publisher?.name, c.category?.name].filter(Boolean).join(" · ") || "Everything"}{c.firstOrderOnly && <div className="text-xs">First order only</div>}</Td>
                           <Td className="whitespace-nowrap text-fg-muted">{c.startsAt ? formatDate(c.startsAt) : "Now"} – {c.endsAt ? formatDate(c.endsAt) : "no end"}</Td>
                           <Td align="right">{c.uses}{c.maxRedemptions ? <span className="text-fg-muted"> / {c.maxRedemptions}</span> : null}</Td>
-                          <Td align="right" className="tabular-nums">{c.discountGivenCents ? formatMoney(c.discountGivenCents, c.currency ?? "EUR") : "—"}</Td>
+                          <Td align="right" className="tabular-nums">{c.discountGivenCents ? formatMoney(c.discountGivenCents, c.currency ?? STORE_CURRENCY) : "—"}</Td>
                           <Td><Badge tone={st.tone}>{st.label}</Badge></Td>
                         </tr>
                       );

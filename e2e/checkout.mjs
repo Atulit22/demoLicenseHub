@@ -166,7 +166,7 @@ async function main() {
     // =====================================================================================================================
     await b.waitFor(`document.body.innerText.includes('58.80')`, 30000, "tax preview total shown");
     let sum = await summary();
-    eq({ Subtotal: sum.Subtotal, Tax: sum.Tax, Total: sum.Total }, { Subtotal: "€49.00", Tax: "€9.80", Total: "€58.80" }, "S2 the tax preview (fixture rule: 20% for country XX) is subtotal 49.00 + tax 9.80 = total 58.80");
+    eq({ Subtotal: sum.Subtotal, VAT: sum.VAT, Total: sum.Total }, { Subtotal: "€49.00", VAT: "€9.80", Total: "€58.80" }, "S2 the tax preview (fixture rule: 20% for country XX) is subtotal 49.00 + tax 9.80 = total 58.80");
     const bx = await boxes();
     // The terms label is followed by a link ("Terms of Sale") inside the same <label>, so the sentence from legal.ts must LEAD the label; the second is exact.
     eq([bx[0]?.label.startsWith(LEGAL.termsLabel), bx[1]?.label], [true, LEGAL.withdrawalLabel], "S2 the two consent boxes carry the wording defined in src/lib/legal.ts (terms sentence first, then its link)");
@@ -218,7 +218,9 @@ async function main() {
     const assign1 = await one(`SELECT a.id, a."inventoryId", a."deliveredAt" IS NULL AS undelivered, a."assignedBy", i.status, i."keyCiphertext" FROM "LicenceAssignment" a JOIN "LicenceInventory" i ON i.id = a."inventoryId" JOIN "OrderItem" oi ON oi.id = a."orderItemId" WHERE oi."orderId" = $1`, [order1.id]);
     eq({ key: assign1.inventoryId === item1Key, undelivered: assign1.undelivered, status: assign1.status, staff: !!assign1.assignedBy, keys: await keysByStatus() }, { key: true, undelivered: true, status: "assigned", staff: true, keys: { available: 9, assigned: 1 } }, "S2 database: exactly the key staff selected is assigned, attributed to staff and not yet delivered; 9 remain available");
     const mail1 = await sql(`SELECT template, "toEmail", "textBody", "htmlBody" FROM "EmailOutbox" WHERE "orderId" = $1`, [order1.id]);
-    check(mail1.length >= 1 && mail1.every((m) => m.toEmail === FIXTURE.customer), "S2 a notification for this order was queued (outbox) for the customer", JSON.stringify(mail1.map((m) => [m.template, m.toEmail])));
+    const custMail1 = mail1.filter((m) => m.template !== "team_new_order");
+    check(custMail1.length >= 1 && custMail1.every((m) => m.toEmail === FIXTURE.customer), "S2 a notification for this order was queued (outbox) for the customer", JSON.stringify(mail1.map((m) => [m.template, m.toEmail])));
+    eq(mail1.filter((m) => m.template === "team_new_order").map((m) => m.toEmail), ["sales@tresbizztech.com"], "S2 exactly one team notification was queued, to the Sales mailbox");
     const plain1 = decryptV1(assign1.keyCiphertext);
     check(mail1.every((m) => !(m.textBody ?? "").includes(plain1) && !(m.htmlBody ?? "").includes(plain1)), "S2 no queued email contains the licence key");
 
@@ -290,7 +292,7 @@ async function main() {
     await b.clickText("Update my basket to the current prices", "button");
     await b.waitFor(`document.body.innerText.includes('70.80')`, 30000, "new total shown");
     sum = await summary();
-    eq({ Subtotal: sum.Subtotal, Tax: sum.Tax, Total: sum.Total }, { Subtotal: "€59.00", Tax: "€11.80", Total: "€70.80" }, "S6 after accepting, the summary is 59.00 + 11.80 tax = 70.80 (server prices, not the browser's)");
+    eq({ Subtotal: sum.Subtotal, VAT: sum.VAT, Total: sum.Total }, { Subtotal: "€59.00", VAT: "€11.80", Total: "€70.80" }, "S6 after accepting, the summary is 59.00 + 11.80 tax = 70.80 (server prices, not the browser's)");
     eq((await openCarts()).map((c) => c.unit), [5900], "S6 database: the cart line was re-priced to 59.00");
     await sql(`UPDATE "VariantPrice" SET "sellingPriceCents" = 4900 WHERE "variantId" = $1`, [fixtureVariant.id]);
 

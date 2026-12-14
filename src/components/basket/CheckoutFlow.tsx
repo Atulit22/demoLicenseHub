@@ -1,5 +1,7 @@
 "use client";
 
+import { STORE_CURRENCY } from "@/lib/currency";
+import { site } from "@/lib/site";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
@@ -51,6 +53,7 @@ export function CheckoutFlow() {
   const [errors, setErrors] = useState<string[]>([]);
   const [restored, setRestored] = useState<"working" | "done" | "none" | null>(cancelledOrder ? "working" : null);
   // Discount code: what the customer typed, the code the server accepted (sent with every quote and the order), and why one was refused.
+  const [customerNote, setCustomerNote] = useState("");
   const [couponInput, setCouponInput] = useState("");
   const [coupon, setCoupon] = useState<string | null>(null);
   const [couponError, setCouponError] = useState<string | null>(null);
@@ -169,7 +172,7 @@ export function CheckoutFlow() {
       submitting.current = true;
       setBusy(true);
       setErrors([]);
-      const order = await placeOrder({ ...address, vatId: null }, orderKey.current, coupon);
+      const order = await placeOrder({ ...address, vatId: null }, orderKey.current, coupon, customerNote);
       if (!order.ok) {
         submitting.current = false;
         setBusy(false);
@@ -197,7 +200,7 @@ export function CheckoutFlow() {
       setRedirecting(true); // keep the page from showing an "empty basket" while the browser leaves
       window.location.assign(pay.data.redirectUrl ?? `/checkout/return?order=${encodeURIComponent(order.data.order.id)}`);
     },
-    [address, canPlace, refreshCart, coupon, method],
+    [address, canPlace, refreshCart, coupon, method, customerNote],
   );
 
   // ---------- PayPal (JavaScript SDK buttons) ----------
@@ -226,7 +229,7 @@ export function CheckoutFlow() {
   const paypalCreateOrder = useCallback(async (): Promise<string> => {
     submitting.current = true;
     setBusy(true);
-    const order = await placeOrder({ ...address, vatId: null }, orderKey.current, coupon);
+    const order = await placeOrder({ ...address, vatId: null }, orderKey.current, coupon, customerNote);
     if (!order.ok) {
       submitting.current = false;
       setBusy(false);
@@ -245,7 +248,7 @@ export function CheckoutFlow() {
       throw new Error(pay.ok ? "PayPal could not be opened. Nothing was charged. Please try again." : checkoutErrorText(pay.error.code, pay.status, pay.error.message));
     }
     return ref;
-  }, [address, coupon, refreshCart, abandonPaypalOrder]);
+  }, [address, coupon, refreshCart, abandonPaypalOrder, customerNote]);
 
   const paypalApprove = useCallback(async (): Promise<"done" | "restart"> => {
     const id = paypalOrder.current;
@@ -393,6 +396,11 @@ export function CheckoutFlow() {
       <section aria-labelledby="consent" className="space-y-3 rounded-store border border-line bg-surface px-5 py-5">
         <h2 id="consent" className="text-lg font-semibold tracking-tight">Before you pay</h2>
         <p className="rounded-store-sm bg-surface-muted px-3 py-2 text-sm text-fg-muted">{LEGAL.withdrawalNotice}</p>
+        <label className="block text-sm">
+          <span className="font-medium">Notes or requirements for this order <span className="font-normal text-fg-subtle">(optional)</span></span>
+          <textarea value={customerNote} onChange={(e) => setCustomerNote(e.target.value)} maxLength={1000} rows={3} className="mt-1 w-full rounded-store-sm border border-line-strong bg-surface px-3 py-2 text-sm" placeholder="For example: the email to deliver the licence to, activation help, or a quantity question. Never put a licence key or password here." />
+          <span className="text-xs text-fg-subtle">The Tresbizz team delivers your licence by email after reviewing your order; they see this note.</span>
+        </label>
         <label className="flex items-start gap-3 text-sm">
           <input type="checkbox" checked={terms} onChange={(e) => setTerms(e.target.checked)} className="mt-0.5 size-4" />
           <span>{LEGAL.termsLabel} <Link href="/terms" className="underline" target="_blank" rel="noopener">Terms of Sale</Link></span>
@@ -484,7 +492,8 @@ function Summary({ lines, itemCount, onEdit, quote }: { lines: ReturnType<typeof
         {quote && quote.discountCents > 0 && (
           <div className="flex justify-between text-success"><dt>Discount{quote.couponCode ? <span className="ml-1 font-mono text-xs">({quote.couponCode})</span> : null}</dt><dd className="font-mono tabular-nums">−{formatPrice(quote.discountCents)}</dd></div>
         )}
-        <div className="flex justify-between"><dt>Tax</dt><dd className="font-mono tabular-nums">{quote ? formatPrice(quote.taxCents) : "Calculated once you choose a country"}</dd></div>
+        <div className="flex justify-between"><dt>VAT</dt><dd className="font-mono tabular-nums">{quote ? formatPrice(quote.taxCents) : "Calculated once you choose a country"}</dd></div>
+        <p className="pt-1 text-xs text-fg-subtle">Prices are in {STORE_CURRENCY} and exclude VAT. {site.vatNote}.</p>
         <div className="flex justify-between border-t border-line pt-2 text-base font-semibold"><dt>Total</dt><dd className="font-mono tabular-nums">{quote ? formatPrice(quote.totalCents) : "—"}</dd></div>
       </dl>
     </section>

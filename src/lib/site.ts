@@ -13,8 +13,8 @@ export const site = {
   trademarkNotice: "Product names and trademarks belong to their owners. A listing does not mean Tresbizz is an authorised reseller.",
   /** Short price qualifier used next to prices. */
   priceNote: "excl. VAT",
-  /** Shown wherever totals appear. The tax engine is a later phase, so no rate is shown. */
-  vatNote: "VAT calculated at checkout",
+  /** Shown wherever totals appear. The 5% UAE rate is the price list's own statement; the amount charged comes from TAX_RULES_JSON at checkout. */
+  vatNote: "5% VAT applies to customers within the UAE; VAT is calculated at checkout",
   /**
    * Legal and contact details, shown in the footer only for the fields that are set. Left null on
    * purpose: they come from Tresbizz, and nothing here may be invented.

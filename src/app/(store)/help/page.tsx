@@ -1,3 +1,4 @@
+import { STORE_CURRENCY } from "@/lib/currency";
 import Link from "next/link";
 import type { ReactNode } from "react";
 import { PageHeader } from "@/components/layout/PageHeader";
@@ -59,7 +60,7 @@ export default function HelpPage() {
         <Terms rows={(Object.keys(AVAILABILITY_TEXT) as AvailabilityStatus[]).map((s) => [AVAILABILITY_TEXT[s], AVAILABILITY_HELP[s]])} />
       </Block>
       <Block id="prices" title="Prices and VAT">
-        <p>Prices are shown in euro and exclude VAT. {site.vatNote}.</p>
+        <p>Prices are shown in {STORE_CURRENCY} and exclude VAT. {site.vatNote}.</p>
         <p>Some products are listed for reference before {site.name} has confirmed supply or a price. They show no price and cannot be added to the basket. A publisher’s own list price, where one is shown, is labelled as such and is not a {site.name} offer.</p>
       </Block>
       <Block id="lists" title="Basket, saved products and compare">

@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { Suspense } from "react";
+import { orderStatusLabel } from "@/lib/admin/format";
 import { EmptyState, FilterForm, LinkCell, opts, PageHead, Pager, Panel, SearchField, SelectField, SortTh, StatusBadge, Td, TableSkeleton, TableWrap, Th, tableClass, trClass } from "@/components/admin/ui";
 import { formatDateTime, formatMoney } from "@/lib/admin/format";
 import * as q from "@/server/admin/queries";
@@ -14,7 +15,7 @@ const FULFILMENT = ["unfulfilled", "processing", "fulfilled", "failed"];
 export default function OrdersPage({ searchParams }: { searchParams: SP }) {
   return (
     <>
-      <PageHead title="Orders" description="Real orders only, as they were sold. Orders are read-only here: nothing in this application changes an order, its prices or its payment." />
+      <PageHead title="Orders" description={<>Real orders only, as they were sold: items, prices and payment are read-only here. Open an order to record its manual fulfilment. <Link href="/admin/orders?payment=paid&fulfilment=unfulfilled" className="font-medium text-primary hover:underline">Show orders awaiting manual fulfilment</Link></>} />
       <Suspense fallback={<TableSkeleton label="Loading orders" />}>
         <Content searchParams={searchParams} />
       </Suspense>
@@ -61,7 +62,7 @@ async function Content({ searchParams }: { searchParams: SP }) {
                     <Td><LinkCell href={`/admin/orders/${o.id}`}>{o.orderNumber}</LinkCell><div className="text-xs text-fg-muted">{o.itemCount} {o.itemCount === 1 ? "line" : "lines"}</div></Td>
                     <Td><Link href={`/admin/customers/${o.customer.id}`} className="hover:underline">{o.customer.email}</Link></Td>
                     <Td className="whitespace-nowrap text-fg-muted">{formatDateTime(o.createdAt)}</Td>
-                    <Td><StatusBadge value={o.status} /></Td>
+                    <Td><StatusBadge value={o.status} label={orderStatusLabel(o)} /></Td>
                     <Td align="right">{formatMoney(o.subtotalCents, o.currency)}</Td>
                     <Td align="right">{formatMoney(o.taxCents, o.currency)}</Td>
                     <Td align="right"><strong>{formatMoney(o.totalCents, o.currency)}</strong></Td>

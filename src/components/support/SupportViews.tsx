@@ -7,6 +7,7 @@ import { Notice } from "@/components/auth/fields";
 import { Button, ButtonLink } from "@/components/ui/Button";
 import { api } from "@/lib/auth/client";
 import { cx } from "@/lib/cx";
+import { STORE_CURRENCY } from "@/lib/currency";
 
 // The signed-in customer's support requests. Every request goes to /api/support, which answers only for the caller's own tickets and
 // orders; nothing here decides access.
@@ -127,9 +128,12 @@ export function NewTicketForm() {
   const router = useRouter();
   const [orders, setOrders] = useState<OrderOption[]>([]);
   const [orderId, setOrderId] = useState(search.get("order") ?? "");
+  // "Request a quotation" on a product that cannot be ordered online opens this form with the product named (the team prices it by hand).
+  const quote = (search.get("quote") ?? "").replace(/[\u0000-\u001f]/g, "").trim().slice(0, 100);
+  const quoteRef = (search.get("ref") ?? "").replace(/[^A-Za-z0-9_-]/g, "").slice(0, 80);
   const [wantsRefund, setWantsRefund] = useState(search.get("refund") === "1");
   const [items, setItems] = useState<OrderItem[]>([]);
-  const [currency, setCurrency] = useState("EUR");
+  const [currency, setCurrency] = useState<string>(STORE_CURRENCY);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -223,11 +227,11 @@ export function NewTicketForm() {
 
       <div>
         <label htmlFor="subject" className="mb-1 block text-sm font-medium">Subject</label>
-        <input id="subject" name="subject" required minLength={3} maxLength={150} className={cx(areaClass, "h-10")} defaultValue={wantsRefund && selected ? `Refund request for order ${selected.orderNumber}` : ""} key={wantsRefund ? "r" : "n"} />
+        <input id="subject" name="subject" required minLength={3} maxLength={150} className={cx(areaClass, "h-10")} defaultValue={wantsRefund && selected ? `Refund request for order ${selected.orderNumber}` : quote ? `Quotation request: ${quote}` : ""} key={wantsRefund ? "r" : "n"} />
       </div>
       <div>
         <label htmlFor="message" className="mb-1 block text-sm font-medium">Message</label>
-        <textarea id="message" name="message" required minLength={10} maxLength={5000} rows={7} className={areaClass} aria-describedby="message-hint" />
+        <textarea id="message" name="message" required minLength={10} maxLength={5000} rows={7} className={areaClass} aria-describedby="message-hint" defaultValue={quote ? `I would like a quotation for ${quote}${quoteRef ? ` (product reference: ${quoteRef})` : ""}.\nQuantity: \nTerm / licence details: \nCompany name: ` : undefined} />
         <p id="message-hint" className="mt-1 text-xs text-fg-muted">Describe what happened. Never paste a full licence key or a password here.</p>
       </div>
       {error && <Notice kind="error">{error}</Notice>}

@@ -1,6 +1,7 @@
 "use client";
 
 import { Check, Plus } from "lucide-react";
+import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/Button";
 import { cx } from "@/lib/cx";
@@ -92,6 +93,11 @@ export function AddToBasketButton({ productId, name, availability, quantity = 1,
         {justAdded && <Check className="size-4" aria-hidden />}
         {!inStock ? unavailableText : justAdded ? "Added to basket" : "Add to basket"}
       </Button>
+      {!inStock && (
+        <Link href={`/account/support/new?quote=${encodeURIComponent(name)}&ref=${encodeURIComponent(productId)}`} className="mt-3 flex h-11 w-full items-center justify-center rounded-store-sm border border-line-strong text-sm font-semibold hover:bg-surface-muted focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary">
+          Request a quotation
+        </Link>
+      )}
       <p role="status" className="mt-2 min-h-5 text-xs text-fg-muted">
         {error && <span className="block text-danger">{error}</span>}
         {inBasket > 0 && (

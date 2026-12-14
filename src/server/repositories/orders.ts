@@ -129,6 +129,8 @@ export interface CreateOrderRequest {
   limits?: { firstOrderCapCents: number | null; dailySpendCapCents: number | null };
   /** A discount code as the customer typed it. Checked (and its use counted) under a lock in the order's own transaction. */
   couponCode?: string | null;
+  /** What the customer typed in the checkout note box (already validated: trimmed, at most 1000 characters). Shown to staff only. */
+  customerNote?: string | null;
   now: Date;
 }
 
@@ -185,6 +187,7 @@ export async function createOrderFromCart(client: PrismaClient, req: CreateOrder
             billingAddress: o.billingAddress as unknown as Prisma.InputJsonValue,
             shippingAddress: o.shippingAddress ? (o.shippingAddress as unknown as Prisma.InputJsonValue) : undefined,
             idempotencyKey: req.idempotencyKey,
+            customerNote: req.customerNote ?? null,
             ...(req.consent ? { termsVersion: req.consent.termsVersion, termsAcceptedAt: req.now, withdrawalAckVersion: req.consent.withdrawalVersion, withdrawalAckAt: req.now, consentIpHash: req.consent.ipHash } : {}),
             items: { create: o.items.map((l) => ({ id: l.id, variantId: l.variantId, productName: l.productName, variantLabel: l.variantLabel, publisherName: l.publisherName, sku: l.sku, productSnapshot: l.productSnapshot as unknown as Prisma.InputJsonValue, quantity: l.quantity, unitPriceCents: l.unitPriceCents, taxRateBps: l.taxRateBps, discountCents: l.discountCents, taxCents: l.taxCents, totalCents: l.totalCents })) },
             events: { create: o.events.map((e) => ({ fromStatus: e.from, toStatus: e.to, actor: e.actor, reason: e.reason, createdAt: e.at })) },

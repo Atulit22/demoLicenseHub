@@ -2,6 +2,7 @@
 // without bundling the catalogue data. Client components import from here, never from lib/catalogue.
 
 import type { AvailabilityStatus, BasketProduct, LicenceType, ProductKind, ProductView, Region, Sort } from "@/types/catalogue";
+import { STORE_CURRENCY, STORE_LOCALE } from "./currency";
 
 export const LICENCE_TYPE_LABEL: Record<LicenceType, string> = {
   subscription: "Subscription",
@@ -42,7 +43,7 @@ export const PRICE_UNKNOWN = "Price unavailable";
 
 export function formatPrice(priceCents: number | null): string {
   if (priceCents === null) return PRICE_UNKNOWN;
-  return new Intl.NumberFormat("en-IE", { style: "currency", currency: "EUR" }).format(priceCents / 100);
+  return new Intl.NumberFormat(STORE_LOCALE, { style: "currency", currency: STORE_CURRENCY }).format(priceCents / 100);
 }
 
 /** Unknown licence information is shown as such, never as a default. */

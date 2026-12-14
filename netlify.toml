@@ -13,6 +13,9 @@
 [build.environment]
   NODE_VERSION = "22"
   NEXT_TELEMETRY_DISABLED = "1"
+# The ONE currency the shop sells in (AED and USD prices are both stored from the price list; USD is chosen because both Stripe and PayPal accept it,
+# PayPal does not accept AED). Inlined at build time: change it here, not in the dashboard.
+NEXT_PUBLIC_STORE_CURRENCY = "USD"
 
 # Scheduled functions live in netlify/functions/jobs-*.mts; each carries its own cron in `config.schedule` (UTC) and
 # calls POST /api/internal/jobs/<name> with the existing JOBS_SECRET bearer authentication.

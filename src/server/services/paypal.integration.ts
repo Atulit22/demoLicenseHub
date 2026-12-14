@@ -509,7 +509,7 @@ test("PayPal: a successful capture marks the order paid and holds its key, but d
   assert.equal(pp.orders.get(b.ppOrder)!.captures.length, 1, "the money WAS taken, exactly once");
   assert.equal(await assigned(), 0, "but no licence was assigned");
   assert.equal(await t.db.licenceInventory.count({ where: { status: "reserved" } }), 1, "the key stays held for this order");
-  assert.deepEqual((await t.db.emailOutbox.findMany()).map((m) => m.template), ["payment_received"]);
+  assert.deepEqual((await t.db.emailOutbox.findMany({ where: { template: { not: "team_new_order" } } })).map((m) => m.template), ["payment_received"]);
   // repeating the capture still delivers nothing
   assert.equal((await capture(b.as, b.order.id)).status, 200);
   assert.equal(await assigned(), 0);
@@ -521,7 +521,7 @@ test("PayPal: a successful capture marks the order paid and holds its key, but d
   const done = await shop().fulfilmentPost(req("POST", "/api/fulfilment", { as: "admin:test-admin", body: { orderId: b.order.id, keys: await staffChoice(t.db, b.order.id) } }));
   assert.equal(done.status, 200, JSON.stringify(await json(done)));
   assert.deepEqual([(await orderRow(b.order.id)).fulfilmentStatus, await assigned()], ["fulfilled", 1]);
-  assert.deepEqual((await t.db.emailOutbox.findMany({ orderBy: { createdAt: "asc" } })).map((m) => m.template), ["payment_received", "licence_ready"]);
+  assert.deepEqual((await t.db.emailOutbox.findMany({ where: { template: { not: "team_new_order" } }, orderBy: { createdAt: "asc" } })).map((m) => m.template), ["payment_received", "licence_ready"]);
   assert.deepEqual(await inventoryViolations(t), []);
 });
 
@@ -536,7 +536,7 @@ test("Stripe: a paid checkout webhook (and its redelivery) marks the order paid,
   assert.deepEqual([row.paymentStatus, row.fulfilmentStatus], ["paid", "unfulfilled"]);
   assert.equal(await assigned(), 0);
   assert.equal((await t.db.payment.findFirstOrThrow({ where: { provider: "stripe" } })).providerTransactionId, "pi_manual_1", "the transaction id is still kept for reconciliation");
-  assert.deepEqual((await t.db.emailOutbox.findMany()).map((m) => m.template), ["payment_received"]);
+  assert.deepEqual((await t.db.emailOutbox.findMany({ where: { template: { not: "team_new_order" } } })).map((m) => m.template), ["payment_received"]);
   assert.equal((await staffFulfil(t.db, s.order.id)).ok, true);
   assert.deepEqual([(await orderRow(s.order.id)).fulfilmentStatus, await assigned()], ["fulfilled", 1]);
 });
@@ -556,7 +556,7 @@ test("SCHEDULED JOBS: the stale-payment job and the reconciliation job settle a 
   assert.equal(await assigned(), 0, "the stale-payment job assigned nothing");
   assert.equal(await t.db.licenceAssignment.count(), 0);
   assert.equal(await t.db.licenceInventory.count({ where: { status: "reserved" } }), 1, "the key is held, not selected");
-  assert.deepEqual((await t.db.emailOutbox.findMany()).map((m) => m.template), ["payment_received"]);
+  assert.deepEqual((await t.db.emailOutbox.findMany({ where: { template: { not: "team_new_order" } } })).map((m) => m.template), ["payment_received"]);
 
   // Reconciliation, repeatedly, still never delivers.
   await reconcilePayments(jobCtx(65));

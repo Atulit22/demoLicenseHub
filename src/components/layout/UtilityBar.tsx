@@ -4,6 +4,7 @@ import { UtilityAccount } from "@/components/auth/AccountMenu";
 import { CompareLink } from "@/components/compare/CompareCount";
 import { WishlistLink } from "@/components/wishlist/WishlistCount";
 import { mainNav, utilityNav } from "@/lib/site";
+import { STORE_CURRENCY } from "@/lib/currency";
 
 const item = "inline-flex items-center gap-1.5 py-1.5 hover:text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-tb-orange";
 
@@ -35,8 +36,8 @@ export function UtilityBar() {
               </Link>
             </li>
           ))}
-          <li className="hidden sm:block" title="Prices are shown in euro. Other languages and currencies are not available yet.">
-            English · EUR
+          <li className="hidden sm:block" title={`Prices are shown in ${STORE_CURRENCY}, excluding VAT. Other languages and currencies are not available yet.`}>
+            English · {STORE_CURRENCY}
           </li>
           <li>
             <UtilityAccount />

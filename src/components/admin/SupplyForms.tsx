@@ -5,6 +5,7 @@ import { useId, useState, type FormEvent } from "react";
 import { parseMoneyInput } from "@/lib/admin/format";
 import { adminCall } from "@/lib/admin/client";
 import { call, Check, ConfirmAction, QuietButton, SaveMessage, SelectInput, SubmitButton, TextInput, useSaver } from "./FormKit";
+import { STORE_CURRENCY } from "@/lib/currency";
 
 const SUPPLIER_TYPES = [
   { value: "publisher", label: "Publisher" },
@@ -229,7 +230,7 @@ export function CostForm({ mappingId }: { mappingId: string }) {
   return (
     <form onSubmit={submit} className="grid items-end gap-3 sm:grid-cols-[1fr_8rem_auto]" noValidate>
       <TextInput label="Supplier cost (excl. VAT)" name="cost" inputMode="decimal" error={errors.cost} hint="What Tresbizz pays per licence. A new entry; earlier costs stay in the history." />
-      <TextInput label="Currency" name="currency" defaultValue="EUR" maxLength={3} error={errors.currency} />
+      <TextInput label="Currency" name="currency" defaultValue={STORE_CURRENCY} maxLength={3} error={errors.currency} />
       <div className="flex items-center gap-3">
         <SubmitButton busy={busy}>Record cost</SubmitButton>
       </div>

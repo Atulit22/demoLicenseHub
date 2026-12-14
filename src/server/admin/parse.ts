@@ -639,3 +639,30 @@ export function parseRefundRequest(body: unknown): Result<RefundBody> {
   if (body.revealedAcknowledged !== undefined && typeof body.revealedAcknowledged !== "boolean") errors.push("revealedAcknowledged must be true or false");
   return errors.length ? fail(...errors) : ok({ amountCents: body.amountCents as number, reason: reason!, orderItemId, revealedAcknowledged: body.revealedAcknowledged === true });
 }
+
+/**
+ * The team's manual-fulfilment form for ONE order. `action`: "note" saves the internal note and the activation flag, "processing" marks work as started,
+ * "fulfil" records that the licence was delivered by hand. Fulfilling needs confirm: true AND an explicit activationRequired (true or false), so the
+ * team can never tick "fulfilled" without saying whether activation was needed. The note is internal and must never hold a licence key.
+ */
+export interface ManualFulfilmentBody {
+  action: "note" | "processing" | "fulfil";
+  note: string | null;
+  activationRequired: boolean | null;
+}
+
+export function parseManualFulfilment(body: unknown): Result<ManualFulfilmentBody> {
+  const r = asRecord(body);
+  if (!r.ok) return r;
+  const errors = unknownKeys(r.value, ["action", "note", "activationRequired", "confirm"]);
+  const action = r.value.action;
+  if (action !== "note" && action !== "processing" && action !== "fulfil") errors.push("action must be note, processing or fulfil");
+  const note = nullableText(r.value, "note", errors, 2000) ?? null;
+  const ar = r.value.activationRequired;
+  if (ar !== undefined && ar !== null && typeof ar !== "boolean") errors.push("activationRequired must be true or false");
+  if (action === "fulfil") {
+    if (r.value.confirm !== true) errors.push("confirm must be true: tick that the licence was delivered to the customer");
+    if (typeof ar !== "boolean") errors.push("activationRequired must be true or false (was activation required for this product?)");
+  }
+  return errors.length ? fail(...errors) : ok({ action: action as ManualFulfilmentBody["action"], note, activationRequired: typeof ar === "boolean" ? ar : null });
+}

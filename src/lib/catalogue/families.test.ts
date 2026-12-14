@@ -210,6 +210,8 @@ test("no customer-facing source shows the old internal project name (the brand i
 });
 
 test("VAT is never shown as a rate", () => {
-  const offenders = files(SRC).filter((f) => /VAT \(\d|Demo VAT|\d+% VAT/i.test(code(f))).map((f) => relative(SRC, f));
+  // The ONE place a rate may be written is lib/site.ts, quoting the client's price list ("5% VAT is applicable for customers within the UAE"); the amount
+  // charged always comes from TAX_RULES_JSON, never from this text.
+  const offenders = files(SRC).filter((f) => !/[\\/]lib[\\/]site\.ts$/.test(f)).filter((f) => /VAT \(\d|Demo VAT|\d+% VAT/i.test(code(f))).map((f) => relative(SRC, f));
   assert.deepEqual(offenders, []);
 });

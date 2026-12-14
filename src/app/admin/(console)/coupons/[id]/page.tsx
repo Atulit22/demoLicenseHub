@@ -8,6 +8,7 @@ import { couponState, describeCouponValue } from "@/lib/admin/coupon";
 import { can } from "@/server/admin/pageAuth";
 import * as q from "@/server/admin/queries";
 import { guard, idOf, type IdParams } from "../../_lib/guard";
+import { STORE_CURRENCY } from "@/lib/currency";
 
 export const metadata = { title: "Discount code" };
 
@@ -38,7 +39,7 @@ async function Content({ params }: { params: IdParams }) {
           <Panel title="Use">
             <KV columns={3} items={[
               { label: "Uses (live orders)", value: c.maxRedemptions ? `${c.uses} of ${c.maxRedemptions}` : c.uses },
-              { label: "Discount given", value: formatMoney(c.discountGivenCents, c.currency ?? "EUR") },
+              { label: "Discount given", value: formatMoney(c.discountGivenCents, c.currency ?? STORE_CURRENCY) },
               { label: "Created", value: formatDateTime(c.createdAt) },
             ]} />
           </Panel>

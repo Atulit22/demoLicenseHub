@@ -40,8 +40,8 @@ export interface OrderView {
 
 export const quoteCart = (countryCode: string, couponCode: string | null = null) => api<{ quote: Quote }>("/api/cart/quote", { method: "POST", body: couponCode ? { countryCode, couponCode } : { countryCode } });
 
-export const placeOrder = (address: BillingAddress, idempotencyKey: string, couponCode: string | null = null) =>
-  api<{ order: OrderView }>("/api/orders", { method: "POST", body: { billingAddress: address, consent: currentConsent(), ...(couponCode ? { couponCode } : {}) }, headers: { "Idempotency-Key": idempotencyKey } });
+export const placeOrder = (address: BillingAddress, idempotencyKey: string, couponCode: string | null = null, customerNote: string | null = null) =>
+  api<{ order: OrderView }>("/api/orders", { method: "POST", body: { billingAddress: address, consent: currentConsent(), ...(couponCode ? { couponCode } : {}), ...(customerNote && customerNote.trim() ? { customerNote: customerNote.trim() } : {}) }, headers: { "Idempotency-Key": idempotencyKey } });
 
 /** Starts the payment with the chosen method (`provider` = a key from the commerce status; omitted = the shop's default). */
 export const startPayment = (orderId: string, idempotencyKey: string, provider?: string) =>

@@ -18,6 +18,8 @@ export const EMAIL_STAGES = [
   { template: "payment_received", label: "Payment received (automatic receipt)" },
   { template: "welcome", label: "Welcome email (sent by the team)" },
   { template: "licence_ready", label: "Licence ready (sent when the licence is assigned)" },
+  { template: "team_new_order", label: "Team notification (new order, to the Tresbizz sales mailbox)" },
+  { template: "order_fulfilled", label: "Order fulfilled (sent when the team records manual delivery)" },
 ] as const;
 
 export type EmailStageTemplate = (typeof EMAIL_STAGES)[number]["template"];

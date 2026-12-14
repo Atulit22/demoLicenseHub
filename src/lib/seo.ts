@@ -8,6 +8,7 @@
 //     "</script><script>..." can never close the tag.
 
 import type { ProductView } from "@/types/catalogue";
+import { STORE_CURRENCY } from "./currency";
 
 export interface ProductJsonLdInput extends Pick<ProductView, "name" | "slug" | "sku" | "description" | "priceCents" | "priceBasis" | "image"> {
   publisher: { name: string };
@@ -37,9 +38,9 @@ export function productJsonLd(p: ProductJsonLdInput, siteUrl: string | null): Re
           offers: {
             "@type": "Offer",
             ...(url ? { url } : {}),
-            priceCurrency: "EUR",
+            priceCurrency: STORE_CURRENCY,
             price: ((p.priceCents as number) / 100).toFixed(2),
-            priceSpecification: { "@type": "PriceSpecification", price: ((p.priceCents as number) / 100).toFixed(2), priceCurrency: "EUR", valueAddedTaxIncluded: false },
+            priceSpecification: { "@type": "PriceSpecification", price: ((p.priceCents as number) / 100).toFixed(2), priceCurrency: STORE_CURRENCY, valueAddedTaxIncluded: false },
             availability: p.availability.status === "low-stock" ? "https://schema.org/LimitedAvailability" : "https://schema.org/InStock",
           },
         }

@@ -45,7 +45,8 @@ async function importKeys(sku: string, keys: string[]) {
   assert.equal((await admin().licenceImport(req("POST", "/api/admin/licences/import", { body: { mode: "commit", format: "csv", content: csv } }))).status, 201);
 }
 const keyStates = async () => Object.fromEntries((await t.db.licenceInventory.groupBy({ by: ["status"], _count: true })).map((g) => [g.status, g._count]));
-const mails = async () => (await t.db.emailOutbox.findMany({ orderBy: { createdAt: "asc" } })).map((m) => m.template);
+// the customer-facing messages; the team notification (team_new_order) is covered in manualFulfilment.integration.ts
+const mails = async () => (await t.db.emailOutbox.findMany({ where: { template: { not: "team_new_order" } }, orderBy: { createdAt: "asc" } })).map((m) => m.template);
 const orderRow = (id: string) => t.db.order.findUniqueOrThrow({ where: { id } });
 
 /** A customer with a paid-for order, settled through the fake provider's signed event (the path a Stripe or PayPal webhook takes). */

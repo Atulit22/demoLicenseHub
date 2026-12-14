@@ -63,7 +63,7 @@ export type HoldCheck = { ok: true; keyIds: string[] } | { ok: false; reason: "m
  * that has not run out at `now`. The rows are locked FOR UPDATE (in id order) until the transaction ends, so while the caller
  * decides: the expiry sweep skips them (releaseExpiredReservations uses SKIP LOCKED), another buyer's reserve skips them, and a
  * sweep or buyer that got there first has already changed the rows, which this read then sees (a missing or reassigned key is
- * `missing`, never a stale success). Nothing is written here.
+ * `missing`, never a stale success). A line whose product has NO inventory rows at all is a manual-fulfilment line and needs no hold. Nothing is written here.
  */
 export async function lockAndCheckHold(tx: Prisma.TransactionClient, lines: readonly HeldLine[], now: Date): Promise<HoldCheck> {
   if (lines.length === 0) return { ok: false, reason: "missing" };
@@ -76,7 +76,12 @@ export async function lockAndCheckHold(tx: Prisma.TransactionClient, lines: read
   for (const r of rows) byLine.set(r.reservedForOrderItemId, [...(byLine.get(r.reservedForOrderItemId) ?? []), r]);
   for (const line of lines) {
     const keys = byLine.get(line.id) ?? [];
-    if (keys.length === 0) return { ok: false, reason: "missing" };
+    if (keys.length === 0) {
+      // MANUAL-FULFILMENT LINE: a product with no licence inventory at all (Tresbizz does not pre-load keys) has nothing to hold; the team delivers
+      // the licence by hand after payment. A product that DOES have inventory rows but holds none for this line has lost its hold: still "missing".
+      if ((await tx.licenceInventory.count({ where: { variantId: line.variantId } })) === 0) continue;
+      return { ok: false, reason: "missing" };
+    }
     if (keys.some((k) => k.status !== "reserved")) return { ok: false, reason: "not_reserved" };
     if (keys.some((k) => k.variantId !== line.variantId)) return { ok: false, reason: "wrong_product" };
     if (keys.length !== line.quantity) return { ok: false, reason: "wrong_quantity" };
