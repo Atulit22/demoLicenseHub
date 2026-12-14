@@ -131,6 +131,8 @@ export interface CreateOrderRequest {
   couponCode?: string | null;
   /** What the customer typed in the checkout note box (already validated: trimmed, at most 1000 characters). Shown to staff only. */
   customerNote?: string | null;
+  /** The phone number from the checkout form (validated by parseCustomerPhone), or null. Shown to staff and in the team notification only. */
+  customerPhone?: string | null;
   now: Date;
 }
 
@@ -188,6 +190,7 @@ export async function createOrderFromCart(client: PrismaClient, req: CreateOrder
             shippingAddress: o.shippingAddress ? (o.shippingAddress as unknown as Prisma.InputJsonValue) : undefined,
             idempotencyKey: req.idempotencyKey,
             customerNote: req.customerNote ?? null,
+            customerPhone: req.customerPhone ?? null,
             ...(req.consent ? { termsVersion: req.consent.termsVersion, termsAcceptedAt: req.now, withdrawalAckVersion: req.consent.withdrawalVersion, withdrawalAckAt: req.now, consentIpHash: req.consent.ipHash } : {}),
             items: { create: o.items.map((l) => ({ id: l.id, variantId: l.variantId, productName: l.productName, variantLabel: l.variantLabel, publisherName: l.publisherName, sku: l.sku, productSnapshot: l.productSnapshot as unknown as Prisma.InputJsonValue, quantity: l.quantity, unitPriceCents: l.unitPriceCents, taxRateBps: l.taxRateBps, discountCents: l.discountCents, taxCents: l.taxCents, totalCents: l.totalCents })) },
             events: { create: o.events.map((e) => ({ fromStatus: e.from, toStatus: e.to, actor: e.actor, reason: e.reason, createdAt: e.at })) },

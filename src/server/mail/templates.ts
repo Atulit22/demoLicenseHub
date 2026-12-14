@@ -156,7 +156,22 @@ export interface OrderEmailDetails extends OrderRef {
   paymentReference: string | null;
   invoiceNumber: string | null;
   customerNote: string | null;
+  /** The phone number from checkout (null = not given). */
+  customerPhone?: string | null;
+  /** The billing details as they were at order time (the country is the one tax was worked out for). */
+  billing?: { name: string; company: string | null; line1: string; line2: string | null; city: string; region: string | null; postalCode: string | null; countryCode: string; vatId: string | null } | null;
+  /** The signed, expiring invoice link (commerce/invoiceLink.ts); null = none could be made, the email points at the account page instead. */
+  invoiceUrl?: string | null;
 }
+
+const countryLabel = (code: string): string => {
+  try {
+    const name = new Intl.DisplayNames(["en"], { type: "region" }).of(code);
+    return name && name !== code ? `${name} (${code})` : code;
+  } catch {
+    return code;
+  }
+};
 
 const lineText = (l: OrderEmailLine, currency: string) => `- ${l.name}${l.variantLabel ? ` (${l.variantLabel})` : ""} x ${l.quantity} @ ${money(l.unitPriceCents, currency)} = ${money(l.netCents, currency)}`;
 const totalsText = (o: OrderEmailDetails) => [
@@ -175,7 +190,9 @@ export const orderConfirmationEmail = (o: OrderEmailDetails, siteUrl: string | n
     `Thank you for your order ${o.orderNumber}. Your payment was received.`,
     ["Order details", ...o.lines.map((l) => lineText(l, o.currency)), totalsText(o)].join("\n"),
     `Payment: ${o.paymentStatus === "paid" ? "Paid" : o.paymentStatus}${o.paymentProvider ? ` by ${o.paymentProvider}` : ""}${o.paymentReference ? ` (reference ${o.paymentReference})` : ""}. Currency: ${o.currency}.`,
-    `Invoice${o.invoiceNumber ? ` ${o.invoiceNumber}` : ""}: download the PDF from your account: ${accountUrl(siteUrl, "/account/orders")}`,
+    o.invoiceUrl
+      ? `Invoice${o.invoiceNumber ? ` ${o.invoiceNumber}` : ""}: download the PDF with this secure link (no sign-in needed; keep it private, it expires after a year): ${o.invoiceUrl}`
+      : `Invoice${o.invoiceNumber ? ` ${o.invoiceNumber}` : ""}: download the PDF from your account: ${accountUrl(siteUrl, "/account/orders")}`,
     "What happens next: our team checks each order and then sends your licence key by email to this address. Your licence is not in this message. If your product needs activation we will help you with it. You do not need to do anything else.",
   ]);
 
@@ -189,7 +206,8 @@ export const teamOrderEmail = (o: OrderEmailDetails, siteUrl: string | null): Re
       `Order ID: ${o.orderId}`,
       `Order number: ${o.orderNumber}`,
       `Order date (UTC): ${o.placedAt.toISOString().replace("T", " ").slice(0, 19)}`].join("\n"),
-    ["Customer", `Name: ${o.customerName ?? "(not given)"}`, `Email: ${o.customerEmail}`].join("\n"),
+    ["Customer", `Name: ${o.customerName ?? "(not given)"}`, `Email: ${o.customerEmail}`, `Phone: ${o.customerPhone ?? "(not given)"}`, ...(o.billing ? [`Country: ${countryLabel(o.billing.countryCode)}`] : [])].join("\n"),
+    ...(o.billing ? [["Billing details", ...(o.billing.company ? [`Company: ${o.billing.company}`] : []), `Name: ${o.billing.name}`, `Address: ${[o.billing.line1, o.billing.line2, o.billing.city, o.billing.region, o.billing.postalCode].filter(Boolean).join(", ")}`, ...(o.billing.vatId ? [`VAT ID: ${o.billing.vatId}`] : [])].join("\n")] : []),
     ["Purchased", ...o.lines.map((l) => lineText(l, o.currency)), totalsText(o)].join("\n"),
     [`Order amount: ${money(o.totalCents, o.currency)}`, `Currency: ${o.currency}`, `Payment status: ${o.paymentStatus}${o.paymentProvider ? ` (${o.paymentProvider}${o.paymentReference ? `, ${o.paymentReference}` : ""})` : ""}`, ...(o.invoiceNumber ? [`Invoice: ${o.invoiceNumber}`] : [])].join("\n"),
     ["Customer requirements / notes:", o.customerNote ? o.customerNote : "(none)"].join("\n"),

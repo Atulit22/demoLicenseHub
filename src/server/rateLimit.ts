@@ -35,6 +35,8 @@ export const DEFAULT_LIMITS = {
   payment: { limit: 20, windowSec: 600 },
   reveal: { limit: 30, windowSec: 600 },
   orderCancel: { limit: 10, windowSec: 600 },
+  // The signed invoice link in the confirmation email (GET /api/invoices/<token>), per client address. The token has 256 bits of MAC, so this limits load, not guessing.
+  invoiceLink: { limit: 60, windowSec: 600 },
   // Order creation (POST /api/orders). Every request that passes the other gates counts, a retried one included: 10 per customer per 10
   // minutes is generous for a person (a few price or tax corrections, a retry after a timeout) and bounds one account's stock holding and code
   // guessing. The address budget is looser because many customers can share one (an office, a mobile carrier) and it is counted after the

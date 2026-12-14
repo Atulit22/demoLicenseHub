@@ -54,6 +54,7 @@ export function CheckoutFlow() {
   const [restored, setRestored] = useState<"working" | "done" | "none" | null>(cancelledOrder ? "working" : null);
   // Discount code: what the customer typed, the code the server accepted (sent with every quote and the order), and why one was refused.
   const [customerNote, setCustomerNote] = useState("");
+  const [customerPhone, setCustomerPhone] = useState("");
   const [couponInput, setCouponInput] = useState("");
   const [coupon, setCoupon] = useState<string | null>(null);
   const [couponError, setCouponError] = useState<string | null>(null);
@@ -163,7 +164,9 @@ export function CheckoutFlow() {
     setResent("sent");
   }, []);
 
-  const canPlace = verified && Boolean(quote) && terms && withdrawal && !busy && !redirecting && address.name.trim() !== "" && address.line1.trim() !== "" && address.city.trim() !== "" && Boolean(country);
+  const phoneDigits = customerPhone.replace(/\D/g, "").length;
+  const phoneOk = /^\+?[0-9 ()\-.]+$/.test(customerPhone.trim()) && phoneDigits >= 6 && phoneDigits <= 20;
+  const canPlace = verified && Boolean(quote) && terms && withdrawal && !busy && !redirecting && address.name.trim() !== "" && address.line1.trim() !== "" && address.city.trim() !== "" && Boolean(country) && phoneOk;
 
   const submit = useCallback(
     async (e: FormEvent) => {
@@ -172,7 +175,7 @@ export function CheckoutFlow() {
       submitting.current = true;
       setBusy(true);
       setErrors([]);
-      const order = await placeOrder({ ...address, vatId: null }, orderKey.current, coupon, customerNote);
+      const order = await placeOrder({ ...address, vatId: null }, orderKey.current, coupon, customerNote, customerPhone);
       if (!order.ok) {
         submitting.current = false;
         setBusy(false);
@@ -200,7 +203,7 @@ export function CheckoutFlow() {
       setRedirecting(true); // keep the page from showing an "empty basket" while the browser leaves
       window.location.assign(pay.data.redirectUrl ?? `/checkout/return?order=${encodeURIComponent(order.data.order.id)}`);
     },
-    [address, canPlace, refreshCart, coupon, method, customerNote],
+    [address, canPlace, refreshCart, coupon, method, customerNote, customerPhone],
   );
 
   // ---------- PayPal (JavaScript SDK buttons) ----------
@@ -229,7 +232,7 @@ export function CheckoutFlow() {
   const paypalCreateOrder = useCallback(async (): Promise<string> => {
     submitting.current = true;
     setBusy(true);
-    const order = await placeOrder({ ...address, vatId: null }, orderKey.current, coupon, customerNote);
+    const order = await placeOrder({ ...address, vatId: null }, orderKey.current, coupon, customerNote, customerPhone);
     if (!order.ok) {
       submitting.current = false;
       setBusy(false);
@@ -248,7 +251,7 @@ export function CheckoutFlow() {
       throw new Error(pay.ok ? "PayPal could not be opened. Nothing was charged. Please try again." : checkoutErrorText(pay.error.code, pay.status, pay.error.message));
     }
     return ref;
-  }, [address, coupon, refreshCart, abandonPaypalOrder, customerNote]);
+  }, [address, coupon, refreshCart, abandonPaypalOrder, customerNote, customerPhone]);
 
   const paypalApprove = useCallback(async (): Promise<"done" | "restart"> => {
     const id = paypalOrder.current;
@@ -375,6 +378,7 @@ export function CheckoutFlow() {
         )}
         <div className="mt-4 grid gap-4 sm:grid-cols-2">
           <Field label="Full name" name="name" autoComplete="name" required maxLength={200} value={address.name} onChange={set("name")} className="sm:col-span-2" />
+          <Field label="Phone number" name="phone" type="tel" inputMode="tel" autoComplete="tel" required maxLength={30} value={customerPhone} onChange={(e) => setCustomerPhone(e.target.value)} className="sm:col-span-2" />
           <Field label="Company (optional)" name="company" autoComplete="organization" maxLength={200} value={address.company ?? ""} onChange={set("company")} className="sm:col-span-2" />
           <Field label="Address" name="line1" autoComplete="address-line1" required maxLength={200} value={address.line1} onChange={set("line1")} className="sm:col-span-2" />
           <Field label="Address line 2 (optional)" name="line2" autoComplete="address-line2" maxLength={200} value={address.line2 ?? ""} onChange={set("line2")} className="sm:col-span-2" />

@@ -699,6 +699,8 @@ model Order {
   /// The discount code applied (upper case, a copy). The redemption row is the ledger; this is for display and search.
   /// Requirements or notes the customer typed at checkout (shown to staff in the order and in the team notification). Never a licence key.
   customerNote         String?
+  /// The phone number the customer gave at checkout (plain text, validated by parseCustomerPhone); shown to staff and in the team notification only.
+  customerPhone        String?
   /// Manual fulfilment (docs/MANUAL-FULFILMENT.md): INTERNAL notes by staff, whether the product needed activation (null = not recorded yet),
   /// and who marked the order fulfilled and when. A licence is never stored here: staff deliver it by email themselves.
   fulfilmentNote       String?

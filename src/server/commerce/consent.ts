@@ -31,6 +31,20 @@ export function consentIpHash(address: string, masterKey: Buffer | null): string
 export const CUSTOMER_NOTE_MAX = 1000;
 
 /**
+ * The checkout phone number: optional for the API (an order without one is still valid; the team notification says "(not given)"), required by the
+ * checkout form. Digits with an optional leading +, spaces, dashes, dots and brackets; 6 to 20 digits. Plain text only (it goes into an email).
+ */
+export function parseCustomerPhone(raw: unknown, errors: string[]): string | null {
+  if (raw === undefined || raw === null) return null;
+  if (typeof raw !== "string") { errors.push("customerPhone must be text"); return null; }
+  const v = raw.trim();
+  if (v === "") return null;
+  const digits = v.replace(/\D/g, "");
+  if (v.length > 30 || !/^\+?[0-9 ()\-.]+$/.test(v) || digits.length < 6 || digits.length > 20) { errors.push("customerPhone must be a phone number (6 to 20 digits, optionally starting with +)"); return null; }
+  return v;
+}
+
+/**
  * The optional checkout note ("requirements or notes for this order"). Plain text only: control characters are refused (they could forge lines in
  * the team's notification email), it is trimmed, and an empty note is the same as none. It is shown only to staff.
  */

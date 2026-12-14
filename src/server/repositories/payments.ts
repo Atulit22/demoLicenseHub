@@ -25,6 +25,7 @@ import { getOrderById, lockOrder, orderSelect, persistOrderChange, toDomainOrder
 import { getVariantsByIds, lookupFrom } from "./products";
 import { latePaymentRefundEmail, orderConfirmationEmail, teamOrderEmail, type OrderEmailDetails } from "../mail/templates";
 import { orderNotifyRecipient } from "../commerce/teamNotification";
+import { invoiceLinkKey, invoiceLinkUrl } from "../commerce/invoiceLink";
 import { enqueueEmail } from "./emailOutbox";
 import { raiseException, resolveBySystem } from "./opsExceptions";
 import { applyRefundEvent, executeRefund, findRefundByProviderRef, isRefundEvent, requestRefundInTx, SYSTEM_ACTOR } from "./refunds";
@@ -350,7 +351,7 @@ async function holdForReview(tx: Prisma.TransactionClient, order: Order, siteUrl
   if (held.length) await extendHold(tx, held.map((k) => k.id), new Date(now.getTime() + REVIEW_HOLD_MS));
   const [customer, stored, payment, invoice] = await Promise.all([
     tx.customer.findUnique({ where: { id: order.customerId }, select: { email: true, name: true } }),
-    tx.order.findUnique({ where: { id: order.id }, select: { customerNote: true } }),
+    tx.order.findUnique({ where: { id: order.id }, select: { customerNote: true, customerPhone: true, billingAddress: true } }),
     tx.payment.findFirst({ where: { orderId: order.id, status: "paid" }, orderBy: { createdAt: "desc" }, select: { provider: true, providerTransactionId: true, providerPaymentId: true } }),
     tx.invoice.findUnique({ where: { orderId: order.id }, select: { number: true } }),
   ]);
@@ -362,6 +363,9 @@ async function holdForReview(tx: Prisma.TransactionClient, order: Order, siteUrl
     subtotalCents: order.subtotalCents, discountCents: order.discountCents, taxCents: order.taxCents,
     paymentStatus: "paid", paymentProvider: payment?.provider ?? null, paymentReference: payment?.providerTransactionId ?? payment?.providerPaymentId ?? null,
     invoiceNumber: invoice?.number ?? null, customerNote: stored?.customerNote ?? null,
+    customerPhone: stored?.customerPhone ?? null,
+    billing: (stored?.billingAddress as unknown as OrderEmailDetails["billing"]) ?? null,
+    invoiceUrl: invoiceLinkUrl(siteUrl, order.id, now, invoiceLinkKey()),
   };
   // CUSTOMER confirmation (order details, payment information, invoice pointer). Never a licence key.
   const mail = orderConfirmationEmail(details, siteUrl);

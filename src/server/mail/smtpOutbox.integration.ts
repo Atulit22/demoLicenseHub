@@ -213,3 +213,24 @@ test("A TRANSPORT THAT DOES NOT DELIVER (SMTP not configured) claims nothing: no
   const r = await welcomeRow(o.orderId);
   assert.deepEqual([r.status, r.attempts, r.lastError], ["pending", 0, null]);
 });
+
+test("ORDER NOTIFICATIONS RETRY: when SMTP is down at payment time the team and customer emails wait, are retried after the backoff, and each is delivered exactly once on recovery", async () => {
+  const s = await sink("tempfail");
+  const o = await paidOrder();
+  const rows = () => t.db.emailOutbox.findMany({ where: { orderId: o.orderId, template: { in: ["team_new_order", "payment_received"] } }, orderBy: { template: "asc" } });
+  assert.equal((await rows()).length, 2, "both were queued by the verified payment, whatever the provider does");
+
+  await runWorker(s);
+  for (const r of await rows()) assert.deepEqual([r.status, r.attempts], ["pending", 1], r.template);
+  assert.equal(s.messages.length, 0);
+
+  s.mode = "accept";
+  await runWorker(s, at(backoffMs(1) + 1_000));
+  await runWorker(s, at(backoffMs(1) + 2_000)); // a repeated run must not send them again
+  for (const r of await rows()) {
+    assert.deepEqual([r.status, r.attempts], ["sent", 2], r.template);
+    assert.equal(s.messages.filter((m) => header(m.raw, "Message-ID") === `<${r.id}@example.test>`).length, 1, `${r.template} delivered exactly once`);
+  }
+  const team = (await rows()).find((r) => r.template === "team_new_order")!;
+  assert.equal(team.toEmail, "sales@tresbizztech.com");
+});

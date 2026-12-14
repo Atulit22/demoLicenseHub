@@ -6,7 +6,7 @@
 //                              \-> domain rules (src/server/commerce)
 
 import { loadConfig, PAYMENT_HOLD_MARGIN_MS } from "../commerce/config";
-import { consentIpHash, parseConsent, parseCustomerNote, type ConsentInput } from "../commerce/consent";
+import { consentIpHash, parseConsent, parseCustomerNote, parseCustomerPhone, type ConsentInput } from "../commerce/consent";
 import { createFakePaymentProvider } from "../commerce/providers/fake";
 import { clientAddress, consume } from "../rateLimit";
 import { errorResponse, } from "../commerce/errors";
@@ -33,6 +33,7 @@ import { listLicencesForCustomerOrder, revealLicence } from "../repositories/cus
 import { captureApprovedPayment, ensureProviderReference, failStartedPayment, findCustomerPaymentForCapture, findOpenProviderPayment, getPaymentByProviderRef, getPaymentForCustomer, settleProviderEvent, startPayment, type CaptureOutcome, type StartPaymentFailure } from "../repositories/payments";
 import { newSessionToken } from "../commerce/security";
 import { getInvoiceDocument } from "../repositories/business";
+import { verifyInvoiceToken } from "../commerce/invoiceLink";
 import { renderInvoicePdf } from "../invoices/pdf";
 import { readCappedText } from "../security/body";
 
@@ -438,16 +439,17 @@ export function buildHandlers(deps: Partial<ApiDeps> = {}) {
       rateLimit: [{ name: "orderCreate", by: "session" }, { name: "orderCreateAddress", by: "address" }],
       parse: (body) => {
         if (!isRecord(body)) return fail("body must be a JSON object");
-        const errors = unknownKeys(body, ["billingAddress", "shippingAddress", "consent", "couponCode", "customerNote"]);
+        const errors = unknownKeys(body, ["billingAddress", "shippingAddress", "consent", "couponCode", "customerNote", "customerPhone"]);
         const consent = parseConsent(body.consent);
         const customerNote = parseCustomerNote(body.customerNote, errors);
+        const customerPhone = parseCustomerPhone(body.customerPhone, errors);
         if (!consent.ok) errors.push(...consent.errors);
         const billing = parseAddress(body.billingAddress);
         if (!billing.ok) errors.push(...billing.errors.map((e) => `billingAddress: ${e}`));
         const shipping = body.shippingAddress === undefined ? null : parseAddress(body.shippingAddress);
         if (shipping && !shipping.ok) errors.push(...shipping.errors.map((e) => `shippingAddress: ${e}`));
         const couponCode = parseCouponField(body.couponCode, errors);
-        return errors.length ? fail(...errors) : ok({ billingAddress: (billing as { value: AddressInput }).value, shippingAddress: shipping ? (shipping as { value: AddressInput }).value : null, consent: (consent as { value: ConsentInput }).value, couponCode, customerNote });
+        return errors.length ? fail(...errors) : ok({ billingAddress: (billing as { value: AddressInput }).value, shippingAddress: shipping ? (shipping as { value: AddressInput }).value : null, consent: (consent as { value: ConsentInput }).value, couponCode, customerNote, customerPhone });
       },
       run: async ({ request, session, input, db, config, now }) => {
         const key = idempotencyKey(request);
@@ -461,7 +463,7 @@ export function buildHandlers(deps: Partial<ApiDeps> = {}) {
           const spent = await consume(db, "coupon", `customer:${session!.id}`, now, deps.env ?? process.env);
           if (!spent.allowed) return rateLimitedResponse(spent.retryAfterSec);
         }
-        const result = await createOrderFromCart(db, { customerId: session!.id, idempotencyKey: key.value, billingAddress: input.billingAddress, shippingAddress: input.shippingAddress, taxConfig, commerceEnabled: config.enabled, consent: { ...input.consent, ipHash: consentIpHash(clientAddress(request, deps.env ?? process.env), config.encryptionKey) }, limits: { firstOrderCapCents: config.fraudFirstOrderCapCents, dailySpendCapCents: config.fraudDailySpendCapCents }, couponCode: input.couponCode, customerNote: input.customerNote, now });
+        const result = await createOrderFromCart(db, { customerId: session!.id, idempotencyKey: key.value, billingAddress: input.billingAddress, shippingAddress: input.shippingAddress, taxConfig, commerceEnabled: config.enabled, consent: { ...input.consent, ipHash: consentIpHash(clientAddress(request, deps.env ?? process.env), config.encryptionKey) }, limits: { firstOrderCapCents: config.fraudFirstOrderCapCents, dailySpendCapCents: config.fraudDailySpendCapCents }, couponCode: input.couponCode, customerNote: input.customerNote, customerPhone: input.customerPhone, now });
         if (!result.ok) return orderCreateErrorResponse(result.error);
         return jsonOk({ order: orderView(result.order) }, result.created ? 201 : 200);
       },
@@ -652,6 +654,26 @@ export function buildHandlers(deps: Partial<ApiDeps> = {}) {
       run: async ({ session, db, params, now }) => {
         if (!isId(params.id)) return jsonError(404, "not_found");
         const doc = await getInvoiceDocument(db, params.id, session!.id, now);
+        if (!doc) return jsonError(404, "not_found");
+        return pdfResponse(await renderInvoicePdf(doc), `invoice-${doc.number}.pdf`);
+      },
+    }),
+
+    /**
+     * GET /api/invoices/<token>: the invoice PDF of a PAID order for the signed link in the customer's confirmation email. The token (HMAC over the order id
+     * and an expiry, see commerce/invoiceLink.ts) is the only credential: a bad, tampered or expired one is a plain 404, as is an order with no invoice
+     * (unpaid, cancelled). It never reveals the order, a licence or anything but the PDF. Not gated by the commerce switch: a paid customer keeps access.
+     */
+    invoiceLinkGet: r({
+      method: "GET",
+      auth: "none",
+      commerce: "open",
+      rateLimit: { name: "invoiceLink", by: "address" },
+      run: async ({ db, params, config, now }) => {
+        if (!config.encryptionKey) return jsonError(404, "not_found");
+        const orderId = verifyInvoiceToken(params.token, now, config.encryptionKey);
+        if (!orderId) return jsonError(404, "not_found");
+        const doc = await getInvoiceDocument(db, orderId, null, now);
         if (!doc) return jsonError(404, "not_found");
         return pdfResponse(await renderInvoicePdf(doc), `invoice-${doc.number}.pdf`);
       },

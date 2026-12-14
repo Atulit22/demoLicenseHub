@@ -82,6 +82,7 @@ async function main() {
     await b.fill("input[name=line1]", "1 Fixture Street");
     await b.fill("input[name=city]", "Fixtureville");
     await b.fill("#country", "XX");
+    await b.fill("input[name=phone]", "+971 50 123 4567");
     await b.waitFor(`document.body.innerText.includes('Place order and pay €')`, 30000, "tax quote");
     await b.js(setValue("#coupon", "nope-code"));
     await b.clickText("Apply", "button");

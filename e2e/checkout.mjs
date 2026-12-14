@@ -107,6 +107,7 @@ async function main() {
     const addToBasket = async () => {
       await b.goto(`${BASE}/products/${SLUG}`);
       await b.waitFor(`[...document.querySelectorAll('button')].some(x => x.textContent.trim() === 'Add to basket' && !x.disabled)`, 60000, "Add to basket enabled");
+      eq(await b.js(`[...document.querySelectorAll('button')].some(x => x.textContent.trim() === 'Buy now' && !x.disabled)`), true, "the product page offers an enabled Buy now button next to Add to basket");
       await b.clickText("Add to basket", "button");
       await b.waitFor(`document.querySelector('[aria-label^="Basket,"]')?.getAttribute('aria-label') === 'Basket, 1 item'`, 20000, "basket badge shows 1 item");
     };
@@ -126,6 +127,7 @@ async function main() {
       await b.fill('input[name=line1]', "1 Fixture Street");
       await b.fill('input[name=city]', "Fixtureville");
       await b.fill('#country', "XX");
+      await b.fill('input[name=phone]', "+971 50 123 4567");
     };
     const pressUntil = async (text, urlTest, label) => {
       for (let i = 0; i < 8; i++) {
@@ -138,7 +140,7 @@ async function main() {
     const tickBoth = async () => { await b.js(`[...document.querySelectorAll('input[type=checkbox]')].forEach(c => { if (!c.checked) c.click(); })`); };
     const placeBtn = `[...document.querySelectorAll('button[type=submit]')].find(x => x.textContent.includes('Place order'))`;
     const summary = () => b.js(`Object.fromEntries([...document.querySelectorAll('dt')].map(dt => [dt.textContent.trim(), dt.nextElementSibling?.textContent.trim() ?? null]))`);
-    const newestOrder = () => one(`SELECT id, "orderNumber", status, "paymentStatus", "fulfilmentStatus", "subtotalCents", "taxCents", "totalCents", currency, "customerId" FROM "Order" ORDER BY "createdAt" DESC LIMIT 1`);
+    const newestOrder = () => one(`SELECT id, "orderNumber", status, "paymentStatus", "fulfilmentStatus", "subtotalCents", "taxCents", "totalCents", currency, "customerId", "customerPhone" FROM "Order" ORDER BY "createdAt" DESC LIMIT 1`);
     const orderCount = async () => (await one(`SELECT count(*)::int AS n FROM "Order"`)).n;
     const reservedFor = async (orderId) => (await one(`SELECT count(*)::int AS n FROM "LicenceInventory" i JOIN "OrderItem" oi ON oi.id = i."reservedForOrderItemId" WHERE oi."orderId" = $1 AND i.status = 'reserved'`, [orderId])).n;
     const openCarts = () => sql(`SELECT c."customerId" IS NOT NULL AS owned, c."sessionTokenHash" IS NOT NULL AS anonymous, count(i.id)::int AS items, coalesce(sum(i.quantity),0)::int AS quantity, coalesce(max(i."unitPriceCents"),0)::int AS unit FROM "Cart" c LEFT JOIN "CartItem" i ON i."cartId" = c.id WHERE c.status = 'open' GROUP BY c.id, c."customerId", c."sessionTokenHash" ORDER BY owned`);
@@ -184,7 +186,7 @@ async function main() {
     const order1 = await newestOrder();
     const item1 = await one(`SELECT id, "productName", sku, quantity, "unitPriceCents", "taxRateBps", "taxCents", "totalCents" FROM "OrderItem" WHERE "orderId" = $1`, [order1.id]);
     const pay1 = await sql(`SELECT provider, status, "amountCents", currency FROM "Payment" WHERE "orderId" = $1`, [order1.id]);
-    eq({ n: await orderCount(), status: order1.status, payment: order1.paymentStatus, fulfilment: order1.fulfilmentStatus, sub: order1.subtotalCents, tax: order1.taxCents, total: order1.totalCents, cur: order1.currency, owner: order1.customerId === fixtureCustomer.id }, { n: 1, status: "payment_pending", payment: "pending", fulfilment: "unfulfilled", sub: 4900, tax: 980, total: 5880, cur: "EUR", owner: true }, "S2 Place order created exactly one order for this customer: payment_pending, 49.00 + 9.80 = 58.80 EUR");
+    eq({ n: await orderCount(), status: order1.status, payment: order1.paymentStatus, fulfilment: order1.fulfilmentStatus, sub: order1.subtotalCents, tax: order1.taxCents, total: order1.totalCents, cur: order1.currency, owner: order1.customerId === fixtureCustomer.id, phone: order1.customerPhone }, { n: 1, status: "payment_pending", payment: "pending", fulfilment: "unfulfilled", sub: 4900, tax: 980, total: 5880, cur: "EUR", owner: true, phone: "+971 50 123 4567" }, "S2 Place order created exactly one order for this customer: payment_pending, 49.00 + 9.80 = 58.80 EUR");
     eq({ name: item1.productName.startsWith(productName), sku: item1.sku, qty: item1.quantity, unit: item1.unitPriceCents, rate: item1.taxRateBps, tax: item1.taxCents, total: item1.totalCents }, { name: true, sku: "FIXTURE-OFFICE-1", qty: 1, unit: 4900, rate: 2000, tax: 980, total: 5880 }, "S2 the order line is a snapshot of what was sold: SKU, quantity 1, unit 49.00, 20% tax");
     eq(pay1, [{ provider: "fake", status: "pending", amountCents: 5880, currency: "EUR" }], "S2 exactly one payment was started, for the order total (58.80 EUR)");
     const consent = await one(`SELECT "termsVersion", "withdrawalAckVersion", "termsAcceptedAt" IS NOT NULL AS terms_at, "withdrawalAckAt" IS NOT NULL AS ack_at, "consentIpHash" FROM "Order" WHERE id = $1`, [order1.id]);
