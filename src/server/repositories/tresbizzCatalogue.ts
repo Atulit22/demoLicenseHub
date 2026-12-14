@@ -145,6 +145,6 @@ export async function seedTresbizzCatalogue(client: PrismaClient, doc: TresbizzC
       const mapped = await tx.supplierProduct.findFirst({ where: { supplierId: supplier.id, variantId: variant.id }, select: { id: true } });
       if (!mapped) await tx.supplierProduct.create({ data: { supplierId: supplier.id, supplierSku: p.id, supplierName: `${p.name} (${p.variantLabel})`, variantId: variant.id, mappingStatus: "mapped" } });
     }
-  });
+  }, 1, 600_000); // one attempt; 10 min: a seed run over a slow network link makes hundreds of round trips
   return stats;
 }

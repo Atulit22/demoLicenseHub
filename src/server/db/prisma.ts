@@ -47,10 +47,10 @@ const SERIALIZATION_FAILURE = "P2034"; // Prisma: transaction failed due to a wr
  * repositories (`FOR UPDATE`) is what serialises competing writers; a deadlock or write conflict is retried
  * a couple of times before it is reported.
  */
-export async function inTransaction<T>(db: PrismaClient, fn: (tx: Prisma.TransactionClient) => Promise<T>, attempts = 3): Promise<T> {
+export async function inTransaction<T>(db: PrismaClient, fn: (tx: Prisma.TransactionClient) => Promise<T>, attempts = 3, timeoutMs = 15_000): Promise<T> {
   for (let i = 1; ; i++) {
     try {
-      return await db.$transaction(fn, { timeout: 15_000, maxWait: 5_000 });
+      return await db.$transaction(fn, { timeout: timeoutMs, maxWait: 5_000 });
     } catch (e) {
       if (i < attempts && e instanceof Prisma.PrismaClientKnownRequestError && e.code === SERIALIZATION_FAILURE) continue;
       throw e;
