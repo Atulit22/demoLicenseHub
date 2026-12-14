@@ -33,5 +33,10 @@ Nothing below is invented or defaulted by the code. Until each item is done, the
 6. **Seller details** (legal name, address, TRN/VAT number) in Admin > Settings: they appear on invoices and emails; none is invented.
 7. **Payment sandbox run.** Run one Stripe test-mode and one PayPal sandbox purchase (docs/PAYMENTS-TEST-RUNS.md) before switching to live keys.
 
-## C. Deploy
-Netlify is not linked from this machine (no CLI, no site id, no token). Link the existing site, set section A, push the branch (never `main` without approval) and use the branch's Deploy Preview. `netlify.toml` already carries the build settings and the scheduled functions.
+## C. Deploy on Vercel (chosen host)
+Findings: no Vercel project, `.vercel` link, Neon project or hosted connection string exists in this repo or any local worktree (only `docs/VERCEL-DEPLOYMENT-READINESS.md`, a plan). Reuse an existing Vercel project / Neon database if you already have them: send the project name and the Neon connection strings.
+1. Vercel: import `Atulit22/demoLicenseHub`, production branch `main`, Node 22 (set by `engines`). **Vercel Hobby is non-commercial and blocks commits by a different author on private repos (readiness doc s.1): use Pro for a real shop.**
+2. Neon: pooled URL -> Vercel `DATABASE_URL`; direct URL used once locally for `DATABASE_URL=<direct> npm run db:migrate` then `npm run db:seed-tresbizz` (add `--allow-production` only with NODE_ENV=production).
+3. Set section A in Vercel (`ENCRYPTION_KEY` and `JOBS_SECRET` are pre-generated in the git-ignored `.env.production.local`; back up `ENCRYPTION_KEY`, losing it makes encrypted data unreadable).
+4. Scheduler: `.github/workflows/jobs.yml` calls the job endpoints. Add repository secrets `JOBS_SECRET` and `SITE_URL`. Without it no emails are sent.
+5. Deploy, then verify with `npm run deploy:check-env -- --mode production --site-url <origin>`.

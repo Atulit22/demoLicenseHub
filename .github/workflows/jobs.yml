@@ -1,0 +1,48 @@
+# Scheduler for hosts without their own cron (Vercel Hobby only allows one run a day). Calls the same endpoints as
+# netlify/functions/jobs-*.mts, with the same minutes as src/server/jobs/schedule.ts (UTC). docs/JOBS.md.
+# Needs two repository secrets: JOBS_SECRET (the same value as in the host) and SITE_URL (https://<production origin>, no trailing slash).
+# Inert until both are set. GitHub may delay scheduled runs by several minutes under load; the jobs are idempotent.
+name: scheduled-jobs
+on:
+  schedule:
+    - cron: "*/5 * * * *"
+    - cron: "3,13,23,33,43,53 * * * *"
+    - cron: "7,17,27,37,47,57 * * * *"
+    - cron: "42 * * * *"
+    - cron: "22 * * * *"
+    - cron: "1,16,31,46 * * * *"
+  workflow_dispatch:
+    inputs:
+      job:
+        description: "Job name (case-sensitive)"
+        required: true
+        type: choice
+        options: [sendEmails, releaseExpiredReservations, settleStalePayments, checkIntegrity, reconcilePayments, alertOperators]
+permissions: {}
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      JOBS_SECRET: ${{ secrets.JOBS_SECRET }}
+      SITE_URL: ${{ secrets.SITE_URL }}
+    steps:
+      - name: Call the job endpoint(s) due now
+        shell: bash
+        run: |
+          [ -n "$JOBS_SECRET" ] && [ -n "$SITE_URL" ] || { echo "JOBS_SECRET / SITE_URL not set; skipping"; exit 0; }
+          m=$((10#$(date -u +%M)))
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then jobs="${{ inputs.job }}"; else
+            jobs=""
+            [ $((m % 5)) -eq 0 ] && jobs="sendEmails"
+            [ $((m % 10)) -eq 3 ] && jobs="$jobs releaseExpiredReservations"
+            [ $((m % 10)) -eq 7 ] && jobs="$jobs settleStalePayments"
+            [ $m -eq 42 ] && jobs="$jobs checkIntegrity"
+            [ $m -eq 22 ] && jobs="$jobs reconcilePayments"
+            case $m in 1|16|31|46) jobs="$jobs alertOperators";; esac
+          fi
+          rc=0
+          for j in $jobs; do
+            echo "-> $j"; curl -fsS --max-time 60 -X POST -H "Authorization: Bearer $JOBS_SECRET" "$SITE_URL/api/internal/jobs/$j" || rc=1; echo
+          done
+          exit $rc
