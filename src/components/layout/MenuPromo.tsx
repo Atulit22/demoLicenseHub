@@ -12,18 +12,17 @@ const arrow = "size-4 transition-transform duration-200 group-hover/promo:transl
 /**
  * Promotional tile of a mega menu: artwork, name, licence facts, price, previous price, saving and a CTA.
  * It only shows what the product record carries. Without a price it says so and offers "View product";
- * without a product (`promo` null) it is a neutral placeholder that points at the menu's View All page.
+ * without a product (`promo` null) it is a plain link to the menu's View All page.
  */
 export function MenuPromo({ promo, fallbackHref }: { promo: NavPromo | null; fallbackHref: string }) {
   if (!promo) {
     return (
       <Link href={fallbackHref} className={frame}>
-        <p className="border-b border-line bg-surface-muted px-3 py-1.5 text-xs font-semibold text-fg-muted">Featured product</p>
         <span className="flex flex-1 flex-col justify-center gap-1 p-4">
-          <span className="text-sm font-semibold">Featured product to be announced</span>
-          <span className="text-xs text-fg-muted">No product in this section is in the catalogue yet.</span>
+          <span className="text-sm font-semibold">Browse this range</span>
+          <span className="text-xs text-fg-muted">See every product in this category with its price.</span>
           <span className="mt-2 flex items-center gap-1 text-sm font-medium text-primary">
-            Browse the catalogue <ArrowRight className={arrow} aria-hidden />
+            View all products <ArrowRight className={arrow} aria-hidden />
           </span>
         </span>
       </Link>

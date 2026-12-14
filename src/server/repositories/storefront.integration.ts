@@ -374,7 +374,7 @@ test("queries per page are constant: no N+1 and nothing grows with the size of t
   assert.equal(seen.size, page1.total);
 });
 
-test("navigation resolves from the database in one batch, with neutral promo and no invented commerce", async () => {
+test("navigation resolves from the database in one batch and invents nothing the catalogue lacks", async () => {
   setCatalogueRepository(repo);
   try {
     const n = await countQueries(async (r) => { setCatalogueRepository(r); await buildNavMenus(); });
@@ -382,13 +382,11 @@ test("navigation resolves from the database in one batch, with neutral promo and
     setCatalogueRepository(repo);
     const menus = await buildNavMenus();
     const win = menus.find((m) => m.id === "windows")!;
-    assert.ok(win.sections[0].links.every((l) => l.listed && l.href.startsWith("/products/windows-")));
-    assert.deepEqual(win.promo && [win.promo.title, win.promo.priceCents, win.promo.purchasable], ["Windows 11 Pro", null, false]);
-    // an administrator renaming the promo product changes the menu
-    const v = await t.db.productVariant.findUniqueOrThrow({ where: { catalogueProductId: "ms-windows-11-pro" } });
-    await updateProduct(t.db, ACTOR, v.id, { name: "Windows 11 Pro (menu test)" }, { canApprove: true });
-    assert.equal((await buildNavMenus()).find((m) => m.id === "windows")!.promo!.title, "Windows 11 Pro (menu test)");
-    await updateProduct(t.db, ACTOR, v.id, { name: "Windows 11 Pro" }, { canApprove: true });
+    // This database holds only the reference catalogue, none of the Tresbizz products the menus name: nothing is presented as available that
+    // the catalogue lacks (items fall back to a search, unlisted) and the promo tile stays empty rather than inventing a product.
+    assert.ok(win.sections[0].links.every((l) => !l.listed && l.href.startsWith("/products?q=")));
+    assert.equal(win.promo, null);
+    assert.equal(win.viewAll.href, "/products?category=windows");
   } finally {
     setCatalogueRepository(null);
   }

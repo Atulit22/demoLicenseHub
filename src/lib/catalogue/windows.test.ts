@@ -5,13 +5,11 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { PRIMARY_NAVIGATION } from "@/lib/navigation.config";
-import { buildNavMenus } from "@/lib/navigation";
 import { AVAILABILITY_TEXT, effectiveAvailability, formatPrice, isOrderable, toBasketProduct } from "@/lib/format";
 import { loadApprovedCatalogue } from "./approved";
 import { parseQuery, queryToSearch } from "./query";
 import { createInMemoryRepository } from "./repository";
 import { APPROVED_DIR } from "./approved";
-import { setCatalogueRepository } from "./source";
 import type { CatalogueQuery, Product } from "@/types/catalogue";
 
 const data = loadApprovedCatalogue(APPROVED_DIR)!;
@@ -219,31 +217,11 @@ test("product detail carries rich licence information without invented facts", a
   assert.ok(old.requirements.some((r) => r.startsWith("Minimum: 1 GHz")));
 });
 
-test("navigation: order is fixed, Windows is data-driven and every referenced slug and link resolves", async () => {
-  assert.deepEqual(PRIMARY_NAVIGATION.map((n) => n.label), ["Windows", "Office", "Microsoft 365", "Antivirus", "VPN", "Server", "CAD", "Autodesk", "Utility", "Bundles"]);
+test("navigation: the menus are the six Tresbizz categories in a fixed order (every link is checked against the Tresbizz catalogue in navigation.tresbizz.test.ts)", () => {
+  assert.deepEqual(PRIMARY_NAVIGATION.map((n) => n.label), ["Windows", "Operating Systems", "Productivity", "Creative", "Design & Engineering", "Security"]);
   const win = PRIMARY_NAVIGATION[0];
-  assert.deepEqual(win.categoryLinks.map((c) => c.label), ["Windows 11", "Windows 10", "Windows 8", "Windows 7"]);
-  assert.deepEqual(win.sections[0].items.map((i) => i.label), ["Windows 11 Professional", "Windows 11 Home", "Windows 10 Professional", "Windows 10 Home", "Windows 8.1 Professional"]);
-  const subs = new Set((await repo.getCategoryDetail("windows"))!.subcategories.map((s) => s.slug));
-  for (const link of win.categoryLinks) {
-    const params = new URL(link.href!, "http://x").searchParams;
-    assert.equal(params.get("category"), "windows");
-    assert.ok(subs.has(params.get("subcategory")!), link.label);
-  }
-  for (const item of win.sections.flatMap((s) => s.items)) assert.ok(await repo.resolveSlug(item.slug!), item.label);
-
-  setCatalogueRepository(repo); // the menu reads the catalogue through the repository seam; here the in-memory reference copy
-  const menus = await buildNavMenus();
-  setCatalogueRepository(null);
-  const menu = menus.find((m) => m.id === "windows")!;
-  assert.ok(menu.sections[0].links.every((l) => l.listed && l.href.startsWith("/products/windows-")));
-  assert.equal(menu.viewAll.href, "/products?category=windows");
-  // The promo shows a real catalogue record with no invented price, discount or stock.
-  assert.equal(menu.promo!.title, "Windows 11 Pro");
-  assert.equal(menu.promo!.priceCents, null);
-  assert.equal(menu.promo!.listPriceCents, null);
-  assert.equal(menu.promo!.purchasable, false);
-  assert.equal(menu.promo!.eyebrow, "Featured product");
+  assert.deepEqual(win.categoryLinks.map((c) => c.label), ["Windows 10", "Windows 11"]);
+  assert.equal(win.viewAll, "/products?category=windows");
 });
 
 test("no fake best-seller, stock or discount claims anywhere in the Windows records", () => {

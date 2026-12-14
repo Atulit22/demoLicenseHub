@@ -33,200 +33,129 @@ export interface NavItemConfig {
   viewAll: string;
 }
 
-const OS = "/products?category=operating-systems";
-const WINDOWS = "/products?category=windows";
-const PRODUCTIVITY = "/products?category=productivity";
+const BASE = "/products";
 
+// One menu per Tresbizz category (the client's price list). Every product slug and every category/subcategory below exists in
+// data/catalogue/tresbizz/pdf-catalogue.json; src/lib/navigation.tresbizz.test.ts fails if that stops being true.
 export const PRIMARY_NAVIGATION: NavItemConfig[] = [
   {
     slug: "windows",
     label: "Windows",
-    // Category pills link to the category's subcategories (see scripts/catalogue/reference/windows.ts).
     categoryLinks: [
-      { label: "Windows 11", href: `${WINDOWS}&subcategory=windows-11` },
-      { label: "Windows 10", href: `${WINDOWS}&subcategory=windows-10` },
-      { label: "Windows 8", href: `${WINDOWS}&subcategory=windows-8` },
-      { label: "Windows 7", href: `${WINDOWS}&subcategory=windows-7` },
+      { label: "Windows 10", href: `${BASE}?category=windows&subcategory=windows-10` },
+      { label: "Windows 11", href: `${BASE}?category=windows&subcategory=windows-11` },
     ],
     sections: [
       {
+        title: "Products",
         items: [
-          { label: "Windows 11 Professional", slug: "windows-11-pro" },
-          { label: "Windows 11 Home", slug: "windows-11-home" },
-          { label: "Windows 10 Professional", slug: "windows-10-pro" },
-          { label: "Windows 10 Home", slug: "windows-10-home" },
-          { label: "Windows 8.1 Professional", slug: "windows-8-1-pro" },
+          { label: "Windows 10 Professional (Digital License)", slug: "tz-windows-10-professional-digital" },
+          { label: "Windows 10 Professional (Media Pack)", slug: "tz-windows-10-professional-media-pack" },
+          { label: "Windows 11 Professional (Digital License)", slug: "tz-windows-11-professional-digital" },
+          { label: "Windows 11 Professional (Media Pack)", slug: "tz-windows-11-professional-media-pack" },
         ],
       },
     ],
-    promo: { slug: "windows-11-pro" },
-    viewAll: WINDOWS,
+    promo: { slug: "tz-windows-10-professional-digital" },
+    viewAll: `${BASE}?category=windows`,
   },
   {
-    slug: "office",
-    label: "Office",
+    slug: "operating-systems",
+    label: "Operating Systems",
     categoryLinks: [
-      { label: "Microsoft Office 2024" },
-      { label: "Microsoft Office 2021" },
-      { label: "Microsoft Office 2019" },
-      { label: "Microsoft Office 2016" },
-      { label: "Office for Mac" },
-      { label: "Microsoft Office App" },
+      { label: "SQL Server", href: `${BASE}?category=operating-systems&subcategory=sql-server` },
+      { label: "Windows Server", href: `${BASE}?category=operating-systems&subcategory=windows-server` },
     ],
     sections: [
       {
-        title: "Best sellers for Windows",
+        title: "Products",
         items: [
-          { label: "Office 2024 Home & Business", slug: "office-home-and-business-2024" },
-          { label: "Office 2024 Home", slug: "office-home-2024" },
-          { label: "Office 2024 Professional Plus" },
-          { label: "Office 2021 Professional Plus" },
-        ],
-      },
-      { title: "Best sellers for Mac", items: [{ label: "Office 2024 Home for Mac" }, { label: "Office 2024 Home and Business for Mac" }] },
-      { title: "Office App", items: [{ label: "Microsoft Excel" }, { label: "Microsoft Word" }, { label: "Microsoft Access" }, { label: "Microsoft Outlook" }] },
-    ],
-    viewAll: `${PRODUCTIVITY}&subcategory=office-apps`,
-  },
-  {
-    slug: "microsoft-365",
-    label: "Microsoft 365",
-    categoryLinks: [{ label: "Microsoft 365 Business", href: `${PRODUCTIVITY}&subcategory=microsoft-365` }],
-    sections: [
-      {
-        items: [
-          { label: "Microsoft 365 Personal" },
-          { label: "Microsoft 365 Family", slug: "microsoft-365-family" },
-          { label: "Microsoft 365 Business Standard" },
-          { label: "Microsoft 365 Business Premium CSP" },
-          { label: "Microsoft 365 Business Premium" },
-          { label: "Microsoft 365 Apps for Enterprise CSP" },
-          { label: "Microsoft 365 Apps for Business CSP" },
+          { label: "SQL Server Standard 2014", slug: "tz-sql-server-standard-2014" },
+          { label: "SQL Server Standard 2017", slug: "tz-sql-server-standard-2017" },
+          { label: "SQL Server Standard 2019", slug: "tz-sql-server-standard-2019" },
+          { label: "SQL Server Standard 2022", slug: "tz-sql-server-standard-2022" },
+          { label: "Windows Server 2022 Standard", slug: "tz-windows-server-2022-standard" },
+          { label: "Windows Server 2026 Standard", slug: "tz-windows-server-2026-standard" },
         ],
       },
     ],
-    viewAll: `${PRODUCTIVITY}&subcategory=microsoft-365`,
+    promo: { slug: "tz-sql-server-standard-2014" },
+    viewAll: `${BASE}?category=operating-systems`,
   },
   {
-    slug: "antivirus",
-    label: "Antivirus",
-    categoryLinks: [{ label: "AVAST" }, { label: "Bitdefender" }, { label: "ESET" }, { label: "Kaspersky" }, { label: "McAfee" }, { label: "Norton" }],
-    sections: [
-      {
-        items: [
-          { label: "McAfee Total Protection" },
-          { label: "McAfee Antivirus Plus" },
-          { label: "Kaspersky Plus" },
-          { label: "Kaspersky Premium" },
-          { label: "Kaspersky Standard" },
-          { label: "Norton 360 Standard" },
-          { label: "Avast Ultimate" },
-          { label: "Bitdefender Total Security" },
-          { label: "AVG Ultimate" },
-        ],
-      },
-      { title: "Business Antivirus", items: [{ label: "ESET Small Business Security" }, { label: "Kaspersky Small Office Security" }, { label: "Bitdefender GravityZone" }] },
+    slug: "productivity",
+    label: "Productivity",
+    categoryLinks: [
+      { label: "Office apps", href: `${BASE}?category=productivity&subcategory=office-apps` },
     ],
-    viewAll: "/products?q=antivirus",
-  },
-  {
-    slug: "vpn",
-    label: "VPN",
-    categoryLinks: [{ label: "VPN for MOBILE" }, { label: "VPN for PC" }, { label: "VPN for MAC" }],
-    sections: [{ items: [{ label: "HMA VPN" }, { label: "NordVPN" }, { label: "CyberGhost VPN" }, { label: "Surfshark Starter" }] }],
-    viewAll: "/products?q=vpn",
-  },
-  {
-    slug: "server",
-    label: "Server",
-    categoryLinks: [{ label: "Server 2025" }, { label: "Server 2022" }, { label: "Server 2019" }, { label: "Server CAL" }, { label: "Server RDS CAL" }, { label: "SQL Server" }],
     sections: [
       {
-        title: "Windows Server",
-        items: [{ label: "Windows Server 2025 Standard", slug: "windows-server-2025-standard" }, { label: "Windows Server 2022 Standard" }, { label: "Windows Server 2022 Datacenter" }],
-      },
-      { title: "SQL Server", items: [{ label: "SQL Server 2025 Standard" }, { label: "SQL Server 2022 Standard" }, { label: "SQL Server 2019 Standard" }] },
-      {
-        title: "Server CAL",
-        items: [{ label: "Server 2025 RDS Device CAL" }, { label: "Server 2025 RDS User CAL" }, { label: "Server 2022 RDS Device CAL" }, { label: "Server 2022 RDS User CAL" }],
-      },
-    ],
-    viewAll: `${OS}&subcategory=windows-server`,
-  },
-  {
-    slug: "cad",
-    label: "CAD",
-    categoryLinks: [{ label: "Ashampoo" }, { label: "Rhino 3D" }, { label: "ZWCAD" }],
-    sections: [
-      {
+        title: "Products",
         items: [
-          { label: "Rhino 8.0 Commercial" },
-          { label: "ZWCAD Professional" },
-          { label: "ZWCAD Standard" },
-          { label: "Ashampoo 3D CAD Professional 14" },
-          { label: "Ashampoo Home Design 11" },
-          { label: "Ashampoo 3D CAD Architecture 14" },
+          { label: "Office Professional Plus 2021", slug: "tz-office-professional-plus-2021" },
+          { label: "Project Standard 2024", slug: "tz-project-standard-2024" },
+          { label: "Visio Professional 2019", slug: "tz-visio-professional-2019" },
+          { label: "Visio Professional 2021", slug: "tz-visio-professional-2021" },
         ],
       },
     ],
-    viewAll: "/products?category=design-engineering&subcategory=cad-drafting",
+    promo: { slug: "tz-office-professional-plus-2021" },
+    viewAll: `${BASE}?category=productivity`,
   },
   {
-    slug: "autodesk",
-    label: "Autodesk",
-    categoryLinks: [{ label: "Autodesk Personal" }, { label: "Autodesk Commercial" }],
-    sections: [
-      {
-        title: "Autodesk Personal",
-        items: [
-          { label: "AutoCAD for Windows", slug: "autodesk-autocad-annual" },
-          { label: "AutoCAD LT for Windows", slug: "autodesk-autocad-lt" },
-          { label: "Revit for Windows", slug: "autodesk-revit" },
-          { label: "AutoCAD for Mac" },
-          { label: "AutoCAD LT for Mac" },
-        ],
-      },
-      { title: "Autodesk Commercial", items: [{ label: "AutoCAD Commercial" }, { label: "AutoCAD LT Commercial" }, { label: "Autodesk Revit Commercial" }] },
+    slug: "creative",
+    label: "Creative",
+    categoryLinks: [
+      { label: "Creative suites", href: `${BASE}?category=design-creative&subcategory=creative-suites` },
+      { label: "PDF & documents", href: `${BASE}?category=design-creative&subcategory=pdf-documents` },
     ],
-    viewAll: "/products?publisher=autodesk",
-  },
-  {
-    slug: "utility",
-    label: "Utility",
-    categoryLinks: [{ label: "Data Management" }, { label: "Disk Drive Cleaner" }, { label: "PDF Converter" }, { label: "Screen recorder" }],
     sections: [
       {
+        title: "Products",
         items: [
-          { label: "Spotify Premium" },
-          { label: "Crunchyroll Mega Fan" },
-          { label: "Adobe Creative Cloud Pro Individual All Apps 12 months – Europe only | Genuine Adobe licence", slug: "adobe-creative-cloud-pro" },
-          { label: "Canva Pro" },
-          { label: "Nitro PDF 10" },
-          { label: "QuickBooks Enterprise Solutions 24.0" },
-          { label: "CCleaner Professional for PC" },
-          { label: "EaseUS Data Recovery" },
-          { label: "AWZ Screen Recorder Pro for PC" },
-          { label: "AOMEI Partition Assistant Professional" },
+          { label: "Acrobat Pro", slug: "tz-acrobat-pro-1-year" },
+          { label: "Creative Cloud", slug: "tz-creative-cloud-1-year" },
         ],
       },
     ],
-    viewAll: "/products?q=utility",
+    promo: { slug: "tz-acrobat-pro-1-year" },
+    viewAll: `${BASE}?category=design-creative`,
   },
   {
-    slug: "bundles",
-    label: "Bundles",
-    categoryLinks: [{ label: "For Families" }, { label: "For Remote Work" }, { label: "For Creators" }, { label: "For Gamers" }, { label: "For SMBs & Startups" }, { label: "For Students" }],
+    slug: "design-engineering",
+    label: "Design & Engineering",
+    categoryLinks: [
+      { label: "Building design", href: `${BASE}?category=design-engineering&subcategory=building-design` },
+      { label: "CAD & drafting", href: `${BASE}?category=design-engineering&subcategory=cad-drafting` },
+    ],
     sections: [
       {
+        title: "Products",
         items: [
-          { label: "Office 2024 Pro Plus + McAfee Total Protection" },
-          { label: "Windows 11 Pro + Office 2024 Pro Plus + Nitro PDF" },
-          { label: "Office 2016 Professional + McAfee Total Protection" },
-          { label: "Windows 11 Pro + Office 2021 Pro Plus" },
-          { label: "Windows 11 Home + Kaspersky Plus" },
+          { label: "BIM Forma Design Collaboration", slug: "tz-bim-forma-design-collaboration-1-year" },
+          { label: "AutoCAD LT", slug: "tz-autocad-lt-1-year" },
+          { label: "AutoCAD with specialized toolset", slug: "tz-autocad-specialized-toolset-1-year" },
         ],
       },
     ],
-    viewAll: "/products?category=developer-tools&subcategory=bundles",
+    promo: { slug: "tz-bim-forma-design-collaboration-1-year" },
+    viewAll: `${BASE}?category=design-engineering`,
+  },
+  {
+    slug: "security",
+    label: "Security",
+    categoryLinks: [
+      { label: "Antivirus & security", href: `${BASE}?category=security` },
+    ],
+    sections: [
+      {
+        title: "Products",
+        items: [
+          { label: "Bitdefender Total Security", slug: "tz-bitdefender-total-security" },
+        ],
+      },
+    ],
+    promo: { slug: "tz-bitdefender-total-security" },
+    viewAll: `${BASE}?category=security`,
   },
 ];
