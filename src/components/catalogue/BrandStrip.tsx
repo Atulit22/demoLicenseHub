@@ -4,9 +4,9 @@ import type { PublisherEntry } from "@/types/catalogue";
 
 /**
  * The five featured publisher wordmarks (public/publishers/<slug>.png, client-supplied; see docs/external-assets.md).
- * Fixed on purpose: all five are always shown, even when the catalogue has no matching publisher yet. A logo links to the
- * existing publisher filter (/products?publisher=slug) only when that publisher has products; otherwise it is a plain,
- * non-interactive tile. No names or captions are drawn: the wordmark is the content, the name is its alt text.
+ * Only publishers the catalogue actually lists (at least one product) are shown, so the strip never advertises a brand the store does
+ * not sell; each logo links to the publisher filter (/products?publisher=slug). No names or captions are drawn: the wordmark is the
+ * content, the name is its alt text.
  */
 const FEATURED = [
   { slug: "adobe", name: "Adobe" },
@@ -20,12 +20,13 @@ const TILE = "group/tile relative flex h-28 w-[calc(50%-0.375rem)] items-center 
 
 export function BrandStrip({ publishers, logos = {} }: { publishers: PublisherEntry[]; logos?: Record<string, string> }) {
   const linkable = new Set(publishers.filter((p) => p.productCount > 0).map((p) => p.slug));
+  if (!FEATURED.some(({ slug }) => linkable.has(slug))) return null;
   return (
     <section aria-labelledby="brand-strip-title" className="bg-dark py-12 sm:py-16">
       <div className="store-container">
         <h2 id="brand-strip-title" className="sr-only">Featured publishers</h2>
         <ul className="mx-auto flex max-w-6xl flex-wrap justify-center gap-3 sm:gap-4">
-          {FEATURED.map(({ slug, name }) => {
+          {FEATURED.filter(({ slug }) => linkable.has(slug)).map(({ slug, name }) => {
             // eslint-disable-next-line @next/next/no-img-element -- small static asset, aspect ratio preserved
             const img = <img src={logos[slug]?.endsWith(".png") ? logos[slug] : `/publishers/${slug}.png`} alt={name} className={cx("max-h-12 max-w-full object-contain sm:max-h-14 lg:max-h-16", linkable.has(slug) && "transition-transform duration-200 ease-out motion-safe:group-hover/tile:scale-105 motion-safe:group-focus-visible/tile:scale-105")} />;
             return (
