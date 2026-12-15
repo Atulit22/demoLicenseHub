@@ -5,6 +5,7 @@
 
 import { inTransaction, isUniqueViolation, type Db, type PrismaClient } from "../db/prisma";
 import { publicSellerDetails } from "../../lib/sellerDetails";
+import { scrubMailError } from "../mail/scrub";
 import { sellerFooter } from "../mail/templates";
 import { getBusinessSettings } from "./business";
 import { appendAudit, type AuditActor } from "./adminAudit";
@@ -88,7 +89,7 @@ export async function markFailed(db: Db, id: string, attempts: number, error: st
   const dead = attempts >= MAX_ATTEMPTS;
   const done = await db.emailOutbox.updateMany({
     where: { id, status: "sending", attempts },
-    data: dead ? { status: "dead", lockedUntil: null, lastError: error.slice(0, 300) } : { status: "pending", lockedUntil: null, nextAttemptAt: new Date(now.getTime() + backoffMs(attempts)), lastError: error.slice(0, 300) },
+    data: dead ? { status: "dead", lockedUntil: null, lastError: scrubMailError(error).slice(0, 300) } : { status: "pending", lockedUntil: null, nextAttemptAt: new Date(now.getTime() + backoffMs(attempts)), lastError: scrubMailError(error).slice(0, 300) },
   });
   if (done.count === 0) return "superseded";
   return dead ? "dead" : "retry";

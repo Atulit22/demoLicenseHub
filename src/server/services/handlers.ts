@@ -15,7 +15,7 @@ import { IgnoredWebhookEvent, isActivityEvent, PaymentNotConfiguredError, Paymen
 import { processProviderActivity } from "../repositories/providerCases";
 import { checkoutProvider, checkoutProviders, providerForPayment, webhookProvider } from "../commerce/providers";
 import { hashToken } from "../commerce/security";
-import { parseTaxConfig, type TaxConfig } from "../commerce/tax";
+import { isSellable, parseTaxConfig, type TaxConfig } from "../commerce/tax";
 import type { CreateOrderError, Order } from "../commerce/order";
 import { COUPON_REFUSAL_TEXT } from "../commerce/coupon";
 import { fail, isId, isRecord, ok, parseAddCartItem, parseAddress, parseEmail, unknownKeys, type AddressInput, type Result } from "../commerce/validation";
@@ -146,7 +146,7 @@ function taxConfigOf(raw: string | null): TaxConfig | null {
 /** The countries orders can be placed from: exactly those the configured tax rules cover (there is no other source of truth for "where we sell"). */
 function sellingCountries(raw: string | null): string[] {
   const tax = taxConfigOf(raw);
-  return tax ? [...new Set(tax.rules.map((r) => r.country))].sort() : [];
+  return tax ? [...new Set(tax.rules.filter(isSellable).map((r) => r.country))].sort() : [];
 }
 
 /** What the checkout may offer: provider keys and labels (public), and PayPal's public client id for its JavaScript SDK. Never a secret. */

@@ -3,7 +3,7 @@ import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { test } from "node:test";
-import { calculateTax, NO_TAX_RULES, parseTaxConfig } from "./tax";
+import { calculateTax, isSellable, NO_TAX_RULES, parseTaxConfig } from "./tax";
 import { TAX } from "./testkit";
 
 test("with no configured rules every calculation reports 'unconfigured': there is no default rate", () => {
@@ -64,4 +64,27 @@ const strip = (s: string) => s.replace(/\/\*[\s\S]*?\*\//g, "").replace(/(^|[^:]
 test("no source file hard-codes a VAT rate (no 19%, 1900 bps or 0.19)", () => {
   const offenders = sources(SRC).filter((f) => /\b1900\b|\b0\.19\b|\b19\s*%|INTERIM_VAT|\*\s*0\.19|\/\s*1\.19/.test(strip(readFileSync(f, "utf8")))).map((f) => relative(SRC, f));
   assert.deepEqual(offenders, []);
+});
+
+// ---------- treatments: uncertain jurisdictions stay closed until confirmed ----------
+
+test("a manual_review country is recognised but never calculated: checkout is refused, and it is not offered as a selling country", () => {
+  const config = parseTaxConfig('[{"id":"ae","country":"AE","taxClass":"standard","rateBps":500},{"id":"sa-review","country":"SA","taxClass":"standard","treatment":"manual_review"}]');
+  assert.equal(config.rules.find((r) => r.country === "SA")?.rateBps, 0);
+  assert.deepEqual(calculateTax({ config, country: "SA", taxClass: "standard", amountCents: 10_000, amountIncludesTax: false }), { status: "manual_review" });
+  assert.equal((calculateTax({ config, country: "AE", taxClass: "standard", amountCents: 10_000, amountIncludesTax: false }) as { taxCents: number }).taxCents, 500);
+  assert.deepEqual(config.rules.filter(isSellable).map((r) => r.country), ["AE"]);
+});
+
+test("a zero_rated_export rule is refused unless the rate is 0 and the tax adviser's confirmation is recorded", () => {
+  const rule = (extra: string) => `[{"id":"x","country":"US","taxClass":"standard","treatment":"zero_rated_export",${extra}}]`;
+  assert.throws(() => parseTaxConfig(rule('"rateBps":0')), /adviserConfirmed/);
+  assert.throws(() => parseTaxConfig(rule('"rateBps":0,"adviserConfirmed":"yes"')), /adviserConfirmed/);
+  assert.throws(() => parseTaxConfig(rule('"rateBps":500,"adviserConfirmed":true')), /rateBps 0/);
+  const ok = parseTaxConfig(rule('"rateBps":0,"adviserConfirmed":true'));
+  assert.deepEqual(calculateTax({ config: ok, country: "US", taxClass: "standard", amountCents: 10_000, amountIncludesTax: false }), { status: "calculated", ruleId: "x", rateBps: 0, netCents: 10_000, taxCents: 0, grossCents: 10_000 });
+});
+
+test("an unknown treatment is an error, not silently taxable", () => {
+  assert.throws(() => parseTaxConfig('[{"id":"x","country":"US","taxClass":"standard","rateBps":0,"treatment":"exempt-ish"}]'), /treatment/);
 });
