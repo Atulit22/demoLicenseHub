@@ -21,7 +21,7 @@ const PLACEHOLDER = /placeholder|changeme|change-me|replace[-_ ]?me|your[-_ ]|ex
 const LOCAL_HOST = /^(localhost|127\.\d+\.\d+\.\d+|0\.0\.0\.0|::1|\[::1\])$/i;
 
 /** Everything a deployment of this app can need, in the order they are reported. */
-export function checkEnv(env: Env, mode: Mode, options: { expectedSiteUrl?: string } = {}): Finding[] {
+export function checkEnv(env: Env, mode: Mode, options: { expectedSiteUrl?: string; productionEnv?: Env } = {}): Finding[] {
   const out: Finding[] = [];
   const add = (level: Level, name: string, message: string) => out.push({ level, name, message });
   const production = mode === "production";
@@ -75,6 +75,28 @@ export function checkEnv(env: Env, mode: Mode, options: { expectedSiteUrl?: stri
       if (new URL(platformUrl).origin !== siteOrigin) add("WARNING", "NEXT_PUBLIC_SITE_URL", "differs from the platform's own site address (URL); fine when a custom domain is primary, otherwise a mistake");
     } catch {
       /* the platform value is not ours to judge */
+    }
+  }
+
+  // ---- 2b. staging isolation: nothing shared with production (only when the production values were supplied for the comparison) ----
+  if (!production && options.productionEnv) {
+    const prod = options.productionEnv;
+    const dbKey = (raw: string | undefined) => {
+      try {
+        const u = new URL(val(raw) ?? "");
+        return `${u.hostname.toLowerCase().replace(/-pooler(?=\.)/, "")}${u.pathname}`;
+      } catch {
+        return null;
+      }
+    };
+    const a = dbKey(env.DATABASE_URL);
+    const b = dbKey(prod.DATABASE_URL);
+    if (a && b) add(a === b ? "FAIL" : "PASS", "DATABASE_URL", a === b ? "staging points at the PRODUCTION database (same server and database name): use a disposable database" : "differs from the production database (server and database name)");
+    else add("WARNING", "DATABASE_URL", "could not compare with the production database (one side is missing or not a URL)");
+    for (const name of ["ENCRYPTION_KEY", "JOBS_SECRET"] as const) {
+      const x = val(env[name]);
+      const y = val(prod[name]);
+      if (x && y) add(x === y ? "FAIL" : "PASS", name, x === y ? "identical to the production value: generate a separate one for staging" : "differs from production");
     }
   }
 

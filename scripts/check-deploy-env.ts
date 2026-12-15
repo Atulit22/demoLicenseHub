@@ -1,7 +1,7 @@
 // Checks the deployment environment WITHOUT printing any value: every line is PASS, FAIL or WARNING plus a variable name and fixed wording.
 // It reads, it never writes: it does not change a variable, a file or the database, and it never switches COMMERCE_ENABLED on.
 //
-//   npm run deploy:check-env -- --mode staging    [--site-url https://staging.example.com] [--values-file <path>]
+//   npm run deploy:check-env -- --mode staging    [--site-url https://staging.example.com] [--values-file <path>] [--production-values-file <path>]
 //   npm run deploy:check-env -- --mode production [--site-url https://www.example.com]     [--values-file <path>]
 //
 // Where the values come from: the current process environment, or ONLY the file given with --values-file (so nothing from your shell mixes in).
@@ -26,7 +26,7 @@ const flag = (name: string): string | undefined => {
 };
 const mode = flag("--mode");
 if (mode !== "staging" && mode !== "production") usage("--mode must be staging or production");
-for (const a of args) if (a.startsWith("--") && !["--mode", "--site-url", "--values-file"].includes(a)) usage(`unknown option ${a}`);
+for (const a of args) if (a.startsWith("--") && !["--mode", "--site-url", "--values-file", "--production-values-file"].includes(a)) usage(`unknown option ${a}`);
 
 let env: Record<string, string | undefined> = process.env;
 let source = "the current process environment";
@@ -40,7 +40,15 @@ if (file !== undefined) {
   source = "the values file you named (the shell environment was ignored)";
 }
 
-const findings = checkEnv(env, mode as Mode, { expectedSiteUrl: flag("--site-url") });
+let productionEnv: Record<string, string | undefined> | undefined;
+const prodFile = flag("--production-values-file");
+if (prodFile !== undefined) {
+  if (mode !== "staging") usage("--production-values-file only applies to --mode staging (it proves staging shares nothing with production)");
+  if (!existsSync(resolve(prodFile))) usage("the production values file does not exist");
+  productionEnv = parse(readFileSync(resolve(prodFile)));
+}
+
+const findings = checkEnv(env, mode as Mode, { expectedSiteUrl: flag("--site-url"), productionEnv });
 const n = summarise(findings);
 console.log(`Tresbizz deployment environment check, ${mode} mode, from ${source}.\nNo value is printed. Nothing was changed.\n`);
 console.log(formatFindings(findings));

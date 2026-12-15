@@ -184,3 +184,23 @@ test("the command: exits 1 on a FAIL, 0 without one, 2 on bad usage; prints no v
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test("staging isolation: the same database, ENCRYPTION_KEY or JOBS_SECRET as production FAILS; separate ones PASS; no value is printed", () => {
+  const prodDb = "postgresql://owner:Zq8Wm3Kd7Xr2Vp9L@ep-prod-pooler.db-provider.net:5432/tresbizz?sslmode=require";
+  const prod = { DATABASE_URL: prodDb, ENCRYPTION_KEY: KEY, JOBS_SECRET: JOBS };
+  // pooled vs direct endpoint of the SAME server and database is still the same database
+  const sameViaDirect = checkEnv({ ...GOOD, DATABASE_URL: prodDb.replace("-pooler", "") }, "staging", { productionEnv: prod });
+  assert.ok(fails(sameViaDirect).includes("DATABASE_URL"));
+  assert.ok(fails(sameViaDirect).includes("ENCRYPTION_KEY"));
+  assert.ok(fails(sameViaDirect).includes("JOBS_SECRET"));
+  const separate = checkEnv({ ...GOOD, ENCRYPTION_KEY: randomBytes(32).toString("base64"), JOBS_SECRET: randomBytes(32).toString("base64url") }, "staging", { productionEnv: prod });
+  assert.deepEqual(fails(separate), []);
+  assert.ok(levels(separate, "DATABASE_URL").includes("PASS"));
+  // a different database NAME on the same server is a different database
+  const otherName = checkEnv({ ...GOOD, DATABASE_URL: prodDb.replace("/tresbizz", "/tresbizz_staging") }, "staging", { productionEnv: prod });
+  assert.ok(!fails(otherName).includes("DATABASE_URL"));
+  // without the production values nothing is compared; production mode never compares
+  assert.ok(!fails(checkEnv({ ...GOOD }, "staging")).includes("ENCRYPTION_KEY"));
+  const text = formatFindings(sameViaDirect);
+  for (const secret of [KEY, JOBS, "Zq8Wm3Kd7Xr2Vp9L", "ep-prod"]) assert.ok(!text.includes(secret), "a value leaked into the output");
+});
