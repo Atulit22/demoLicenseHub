@@ -16,6 +16,8 @@
 | `SMTP_URL`, `MAIL_FROM`, `ORDER_NOTIFY_EMAIL`, `OPS_ALERT_EMAIL` | the client's SMTP provider | Payment emails are not sent without it |
 
 ## Manual steps to finish payment testing
+The ordered procedure, exact configuration and the new `npm run paypal:payee-check` are in `docs/SANDBOX-RUNBOOK.md`.
+
 1. Stripe test mode: add the webhook endpoint with the 12 events, set the two Stripe variables on a staging deployment, run docs/PAYMENTS-STRIPE.md section 3 (success, decline, expiry, resend event, refund).
 2. PayPal sandbox: create buyer and merchant sandbox accounts, add the webhook, set the four variables plus `PAYPAL_MERCHANT_ID`, run docs/PAYMENTS-PAYPAL.md section 4. **Confirm the sandbox order response carries `payee.merchant_id`**; if it does, the payee check can be tightened to also refuse a missing payee.
 3. Record results in docs/PAYMENTS-TEST-RUNS.md. Only then consider live keys.
