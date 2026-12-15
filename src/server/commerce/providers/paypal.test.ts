@@ -282,3 +282,28 @@ test("provider selection: new payments only with an offered provider; existing p
   assert.equal(webhookProvider("fake", c2, stripeOnly), unconfiguredPaymentProvider);
   assert.equal(webhookProvider("paypal", { ...config, enabled: false }, env), unconfiguredPaymentProvider, "commerce off: no webhook is processed");
 });
+
+// ---------- merchant (payee) verification ----------
+
+test("orderState: with a merchant id configured, an order payable to another merchant is refused; the right merchant and an unconfigured id pass", () => {
+  const to = (merchant: string) => order({}, { payee: { merchant_id: merchant, email_address: "x@example.test" } });
+  assert.throws(() => orderState(to("OTHERMERCHANT1"), "OURMERCHANT123"), (e: unknown) => e instanceof Error && (e as { reason?: string }).reason === "payee_mismatch");
+  assert.equal(orderState(to("OURMERCHANT123"), "OURMERCHANT123").status, "pending");
+  assert.equal(orderState(to("OTHERMERCHANT1")).status, "pending", "no PAYPAL_MERCHANT_ID: behaviour unchanged");
+});
+
+test("a provider built with a merchant id refuses a captured order whose payee differs, so it can never mark a payment paid", async () => {
+  const wrong = captured("COMPLETED");
+  (wrong.purchase_units[0] as Record<string, unknown>).payee = { merchant_id: "OTHERMERCHANT1" };
+  const stub = stubPayPal({ [`GET /v2/checkout/orders/${ORDER}`]: () => Response.json(wrong) });
+  const p = createPayPalProvider({ clientId: "client-id-sandbox-0000000001", clientSecret: "client-secret-sandbox-000001", webhookId: "WH12345ABCDE", environment: "sandbox", merchantId: "OURMERCHANT123", fetch: stub.fetch, now: () => NOW });
+  await assert.rejects(p.retrievePayment(ORDER), (e: unknown) => (e as { reason?: string }).reason === "payee_mismatch");
+});
+
+test("PAYPAL_MERCHANT_ID is optional, validated when present, and reaches the provider", () => {
+  assert.equal(parsePayPalConfig(PAYPAL_ENV).config?.merchantId, undefined);
+  assert.equal(parsePayPalConfig({ ...PAYPAL_ENV, PAYPAL_MERCHANT_ID: "ABCDEFGH12345" }).config?.merchantId, "ABCDEFGH12345");
+  const bad = parsePayPalConfig({ ...PAYPAL_ENV, PAYPAL_MERCHANT_ID: "not valid!" });
+  assert.equal(bad.config, null);
+  assert.match(bad.problems.join(" "), /PAYPAL_MERCHANT_ID/);
+});

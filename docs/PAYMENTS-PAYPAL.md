@@ -19,6 +19,7 @@ All names are in `.env.example`. Values come from your local environment (or the
 | `PAYPAL_WEBHOOK_ID` | yes, if `paypal` is listed | The id PayPal shows for the webhook registered in section 2. Every webhook is verified against it. |
 | `PAYPAL_ENVIRONMENT` | yes, if `paypal` is listed | `sandbox` or `live`. Never defaulted. Must match the app the credentials belong to. `live` in staging mode fails `deploy:check-env`; `sandbox` in production warns. The demo refuses anything but `sandbox`. |
 | `PAYPAL_BRAND_NAME` | no | Shop name shown on PayPal's approval page. |
+| `PAYPAL_MERCHANT_ID` | no (recommended for live) | Your PayPal Merchant ID. When set, an order whose payee is any other merchant is refused (`payee_mismatch`). Confirm in the sandbox run that PayPal returns `payee.merchant_id`. |
 
 Sandbox API base: `https://api-m.sandbox.paypal.com`. Live: `https://api-m.paypal.com`. Chosen by `PAYPAL_ENVIRONMENT` only.
 

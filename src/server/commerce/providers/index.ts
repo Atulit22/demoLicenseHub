@@ -31,7 +31,7 @@ export function resolvePaymentProvider(key: string | null, o: { env: Record<stri
   if (key === "paypal") {
     const pp = parsePayPalConfig(o.env).config;
     if (!pp) return unconfiguredPaymentProvider;
-    const cacheKey = `${pp.environment}:${pp.clientId}:${pp.webhookId}:${pp.clientSecret.length}:${pp.clientSecret.slice(-6)}`;
+    const cacheKey = `${pp.environment}:${pp.clientId}:${pp.webhookId}:${pp.clientSecret.length}:${pp.clientSecret.slice(-6)}:${pp.merchantId ?? ""}`;
     let p = paypalByKey.get(cacheKey);
     if (!p) paypalByKey.set(cacheKey, (p = createPayPalProvider({ ...pp, brandName: o.env.PAYPAL_BRAND_NAME?.trim() || undefined })));
     return p;

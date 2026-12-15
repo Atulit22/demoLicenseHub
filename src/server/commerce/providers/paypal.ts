@@ -46,6 +46,11 @@ export interface PayPalOptions {
   /** The id of the webhook registered in the PayPal developer dashboard for this site (not a secret, but environment-specific). */
   webhookId: string;
   environment: PayPalEnvironment;
+  /**
+   * Optional: the merchant account id (PayPal Business > Account settings > Business information > Merchant ID) that must be the payee of every
+   * order. When set, an order paid to any other merchant is refused (PaymentProviderError payee_mismatch) wherever PayPal's state is read.
+   */
+  merchantId?: string;
   /** Shown on PayPal's page. */
   brandName?: string;
   timeoutMs?: number;
@@ -129,6 +134,7 @@ interface Capture {
   links?: { rel?: unknown; href?: unknown }[];
 }
 interface PurchaseUnit {
+  payee?: { merchant_id?: unknown };
   reference_id?: unknown;
   custom_id?: unknown;
   amount?: Amount;
@@ -144,10 +150,14 @@ interface PayPalOrder {
 const SETTLED_CAPTURE = new Set(["COMPLETED", "PARTIALLY_REFUNDED", "REFUNDED"]);
 
 /** What a PayPal order says about the money. Exported for tests. */
-export function orderState(o: PayPalOrder): ProviderPaymentState & { captureId: string | null; captureStatus: string | null; paymentRef?: { paymentId: string; orderId: string } } {
+export function orderState(o: PayPalOrder, merchantId?: string): ProviderPaymentState & { captureId: string | null; captureStatus: string | null; paymentRef?: { paymentId: string; orderId: string } } {
   const unit = o.purchase_units?.[0];
   const unitAmount = amountOf(unit?.amount);
   if (!unit || !unitAmount) throw new PaymentProviderError("unknown", "malformed_response", "PayPal returned an order of an unexpected shape");
+  // Merchant verification: money must go to OUR account. PayPal reports the payee on the order; a different merchant id is refused outright.
+  // (A payee that PayPal omits is not treated as a mismatch: the sandbox run, docs/PAYMENTS-PAYPAL.md section 4, confirms PayPal sends it.)
+  const payee = unit.payee?.merchant_id;
+  if (merchantId && typeof payee === "string" && payee !== merchantId) throw new PaymentProviderError("not_done", "payee_mismatch", "PayPal order is payable to a different merchant account");
   const captures = Array.isArray(unit.payments?.captures) ? unit.payments!.captures! : [];
   // A settled capture wins; otherwise the most recent one says where the money is.
   const capture = captures.find((c) => typeof c.status === "string" && SETTLED_CAPTURE.has(c.status)) ?? captures[captures.length - 1];
@@ -310,14 +320,14 @@ export function createPayPalProvider(o: PayPalOptions): PayPalProvider {
 
     async retrievePayment(providerPaymentId: string): Promise<ProviderPaymentState> {
       assertOrderId(providerPaymentId);
-      const s = orderState(await getOrder(providerPaymentId));
+      const s = orderState(await getOrder(providerPaymentId), o.merchantId);
       return { status: s.status, amountCents: s.amountCents, currency: s.currency, transactionId: s.transactionId ?? null, ...(s.uncaptured ? { uncaptured: true } : {}) };
     },
 
     async paymentSummary(providerPaymentId: string) {
       assertOrderId(providerPaymentId);
       const order = await getOrder(providerPaymentId);
-      const st = orderState(order);
+      const st = orderState(order, o.merchantId);
       let refundedCents = 0;
       for (const r of order.purchase_units?.[0]?.payments?.refunds ?? []) {
         if (r.status !== "COMPLETED") continue;
@@ -332,13 +342,13 @@ export function createPayPalProvider(o: PayPalOptions): PayPalProvider {
       assertOrderId(providerPaymentId);
       try {
         const captured = await call<PayPalOrder>("POST", `/v2/checkout/orders/${encodeURIComponent(providerPaymentId)}/capture`, { rawBody: "{}", requestId: `capture-${idempotencyKey}` });
-        return stateToEvent(providerPaymentId, orderState(captured));
+        return stateToEvent(providerPaymentId, orderState(captured, o.merchantId));
       } catch (e) {
         // Already captured (a second tab, the webhook path, a retry past PayPal's idempotency window): report the EXISTING capture. A
         // timeout or 5xx may also have captured: look before reporting anything. A refusal (declined instrument, not approved) is rethrown.
         const alreadyOrUnknown = e instanceof PayPalApiError ? e.issue === "ORDER_ALREADY_CAPTURED" || e.outcome === "unknown" : e instanceof PaymentProviderError && e.outcome === "unknown";
         if (!alreadyOrUnknown) throw e;
-        const s = orderState(await getOrder(providerPaymentId));
+        const s = orderState(await getOrder(providerPaymentId), o.merchantId);
         if (s.status === "pending" && s.uncaptured) throw e; // still nothing captured: the original error stands
         return stateToEvent(providerPaymentId, s);
       }
@@ -347,7 +357,7 @@ export function createPayPalProvider(o: PayPalOptions): PayPalProvider {
     async refundPayment(input) {
       assertOrderId(input.providerPaymentId);
       const order = await getOrder(input.providerPaymentId);
-      const s = orderState(order);
+      const s = orderState(order, o.merchantId);
       if (s.status !== "paid" || !s.captureId) throw new PayPalApiError(409, "no_completed_capture");
       const marker = refundMarker(input.idempotencyKey, input.providerPaymentId);
       const asResult = (r: { id?: unknown; status?: unknown }) => {
@@ -468,7 +478,7 @@ export function createPayPalProvider(o: PayPalOptions): PayPalProvider {
         case "CHECKOUT.PAYMENT-APPROVAL.REVERSED": {
           const order = r as PayPalOrder;
           if (typeof order.id !== "string" || !ORDER_ID_RE.test(order.id)) throw new IgnoredWebhookEvent(`${type} without an order id`);
-          const s = orderState(order);
+          const s = orderState(order, o.merchantId);
           if (type === "CHECKOUT.PAYMENT-APPROVAL.REVERSED") return { id, type: "payment.failed", providerPaymentId: order.id, amountCents: s.amountCents, currency: s.currency, failureCode: "approval_reversed", ...(s.paymentRef ? { paymentRef: s.paymentRef } : {}) };
           // Approved, not yet captured: the handler captures it (server to PayPal), under the same rules as the browser's onApprove.
           return { id, type: "payment.pending", approved: true, providerPaymentId: order.id, amountCents: s.amountCents, currency: s.currency, ...(s.paymentRef ? { paymentRef: s.paymentRef } : {}) };

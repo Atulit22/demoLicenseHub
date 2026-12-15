@@ -56,6 +56,8 @@ export interface PayPalConfig {
   webhookId: string;
   /** Never defaulted: sandbox or live must be stated, so a deployment cannot take real money by accident. */
   environment: "sandbox" | "live";
+  /** Optional PAYPAL_MERCHANT_ID: when set, orders payable to any other merchant are refused. */
+  merchantId?: string;
 }
 
 /** The payment providers this code can run. "fake" moves no money and is refused in production (providers/index.ts). */
@@ -82,7 +84,9 @@ export function parsePayPalConfig(env: Env): { config: PayPalConfig | null; prob
   else if (!/^[A-Za-z0-9]{5,64}$/.test(webhookId)) problems.push("PAYPAL_WEBHOOK_ID does not look like a PayPal webhook id");
   if (!environment) problems.push("PAYPAL_ENVIRONMENT is not set (sandbox or live)");
   else if (environment !== "sandbox" && environment !== "live") problems.push("PAYPAL_ENVIRONMENT must be sandbox or live");
-  return { config: problems.length === 0 ? { clientId: clientId!, clientSecret: clientSecret!, webhookId: webhookId!, environment: environment as "sandbox" | "live" } : null, problems };
+  const merchantId = clean(env.PAYPAL_MERCHANT_ID);
+  if (merchantId && !/^[A-Z0-9]{10,20}$/.test(merchantId)) problems.push("PAYPAL_MERCHANT_ID does not look like a PayPal merchant id (10 to 20 upper-case letters and digits)");
+  return { config: problems.length === 0 ? { clientId: clientId!, clientSecret: clientSecret!, webhookId: webhookId!, environment: environment as "sandbox" | "live", ...(merchantId ? { merchantId } : {}) } : null, problems };
 }
 
 const EMAIL_RE = /^[^\s@,;<>"]{1,64}@[^\s@,;<>"]{1,185}\.[^\s@,;<>"]{2,24}$/;
